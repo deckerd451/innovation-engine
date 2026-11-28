@@ -1,0 +1,25 @@
+# Shared AI development protocol
+GitHub is the authoritative coordination surface, not any individual chat. **GitHub Issues are disabled in this repository (API 410 on 2026-11-28).** Use `docs/AI_BACKLOG.md` and PR descriptions/comments for claims, handoffs and evidence; do not assume Issues are available. Work coordinates architecture and integration; Codex or other engineering agents implement independent scoped tasks; independent reviewers evaluate evidence. These are roles, not automatically connected services.
+
+## Workflow
+1. Read latest main, AGENTS.md, docs/AI_BACKLOG.md, active PRs, and the existing HPE/HPOE documentation; identify current work and dependencies.
+2. Before substantive work, edit the backlog in a small dedicated coordination PR or record a scoped assignment and branch in the relevant existing PR. Include agent/session, affected paths, acceptance criteria and UTC timestamp. Check competing claims; claims are advisory, not atomic locks.
+3. Implement on an isolated branch; test; open a PR with a clear scope and verification evidence. Coordinate shared schema/interface changes before editing.
+4. Require passing checks and independent review for sensitive changes; never bypass production release controls. Report deployed state separately from merged state.
+5. Record merged changes, remaining gaps, dependencies and next eligible work in the backlog or PR discussion. Do not overwrite other agents' updates; rebase and resolve concurrent changes.
+6. Continue eligible independent work until blocked or complete.
+
+## Priorities
+Close the generic developmental loop, then outcome-informed retrieval/evaluation, then controlled adaptive strategies and engineering automation. Avoid infrastructure rewrites. Reuse existing HPE/HPOE, project, capability and consent mechanisms. Keep synthetic inference separate from private data.
+
+## Reporting
+Report merged changes, active claims, failed checks, deployment evidence, blockers and next priorities. Distinguish proposed, implemented, tested, deployed and empirically demonstrated. Never publish credentials or private data.
+
+## Current baseline (2026-11-28)
+PR #398 merged with six passing checks; #395 superseded. PRs #399, #400, #401, #402 merged, adding private reusable outcomes and independent reuse reports, evidence-guided follow-up, scoped planner support and bounded local solver. The new reusable-outcomes migration has **not been verified as applied in production**. The Home `HPOEReusableOutcomes` flag is off; activation requires designated-account authenticated smoke test. No demonstrated real cross-collaboration reuse or compounding human development.
+
+## Next steps
+1. Operator applies reviewed `20261201_hpoe_reusable_outcomes.sql` only after checking target project and schema; reports result; designated-account smoke test before flag activation. No need to reapply quota SQL.
+2. Develop explicit cross-objective outcome permissions, trusted production planner adapter and distinct follow-on collaboration provenance, in isolated branches.
+3. Once verified, enable Home control to existing allowlist; keep research off.
+4. Introduce Codex on disjoint assignments and automate status reporting before exploring programmatic agent dispatch.
