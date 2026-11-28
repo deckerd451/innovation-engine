@@ -17,6 +17,7 @@ const status = (state, id) => state.tasks.find(task => task.id === id);
 assert.equal(status(actual, 'p1-planner-follow-on').status, 'merged');
 assert.equal(status(actual, 'p1-validation-preparation').status, 'reconcile_pr');
 assert.equal(status(actual, 'p2-offline-learning').status, 'in_progress');
+assert.deepEqual(status(actual, 'p2-consented-outcome-evaluation').dependencies, ['p2-experience-contract']);
 assert.equal(status(actual, 'p2-consented-outcome-evaluation').status, 'waiting_dependencies');
 assert.equal(status(actual, 'p1-production-verification').status, 'waiting_dependencies');
 

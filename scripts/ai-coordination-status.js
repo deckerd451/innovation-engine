@@ -107,6 +107,10 @@ function inlineLabel(value) {
     return String(value ?? '').replace(/[^a-zA-Z0-9 _./-]/g, ' ').trim();
 }
 
+function escapeHtml(value) {
+    return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
 function summarize(state) {
     const url = `https://github.com/${state.repository}`;
     return [
@@ -123,6 +127,8 @@ function summarize(state) {
             (task.dependencies.length ? ` · waiting for ${task.dependencies.join(', ')}` : '') +
             (task.suggestedProvider ? ` · suggested for ${task.suggestedProvider}` : '') +
             (task.status === 'human_action' ? ` · ${task.humanGate}` : '')),
+        '## Tracked release gates and assignments',
+        ...(state.backlogStatus ?? []).map(line => '> ' + escapeHtml(line)),
         '## Coordination sources',
         `- [Backlog](${url}/blob/main/docs/AI_BACKLOG.md)`,
         `- [Agent protocol](${url}/blob/main/docs/AI_ORCHESTRATION.md)`,
@@ -161,7 +167,10 @@ function collect(repository, plan) {
     const runs = githubApi(`${root}/actions/runs?branch=${branch}&per_page=30`).workflow_runs
         .map(({ id, name, status, conclusion, head_sha }) => ({ id, name, status, conclusion, head_sha }));
     return { repository, branch, revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-        generatedAt: new Date().toISOString(), open, linked, incompleteScopes, recentlyMerged, runs };
+        generatedAt: new Date().toISOString(), open, linked, incompleteScopes, recentlyMerged, runs,
+        backlogStatus: readFileSync('docs/AI_BACKLOG.md', 'utf8').split(/\r?\n/)
+            .filter(line => /^(## P[0-9]+ — |\*\*Status:\*\* )/.test(line))
+    };
 }
 
 if (require.main === module) {

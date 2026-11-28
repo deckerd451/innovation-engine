@@ -430,17 +430,17 @@
           ]);
           if (!current() || !body.isConnected || !disclosure.open || !feedback.isConnected) return;
           if (transfers.error || targets.error) throw Error('Reuse permissions unavailable');
-          const copy = text => {
+          const copy = (text, parent = body) => {
             const line = document.createElement('p');
             line.textContent = text;
-            body.append(line);
+            parent.append(line);
           };
           feedback.textContent = '';
           if (!transfers.data.length && !targets.data.length) copy('No authorized reuse is available for this collaboration.');
           const references = scopedTransferReferences(row.id, transfers.data);
           if (references.length) {
             const plan = composeFollowOn(row.recipe, getProfile()?.skills, [], root.HPOECompose?.compose, references, row.id);
-            copy('Consider the authorized prior outcome for this objective. Confirm practical availability before relying on it.');
+            copy('Review each authorized prior outcome for this objective. Confirm practical availability before relying on it.');
             if (plan?.authorizedReferences.length && plan.missing.capabilities.length) {
               copy('Capabilities still to check: ' + plan.missing.capabilities.join(', ') + '.');
             }
@@ -451,23 +451,29 @@
             const change = action => write(client.rpc('hpoe_change_outcome_transfer', {
               p_transfer: transfer.transfer_id, p_action: action
             }));
+            const title = outgoing ? 'Reuse in ' + scope(transfer.target_recipe, transfer.target_created_at)
+              : (transfer.outcome_kind === 'asset' ? 'Authorized asset: ' : 'Authorized capability: ') + transfer.description;
+            const grant = document.createElement('section');
+            grant.setAttribute('aria-label', title);
+            const heading = document.createElement('h4');
+            heading.textContent = title;
+            grant.append(heading);
+            body.append(grant);
             if (outgoing) {
-              copy('Reuse in ' + scope(transfer.target_recipe, transfer.target_created_at));
               const waitingForAcceptance = transfer.target_accepted === false;
               copy(!active ? 'Permission expired.' : transfer.source_confirmed
                 ? 'Both source collaborators authorized reuse.' : waitingForAcceptance
                   ? 'Waiting for the follow-on invitation to be accepted.'
-                  : 'Waiting for the other source collaborator to authorize reuse.');
+                  : 'Waiting for the other source collaborator to authorize reuse.', grant);
               if (eligible && active && !waitingForAcceptance && !transfer.source_confirmed && !transfer.own_proposal) {
-                button('Authorize reuse in this collaboration', () => change('confirm'), body, feedback);
+                button('Authorize reuse in this collaboration', () => change('confirm'), grant, feedback);
               }
             } else {
-              copy((transfer.outcome_kind === 'asset' ? 'Authorized asset: ' : 'Authorized capability: ') + transfer.description);
-              if (transfer.joint_reuse) copy('Both members reported using this outcome here.');
-              else if (transfer.own_reuse) copy('You reported using this outcome here.');
-              else if (eligible && row.jointly_confirmed) button('Report reuse in this collaboration', () => change('report_reuse'), body, feedback);
+              if (transfer.joint_reuse) copy('Both members reported using this outcome here.', grant);
+              else if (transfer.own_reuse) copy('You reported using this outcome here.', grant);
+              else if (eligible && row.jointly_confirmed) button('Report reuse in this collaboration', () => change('report_reuse'), grant, feedback);
             }
-            button('Withdraw this reuse permission', () => change('withdraw'), body, feedback);
+            button('Withdraw this reuse permission', () => change('withdraw'), grant, feedback);
           }
           if (targets.data.length) {
             copy('Choose an accepted follow-on collaboration. Both source collaborators must authorize sharing with its members. Permission expires after 30 days and can be withdrawn.');

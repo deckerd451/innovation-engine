@@ -1,9 +1,15 @@
 {
   "version": 1,
   "providers": {
-    "codex": { "slots": 0 },
-    "work": { "slots": 0 },
-    "claude": { "slots": 0 }
+    "codex": {
+      "slots": 0
+    },
+    "work": {
+      "slots": 0
+    },
+    "claude": {
+      "slots": 0
+    }
   },
   "tasks": [
     {
@@ -19,15 +25,19 @@
       "id": "p1-validation-preparation",
       "priority": 10,
       "pr": 411,
-      "provider": "work",
-      "dependsOn": ["p1-planner-follow-on"],
+      "provider": "codex",
+      "dependsOn": [
+        "p1-planner-follow-on"
+      ],
       "paths": [],
       "acceptance": "Merge the production preflight, three-account smoke instructions and branching-reuse test."
     },
     {
       "id": "p1-production-verification",
       "priority": 10,
-      "dependsOn": ["p1-validation-preparation"],
+      "dependsOn": [
+        "p1-validation-preparation"
+      ],
       "paths": [],
       "humanGate": "An authorized operator must run the signed-in three-account smoke and record the privilege checks before production activation.",
       "acceptance": "Record production privilege and smoke evidence without exposing participant data."
@@ -42,9 +52,22 @@
       "acceptance": "Merge the offline experiential learning loop with deterministic evaluation."
     },
     {
+      "id": "p2-experience-contract",
+      "priority": 20,
+      "pr": 412,
+      "provider": "claude",
+      "dependsOn": [
+        "p2-offline-learning"
+      ],
+      "paths": [],
+      "acceptance": "Agree the proposed consented experience contract with Work, and merge the offline strategy families and real-outcome evaluation protocol."
+    },
+    {
       "id": "p2-consented-outcome-evaluation",
       "priority": 20,
-      "dependsOn": ["p2-offline-learning"],
+      "dependsOn": [
+        "p2-experience-contract"
+      ],
       "paths": [],
       "humanGate": "Confirm consent and access to an approved real-outcome evaluation dataset.",
       "acceptance": "Evaluate the strategy against independently verified developmental outcomes before considering promotion."
