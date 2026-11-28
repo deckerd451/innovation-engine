@@ -94,3 +94,23 @@ assert.match(projectCreation, /required_skills: skills/, 'project creation persi
 const homeSource = fs.readFileSync('assets/js/home-view.js', 'utf8');
 assert.match(homeSource, /typeof document !== 'undefined'\) document\.addEventListener\?\.\('project-created'/, 'Home listens to the project creator event and reloads its ongoing list');
 console.log('Prefilled drafts stay on their idea and created projects rejoin Home continuity');
+
+
+// Compare the evidence-guided action with the original unchanged suggestion.
+const { outcomeFollowUp } = require('../../assets/js/hpoe-collaboration');
+const defaultFollowUp = 'Review the first action together.';
+const evidenceCases = [
+  [undefined, defaultFollowUp],
+  [{ kind: 'asset', confirmed: false, joint_reuse: true }, defaultFollowUp],
+  [{ kind: 'unknown', confirmed: true, joint_reuse: true }, defaultFollowUp],
+  [{ kind: 'asset', confirmed: true }, /try the confirmed asset/],
+  [{ kind: 'asset', confirmed: true, own_reuse: true }, /try the confirmed asset/],
+  [{ kind: 'capability', confirmed: true, own_reuse: true }, /apply the confirmed capability/],
+  [{ kind: 'asset', confirmed: true, joint_reuse: true }, /what made the asset useful/],
+  [{ kind: 'capability', confirmed: true, joint_reuse: true }, /exercise someone could use to practice/]
+];
+for (const [evidence, expected] of evidenceCases) {
+  const action = outcomeFollowUp(defaultFollowUp, evidence);
+  if (typeof expected === 'string') assert.equal(action, expected);
+  else assert.match(action, expected);
+}

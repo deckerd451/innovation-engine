@@ -166,6 +166,21 @@
     };
   }
 
+  function outcomeFollowUp(defaultAction, outcome) {
+    if (outcome?.confirmed !== true) return defaultAction;
+    if (outcome.kind === 'asset') {
+      return outcome.joint_reuse === true
+        ? 'Together, write down what made the asset useful and one condition someone should check before reusing it.'
+        : 'Together, try the confirmed asset on one new task and note what needs adapting.';
+    }
+    if (outcome.kind === 'capability') {
+      return outcome.joint_reuse === true
+        ? 'Together, describe how you applied the capability and draft one exercise someone could use to practice it.'
+        : 'Together, apply the confirmed capability to one new task and agree on what would show it helped.';
+    }
+    return defaultAction;
+  }
+
   function mount(container, client, accountId, getProfile, onAvailability = () => {}, revisit = () => {}) {
     const current = () => container.isConnected && root.HPOECollaborationPilot === true &&
       getProfile()?.user_id === accountId;
@@ -294,11 +309,7 @@
         else if (eligible && row.phase === 'started' && !settled && !ownConfirmed) button('Confirm we completed the first action', () => advance('confirm'));
         else if (ownConfirmed) paragraph(settled ? 'Both members confirmed the first action.' : 'You confirmed the first action.');
         if (settled && canRecordOutcome) renderOutcome(row, outcome);
-        const followUp = outcome?.confirmed
-          ? outcome.kind === 'asset'
-            ? 'Together, try the confirmed asset on one new task and note what needs adapting.'
-            : 'Together, apply the confirmed capability to one new task and agree on what would show it helped.'
-          : recipe.followUp;
+        const followUp = outcomeFollowUp(recipe.followUp, outcome);
         if (eligible && settled) paragraph('Possible next step: ' + followUp);
         if (eligible && row.peer_profile_id && row.phase === 'started') {
           button(settled ? 'Draft the next step' : 'Open project creation', () => {
@@ -643,7 +654,7 @@
     return { explore };
   }
 
-  const engine = Object.freeze({ propose, starterPlan, externalResources, mount });
+  const engine = Object.freeze({ propose, starterPlan, externalResources, outcomeFollowUp, mount });
   if (typeof module !== 'undefined' && module.exports) module.exports = engine;
   else root.HPOECollaboration = engine;
 })(globalThis);
