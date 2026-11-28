@@ -13,7 +13,9 @@ jobs:
     # PR comments arrive as issue_comment events, even with Issues disabled.
     # The action also checks that the author has repository write access.
     if: |
+      github.run_attempt == 1 &&
       github.event.sender.type == 'User' &&
+      github.event.sender.login == github.actor &&
       !endsWith(github.actor, '[bot]') &&
       (
         (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
@@ -52,6 +54,8 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           allowed_bots: ''
           allowed_non_write_users: ''
+          allow_fork_prs: 'false'
+          restrict_untrusted_prs: 'true'
           additional_permissions: |
             actions: read
           claude_args: '--max-turns 8'
