@@ -55,6 +55,10 @@ function novelDomain(name) {
   };
 }
 
+const BASE_REGIMES = ['acceptance-drop', 'verification-failure', 'usefulness-drop', 'adjacency-unreliable'];
+const EXTRA_REGIMES = new Set();
+function registerRegimes(names) { for (const n of names) EXTRA_REGIMES.add(n); }
+
 function domainSpec(name, perturbation) {
   const observable = benchmark.DOMAINS[name] || novelDomain(name);
   const spec = { ...observable, ...hiddenExtras(name) };
@@ -65,7 +69,12 @@ function domainSpec(name, perturbation) {
   if (perturbation.regime === 'verification-failure') return { ...spec, verificationRate: clamp(spec.verificationRate * 0.4) };
   if (perturbation.regime === 'usefulness-drop') return { ...spec, usefulness: clamp(spec.usefulness * 0.5) };
   if (perturbation.regime === 'adjacency-unreliable') return { ...spec, adjacencyReliability: clamp(spec.adjacencyReliability * 0.3) };
-  if (perturbation.regime) return spec; // other regimes are applied by the family that defines them
+  if (perturbation.regime) {
+    // Other regimes must be registered by the family that applies them; an
+    // unknown name (e.g. a typo) is an error, not a silent no-op (#419 review).
+    if (!EXTRA_REGIMES.has(perturbation.regime)) throw new Error('Unknown regime ' + perturbation.regime);
+    return spec;
+  }
   const scale = key => 1 + perturbation.magnitude * (2 * draw('scenario-perturb', perturbation.seed, name, key) - 1);
   return { ...spec, base: clamp(spec.base * scale('base')), acceptance: clamp(spec.acceptance * scale('accept')),
     verificationRate: clamp(spec.verificationRate * scale('verify')), usefulness: clamp(spec.usefulness * scale('useful')),
@@ -416,4 +425,4 @@ function run(family, strategy, suite, { perturbation } = {}) {
   return roots;
 }
 
-module.exports = { FAMILIES, run, domainSpec, novelDomain, collaborate, scenarioHash, NOW };
+module.exports = { BASE_REGIMES, registerRegimes, FAMILIES, run, domainSpec, novelDomain, collaborate, scenarioHash, NOW };

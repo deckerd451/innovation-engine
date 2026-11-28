@@ -115,10 +115,11 @@ function screen(records, { outcome = 'measured', resamples = 200, alpha = 0.05, 
     // Average over domains so the prediction is not tied to one domain.
     return domains.reduce((t, d) => t + featuresOf(params, spec, d, domains).reduce((u, x, j) => u + x * beta[j], 0), 0) / domains.length;
   };
-  // Power statement: the smallest interaction this screen could detect is
-  // roughly its median Bonferroni half-width.
-  const halfWidths = interactions.map(i => (i.interval[1] - i.interval[0]) / 2).sort((a, b) => a - b);
-  const detectableInteraction = round(halfWidths[Math.floor(halfWidths.length / 2)]);
+  // Power statement at 80% power (#419 review): (z_{α/2m} + z_{0.80}) × SE,
+  // using the median bootstrap SE across interaction terms. A half-width
+  // alone corresponds to roughly 50% power.
+  const ses = interactions.map(i => (i.interval[1] - i.interval[0]) / (2 * z)).sort((a, b) => a - b);
+  const detectableInteraction = round((z + 0.8416) * ses[Math.floor(ses.length / 2)]);
   return { outcome, records: records.length, parameters: beta.length, mains, interactions, predict, detectableInteraction };
 }
 
@@ -135,7 +136,10 @@ function singleChanges() {
   return out;
 }
 
-const nameFor = (params, prefix) => prefix + '-' + Object.entries(params).filter(([k, v]) => v !== baselineParams()[k]).map(([k, v]) => k.slice(0, 4) + String(v).slice(0, 4)).join('-').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 30);
+// Readable prefix plus a short digest of the full parameters, so names never
+// collide (plan and plan-and-hold were both 'prerplan'; #419 review).
+const nameFor = (params, prefix) => (prefix + '-' + Object.entries(params).filter(([k, v]) => v !== baselineParams()[k]).map(([k, v]) => k.slice(0, 3) + String(v).replace(/-and-/, '').slice(0, 6)).join('-'))
+  .toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 33) + '-' + require('./common').digest(params).slice(0, 6);
 
 // Confirmatory comparison: top-K combinations and best singles vs baseline.
 function confirm(model, suite, { topCombos = 3, topSingles = 2, metric = 'measured', familyAlpha = 0.05 } = {}) {
@@ -152,14 +156,20 @@ function confirm(model, suite, { topCombos = 3, topSingles = 2, metric = 'measur
 }
 
 // Does the best confirmed combination beat the best confirmed single change?
-function combinationVsSingle(confirmed, suite, { metric = 'measured' } = {}) {
+// The winners are chosen on the confirmation seeds, so the head-to-head test
+// must use FRESH seeds, and the conclusion follows the verdict, not the
+// interval alone (#419 review).
+function combinationVsSingle(confirmed, freshSuite, { metric = 'measured' } = {}) {
   const bestOf = kind => confirmed.filter(c => c.kind === kind).sort((a, b) => b.report.pairedDifferences.benefit.mean - a.report.pairedDifferences.benefit.mean)[0];
   const combo = bestOf('combination'), single = bestOf('single');
   if (!combo || !single) return null;
-  const head = evaluatePaired(FAMILY, combo.strategy, { ...single.strategy }, suite, { metric, label: 'combination-vs-single' });
-  return { combination: combo.params, single: single.params, difference: head.pairedDifferences.benefit, verdict: head.verdict, guardrails: head.guardrails,
-    conclusion: head.pairedDifferences.benefit.interval[0] > 0 ? 'combination outperforms best single change'
-      : head.pairedDifferences.benefit.interval[1] < 0 ? 'best single change outperforms combination' : 'no detectable difference' };
+  if (freshSuite.seeds.some(seed => combo.report.suite.seeds.includes(seed))) throw new Error('combination-vs-single requires seeds not used for selection');
+  const head = evaluatePaired(FAMILY, combo.strategy, { ...single.strategy }, freshSuite, { metric, label: 'combination-vs-single' });
+  const conclusion = head.verdict === 'promote-eligible' ? 'combination outperforms best single change, with all guardrails passing'
+    : head.pairedDifferences.benefit.interval[1] < 0 ? 'best single change outperforms combination'
+    : head.pairedDifferences.benefit.interval[0] > 0 ? 'combination has higher index but fails or has unproven guardrails (' + Object.entries(head.guardrails).filter(([, v]) => v !== 'pass').map(([k, v]) => k + ':' + v).join(', ') + ')'
+    : 'no detectable difference';
+  return { combination: combo.params, single: single.params, seeds: freshSuite.seeds, difference: head.pairedDifferences.benefit, verdict: head.verdict, guardrails: head.guardrails, conclusion };
 }
 
 // Robust discovery: screen separately under nominal conditions and each

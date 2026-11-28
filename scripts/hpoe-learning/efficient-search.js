@@ -33,15 +33,16 @@ function makeCounter() { return { worlds: 0, plannerCalls: 0, ms: 0 }; }
 
 function evaluateCombo(params, worlds, counter) {
   const strategy = defineScenarioStrategy(FAMILY, 'search', params);
-  let measured = 0, benefit = 0;
+  let measured = 0, benefit = 0, benefitSq = 0;
   const start = Date.now();
   for (const [domain, seed, index] of worlds) {
     const m = scenarios.FAMILIES[FAMILY].root(strategy, domain, seed, index, {});
-    measured += m.measured; benefit += m.benefit;
+    measured += m.measured; benefit += m.benefit; benefitSq += m.benefit * m.benefit;
     counter.worlds++; counter.plannerCalls += m.planner.calls;
   }
   counter.ms += Date.now() - start;
-  return { measured: measured / worlds.length, benefit: benefit / worlds.length };
+  const n = worlds.length, mean = benefit / n;
+  return { measured: measured / n, benefit: mean, se: Math.sqrt(Math.max(0, benefitSq / n - mean * mean) / Math.max(1, n - 1)) };
 }
 
 const worldList = (domains, seeds, perDomain, offset = 0) => {
@@ -58,7 +59,8 @@ function reference(combos, { domains, seeds, perDomain }) {
   const best = Math.max(...[...table.values()].map(v => v.benefit));
   const ranked = [...table.entries()].sort((a, b) => b[1].benefit - a[1].benefit);
   const median = ranked[Math.floor(ranked.length / 2)][1].benefit;
-  return { table, bestTruth: best, top3: new Set(ranked.slice(0, 3).map(([k]) => k)), cost: counter,
+  const typicalSe = ranked.map(([, v]) => v.se).sort((a, b) => a - b)[Math.floor(ranked.length / 2)];
+  return { table, bestTruth: best, top3: new Set(ranked.slice(0, 3).map(([k]) => k)), cost: counter, typicalSe: round(typicalSe),
     spread: { best: round(best), median: round(median), worst: round(ranked[ranked.length - 1][1].benefit) } };
 }
 
@@ -106,18 +108,42 @@ function surrogate(combos, { domains, seeds, explorePerDomain, confirmTop = 3, c
 
 // Regret is also expressed relative to the best–median spread, so that small
 // absolute differences between near-equivalent combinations are not overread.
-function compareWithReference(combos, ref, { domains, searchSeeds, exhaustivePerDomain = 2, explorePerDomain, confirmPerDomain = 3 }) {
+// Methods get EQUAL world budgets (#419 review), and regret is judged against
+// the reference's own noise: differences under 2 reference SEs are "within
+// noise". The reference uses separate seeds from all searches.
+function compareWithReference(combos, ref, { domains, searchSeeds, budget }) {
+  const perCombo = Math.max(1, Math.floor(budget / (combos.length * domains.length * searchSeeds.length)));
   const range = Math.max(1e-9, ref.spread.best - ref.spread.median);
+  const noise = 2 * ref.typicalSe;
   const score = (name, result) => {
     const truth = ref.table.get(keyOf(result.chosen)).benefit;
-    return { method: name, chosen: result.chosen, referenceTruth: round(truth), regret: round(ref.bestTruth - truth), regretShareOfSpread: round((ref.bestTruth - truth) / range),
-      inReferenceTop3: ref.top3.has(keyOf(result.chosen)), worlds: result.cost.worlds, plannerCalls: result.cost.plannerCalls, ms: result.cost.ms };
+    const regret = ref.bestTruth - truth;
+    return { method: name, chosen: result.chosen, referenceTruth: round(truth), regret: round(regret), regretShareOfSpread: round(regret / range),
+      withinNoise: regret <= noise, inReferenceTop3: ref.top3.has(keyOf(result.chosen)), worlds: result.cost.worlds, plannerCalls: result.cost.plannerCalls, ms: result.cost.ms };
   };
-  return { searchSeeds, methods: [
-    score('exhaustive', exhaustive(combos, { domains, seeds: searchSeeds, perDomain: exhaustivePerDomain })),
-    score('successive-halving', successiveHalving(combos, { domains, seeds: searchSeeds })),
-    score('surrogate', surrogate(combos, { domains, seeds: searchSeeds, explorePerDomain: explorePerDomain || Math.ceil(combos.length / 2), confirmPerDomain }))
+  const confirmPerDomain = 3;
+  const confirmWorlds = 3 * confirmPerDomain * domains.length * searchSeeds.length;
+  return { searchSeeds, budget, noiseThreshold: round(noise), methods: [
+    score('exhaustive', exhaustive(combos, { domains, seeds: searchSeeds, perDomain: perCombo })),
+    score('successive-halving', successiveHalvingBudget(combos, { domains, seeds: searchSeeds, budget })),
+    score('surrogate', surrogate(combos, { domains, seeds: searchSeeds, explorePerDomain: Math.max(1, Math.floor((budget - confirmWorlds) / (domains.length * searchSeeds.length))), confirmPerDomain }))
   ] };
+}
+
+// Successive halving under a fixed total budget: equal budget per round.
+function successiveHalvingBudget(combos, { domains, seeds, budget, eta = 3 }) {
+  const counter = makeCounter();
+  const rounds = Math.max(1, Math.ceil(Math.log(combos.length) / Math.log(eta)));
+  let alive = [...combos];
+  let offset = 0;
+  for (let r = 0; r < rounds && alive.length > 1; r++) {
+    const perDomain = Math.max(1, Math.floor(budget / rounds / (alive.length * domains.length * seeds.length)));
+    const worlds = worldList(domains, seeds, perDomain, offset);
+    const scored = alive.map(p => ({ p, s: evaluateCombo(p, worlds, counter).measured })).sort((a, b) => b.s - a.s);
+    alive = scored.slice(0, Math.max(1, Math.ceil(alive.length / eta))).map(x => x.p);
+    offset += perDomain;
+  }
+  return { chosen: alive[0], cost: counter };
 }
 
 function compare(combos, { domains, searchSeeds, referenceSeeds, referencePerDomain = 5, exhaustivePerDomain = 2, explorePerDomain, confirmPerDomain = 3 }) {
@@ -169,4 +195,4 @@ function sequentialFutility(candidateParams, baselineParams, { domains, seeds, p
   return { stopped: null, look: K, looks: K, mean: round(m), cost: counter };
 }
 
-module.exports = { sequentialFutility, subspace, compare, compareWithReference, reference, exhaustive, successiveHalving, surrogate };
+module.exports = { successiveHalvingBudget, sequentialFutility, subspace, compare, compareWithReference, reference, exhaustive, successiveHalving, surrogate };

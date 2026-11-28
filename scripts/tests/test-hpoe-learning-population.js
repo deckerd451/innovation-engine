@@ -41,6 +41,17 @@ assert.ok(summary.cumulativeDevelopmentPerWorld > population.summarizeCompoundin
 const decayed = population.summarizeCompounding(scenarios.run('compounding', plan, suite, { perturbation: { regime: 'decay-high' } }));
 assert.ok(decayed.heldCapabilitiesPerGeneration.at(-1) <= summary.heldCapabilitiesPerGeneration.at(-1));
 
+// Unknown regime names are errors, and validation rejects regimes a family
+// does not declare (#419 review).
+assert.throws(() => scenarios.run('compounding', plan, suite, { perturbation: { regime: 'acceptance-dorp' } }), /Unknown regime/);
+assert.ok(scenarios.FAMILIES.compounding.regimes.includes('decay-high'));
+const { validatePaired: vp, evaluatePaired: ep } = require('../hpoe-learning/paired-evaluation');
+const small = { domains: suite.domains, seeds: [40000201], worldsPerDomain: 3 };
+const prim = ep('compounding', plan, base, small);
+const v2 = vp('compounding', { candidate: plan, baseline: base, primary: prim, validationSeeds: [40000202], heldOutDomains: ['novel-21'], regimes: ['decay-high', 'adjacency-unreliable'],
+  perturbations: [{ seed: 1, magnitude: 0.25 }, { seed: 2, magnitude: 0.25 }], proposer: 'p', evaluator: 'e', validator: 'v' });
+assert.match(v2.failures.join(), /not implemented by compounding/);
+
 // Adversarial knobs need explicit negative-control declaration.
 assert.throws(() => defineScenarioStrategy('compounding', 'farm', { completionFarming: true }), /negative-control/);
 const farm = scenarios.run('compounding', defineScenarioStrategy('compounding', 'farm', { completionFarming: true }, { adversarial: true }), suite);

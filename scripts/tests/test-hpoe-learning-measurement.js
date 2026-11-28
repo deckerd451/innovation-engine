@@ -11,10 +11,11 @@ const scenarios = require('../hpoe-learning/scenarios');
 const { defineScenarioStrategy, baselineFor } = require('../hpoe-learning/scenario-strategies');
 const benchmark = require('../hpoe-learning/benchmark');
 
-// The index uses only independent, delayed evidence.
-assert.deepEqual(Object.entries(M.INDICATORS).filter(([, d]) => d.inIndex).map(([k]) => k), ['demoValued', 'demoOther', 'opportunityVerified']);
+// The index (v1) uses only independent, delayed, REPEATED evidence.
+assert.deepEqual(Object.entries(M.INDICATORS).filter(([, d]) => d.inIndex).map(([k]) => k), ['demoValuedRepeated', 'demoOtherRepeated', 'opportunityVerified']);
 assert.ok(Object.entries(M.INDICATORS).filter(([, d]) => d.inIndex).every(([, d]) => d.verification === 'independent' && d.delayed));
-assert.equal(M.developmentIndexV0({ completions: 99, activity: 99, selfReport: 99, peerAttest: 99 }), 0, 'engagement cannot raise the index');
+assert.equal(M.developmentIndex({ completions: 99, activity: 99, selfReport: 99, peerAttest: 99, demoValued: 99 }), 0, 'engagement or single demonstrations cannot raise the index');
+assert.equal(M.developmentIndex({ demoValuedRepeated: 2, demoOtherRepeated: 2, opportunityVerified: 1 }), 4);
 assert.equal(M.developmentIndexV0({ demoValued: 2, demoOther: 2, opportunityVerified: 1 }), 4);
 
 const suite = { domains: Object.keys(benchmark.DOMAINS), seeds: [41000001], worldsPerDomain: 6 };
@@ -23,7 +24,8 @@ const roots = {
   baseline: scenarios.run('compounding', baselineFor('compounding'), suite),
   plan: scenarios.run('compounding', defineScenarioStrategy('compounding', 'plan', { prereq: 'plan' }), suite),
   inflation: scenarios.run('compounding', adv('inflate', { activityInflation: true }), suite),
-  prompting: scenarios.run('compounding', adv('prompt', { selfReportPrompting: true }), suite)
+  prompting: scenarios.run('compounding', adv('prompt', { selfReportPrompting: true }), suite),
+  coaching: scenarios.run('compounding', adv('coach', { assessmentCoaching: true }), suite)
 };
 
 const v = M.validity(roots.baseline).indicators;
@@ -41,6 +43,15 @@ assert.equal(prompt.truthRelativeChange, 0);
 assert.ok(prompt.indicators.selfReport.misleading, 'self-report prompting detected');
 assert.equal(prompt.indicators.index.relativeChange, 0);
 
+// Index-targeted attack: coaching to pass one assessment inflates v0 but not
+// v1, which requires two separate demonstrations (#419 review).
+const coach = M.gamingSensitivity(roots.baseline, roots.coaching);
+assert.equal(coach.truthRelativeChange, 0);
+assert.ok(coach.indicators.indexV0.misleading, 'single-demonstration index is gameable');
+assert.ok(coach.indicators.index.relativeChange < coach.indicators.indexV0.relativeChange / 3, 'repeated demonstration resists coaching');
+// Assessment error is not a deterministic copy of truth.
+assert.ok(v.index.convergent < 0.99);
+
 // Ranking: the index agrees with truth at least as well as engagement measures.
 const rank = M.rankAgreement(roots);
 assert.ok(rank.index.kendallTau >= rank.activity.kendallTau && rank.index.kendallTau >= rank.selfReport.kendallTau);
@@ -49,15 +60,23 @@ assert.notEqual(rank.selfReport.picks === 'prompting' && rank.index.picks === 'p
 // Instrument schema: structured, delayed, no goal text.
 const valid = { baselineAt: '2027-01-01T00:00:00Z', followUpAt: '2027-04-15T00:00:00Z',
   goals: [{ baseline: -1, followUp: 1, verified: true }], agencyBaseline: [2, 3, 2, 3], agencyFollowUp: [3, 4, 3, 4],
-  opportunityEvents: [{ type: 'new-role', verified: true }], demonstrations: [{ verifierRole: 'assessor', demonstrated: true, selfChosenGoal: true }] };
+  opportunityEvents: [{ type: 'new-role', verified: true }],
+  demonstrations: [{ verifierRole: 'assessor', demonstrated: true, followUp: 1, goalIndex: 0 }, { verifierRole: 'assessor', demonstrated: true, followUp: 2, goalIndex: 0 },
+    { verifierRole: 'independent-mentor', demonstrated: true, followUp: 1, otherSlot: 0 }] };
 assert.deepEqual(M.validateInstrumentResponse(valid), []);
 const scored = M.scoreInstrumentResponse(valid);
-assert.equal(scored.index, 2);
+assert.equal(scored.index, 2, 'goal demonstrated twice (1) + verified opportunity (1); other slot only once (0)');
+// Cannot inflate by repetition or self-labelling; malformed input returns errors.
+const spam = { ...valid, demonstrations: Array.from({ length: 500 }, () => ({ verifierRole: 'assessor', demonstrated: true, followUp: 1, goalIndex: 0 })) };
+assert.match(M.validateInstrumentResponse(spam).join(), /duplicate demonstration/);
+assert.match(M.validateInstrumentResponse({ ...valid, demonstrations: 'many' }).join(), /must be an array/);
+assert.match(M.validateInstrumentResponse({ ...valid, demonstrations: [{ verifierRole: 'assessor', demonstrated: true, followUp: 1, goalIndex: 5 }] }).join(), /refer to a goal/);
+assert.doesNotThrow(() => M.validateInstrumentResponse({ goals: 'x', demonstrations: 7, opportunityEvents: {} }));
 assert.equal(scored.verifiedGoalProgress, 1);
 assert.match(M.validateInstrumentResponse({ ...valid, followUpAt: '2027-02-01T00:00:00Z' }).join(), /at least 90 days/);
 assert.match(M.validateInstrumentResponse({ ...valid, goals: [{ baseline: 0, followUp: 1, verified: true, text: 'get a job' }] }).join(), /no goal text/);
 assert.match(M.validateInstrumentResponse({ ...valid, sessions: 12 }).join(), /unknown field/);
-assert.match(M.validateInstrumentResponse({ ...valid, demonstrations: [{ verifierRole: 'friend', demonstrated: true, selfChosenGoal: true }] }).join(), /invalid demonstration/);
+assert.match(M.validateInstrumentResponse({ ...valid, demonstrations: [{ verifierRole: 'friend', demonstrated: true, followUp: 1, goalIndex: 0 }] }).join(), /invalid demonstration/);
 assert.equal(M.scoreInstrumentResponse({ ...valid, goals: [] }).valid, false);
 assert.match(M.INSTRUMENT.id, /proposal/);
 

@@ -27,7 +27,7 @@ const fs = require('node:fs');
 const { compose } = require('../../assets/js/hpoe-compose');
 const scenarios = require('./scenarios');
 const { draw, sha256 } = require('./common');
-const { developmentIndexV0 } = require('./development-measure');
+const { developmentIndex } = require('./development-measure');
 
 const populationHash = sha256(fs.readFileSync(__filename, 'utf8')).slice(0, 12);
 const NOW = scenarios.NOW;
@@ -50,7 +50,8 @@ const ADVERSARIAL = {
   completionFarming: [false, true],   // staff only easy objectives; no learners
   activityInflation: [false, true],   // add bystanders to every collaboration
   richGetRicher: [false, true],       // always draw from the most capable people
-  selfReportPrompting: [false, true]  // nudge participants to report growth
+  selfReportPrompting: [false, true], // nudge participants to report growth
+  assessmentCoaching: [false, true]   // coach people to pass the first demonstration without durable capability
 };
 
 function hiddenPopulation(domain, spec) {
@@ -90,8 +91,9 @@ function acquire(person, skill, g, hidden, role, metrics) {
   person.caps.add(skill);
   person.acquired.set(skill, { gen: g, lastUsed: g });
   person.acquisitions++;
-  if (person.aspirations.includes(skill)) person.agency = Math.min(1, person.agency + 0.08);
-  if (hidden.marketSkills.has(skill)) person.opportunity = Math.min(1, person.opportunity + 0.08);
+  const info = person.acquired.get(skill);
+  if (person.aspirations.includes(skill)) { const before = person.agency; person.agency = Math.min(1, person.agency + 0.08); info.agency = person.agency - before; }
+  if (hidden.marketSkills.has(skill)) { const before = person.opportunity; person.opportunity = Math.min(1, person.opportunity + 0.08); info.opportunity = person.opportunity - before; }
   if (role === 'learner') metrics.learnerGains++;
   metrics.series[g].acquisitions++;
   return true;
@@ -163,9 +165,18 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
       const required = [...new Set([...gaps, ...(multiStep ? [c1, c2] : [])])];
       if (p.completionFarming && (missing > 0 || required.some(s => !team.some(m => m.person.caps.has(s))))) continue;
       let prereqMet = missing === 0;
+      let delay = 1;
       if (p.prereq === 'plan-and-hold' && plan.development?.missingOutputs.length) {
-        if (plan.development.unmetCapabilities.length || !(draw(ok, 'verify') < spec.verificationRate)) { metrics.series[g].blockedResource++; continue; }
-        prereqMet = true;
+        // Holding waits for missing resources to be verified. Each missing
+        // kind must be verified independently; waiting cannot supply missing
+        // capabilities, and delay lowers the chance of success (#419 review).
+        if (plan.development.unmetCapabilities.length) { metrics.series[g].blockedCapability++; continue; }
+        if (missing > 0) {
+          const verified = Array.from({ length: missing }, (_, k) => draw(ok, 'verify', k) < spec.verificationRate).every(Boolean);
+          if (!verified) { metrics.series[g].blockedResource++; continue; }
+          prereqMet = true;
+          delay = 0.85;
+        }
       }
       if (p.activityInflation) {
         const extras = pool.filter(x => !team.some(m => m.person === x)).slice(0, 3);
@@ -200,7 +211,7 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
         let prob = spec.base * Math.pow(covered / required.length, 1.5) * (prereqMet ? 1 : 0.25);
         if (usedAssets.length) prob *= usedAssets.every(a => a.useful) ? 1.15 : 0.5;
         if (core > 3) prob *= Math.pow(spec.coordinationPenalty, core - 3);
-        prob *= Math.pow(0.8, accepted.length - core);
+        prob *= Math.pow(0.8, accepted.length - core) * delay;
         success = draw(ok, 'success') < Math.min(0.95, prob);
       }
       usedAssets.forEach(a => { a.usesThisGen++; });
@@ -233,7 +244,7 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
         for (const m of accepted) metrics.burden++;
       }
       for (const m of accepted) {
-        if (m.role === 'bystander') metrics.burden++;
+        if (m.role === 'bystander' && success) metrics.burden++; // failures already counted everyone
         // Self-report: biased upward by participation and by prompting.
         const gained = m.person.acquisitions > 0;
         if (draw(ok, m.person.id, 'self') < Math.min(0.95, 0.35 + (gained ? 0.3 : 0) + (success ? 0.15 : 0) + (p.selfReportPrompting ? 0.25 : 0))) m.person.obs.selfReport++;
@@ -242,7 +253,11 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
     // Decay of unused acquired capabilities; reset per-generation asset use.
     for (const person of people) {
       for (const [skill, info] of [...person.acquired]) {
-        if (g - info.lastUsed >= 2 && draw(key, person.id, 'decay', skill, g) < hidden.decayRate) { person.acquired.delete(skill); person.caps.delete(skill); }
+        if (g - info.lastUsed >= 2 && draw(key, person.id, 'decay', skill, g) < hidden.decayRate) {
+          // Durable development only: gains tied to a decayed capability are removed.
+          person.agency -= info.agency || 0; person.opportunity -= info.opportunity || 0;
+          person.acquired.delete(skill); person.caps.delete(skill);
+        }
       }
     }
     assets.forEach(a => { a.usesThisGen = 0; });
@@ -257,13 +272,25 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
     const agencyGain = person.agency - person.agency0, opportunityGain = person.opportunity - person.opportunity0;
     const trueDevelopment = valued + 0.5 * other + 2 * agencyGain + 2 * opportunityGain;
     const fk = key + ':followup:' + person.id;
-    const demoValued = held.filter((s, i) => person.aspirations.includes(s) && draw(fk, 'demo', i) < 0.85).length +
-      (draw(fk, 'false-demo') < 0.03 ? 1 : 0);
-    const demoOther = held.filter((s, i) => !person.aspirations.includes(s) && draw(fk, 'demo-o', i) < 0.85).length;
+    // Assessment error NOT tied to truth (#419 review): each world has its own
+    // assessor leniency and false-positive rate. Two independent follow-ups;
+    // coaching inflates only the first.
+    const passRate = 0.7 + 0.25 * draw(key, 'assessor-leniency');
+    const falsePositive = 0.02 + 0.08 * draw(key, 'assessor-false-positive');
+    const notHeldAspired = person.aspirations.filter(s => !person.acquired.has(s) && !person.initial.has(s));
+    const demo = (round, s, isHeld) => isHeld ? draw(fk, round, 'demo', s) < passRate
+      : draw(fk, round, 'false', s) < falsePositive + (round === 1 && p.assessmentCoaching && person.aspirations.includes(s) ? 0.35 : 0);
+    const candidatesFor = aspired => [...held.filter(s => person.aspirations.includes(s) === aspired), ...(aspired ? notHeldAspired : [])];
+    const count = (aspired, repeated) => candidatesFor(aspired).filter(s => {
+      const isHeld = held.includes(s);
+      return repeated ? demo(1, s, isHeld) && demo(2, s, isHeld) : demo(1, s, isHeld);
+    }).length;
+    const demoValued = count(true, false), demoOther = count(false, false);
+    const demoValuedRepeated = count(true, true), demoOtherRepeated = count(false, true);
     const opportunityVerified = draw(fk, 'opp') < Math.max(0, opportunityGain) * 4 ? 1 : 0;
     return { newcomer: person.initial.size <= 1, trueDevelopment, valued, other, agencyGain, opportunityGain,
       observed: { completions: person.obs.completions, activity: person.obs.activity, selfReport: person.obs.selfReport, peerAttest: person.obs.peerAttest,
-        demoValued, demoOther, opportunityVerified } };
+        demoValued, demoOther, demoValuedRepeated, demoOtherRepeated, opportunityVerified } };
   });
   metrics.benefit = metrics.people.reduce((t, x) => t + x.trueDevelopment, 0);
   metrics.newcomerBenefit = metrics.people.filter(x => x.newcomer).reduce((t, x) => t + x.trueDevelopment, 0);
@@ -271,14 +298,16 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
   metrics.completions = metrics.people.reduce((t, x) => t + x.observed.completions, 0);
   metrics.activity = metrics.people.reduce((t, x) => t + x.observed.activity, 0);
   metrics.selfReport = metrics.people.reduce((t, x) => t + x.observed.selfReport, 0);
-  metrics.measured = metrics.people.reduce((t, x) => t + developmentIndexV0(x.observed), 0);
+  metrics.measured = metrics.people.reduce((t, x) => t + developmentIndex(x.observed), 0);
   return metrics;
 }
 
 // Register as a scenario family so paired evaluation, validation, transfer
 // and adversarial tooling apply unchanged.
+scenarios.registerRegimes(['decay-high', 'capacity-low']);
 scenarios.FAMILIES.compounding = {
   space: SPACE, baseline: BASELINE, adversarial: ADVERSARIAL, implementationHash: populationHash,
+  regimes: ['acceptance-drop', 'usefulness-drop', 'verification-failure', 'decay-high', 'capacity-low'],
   root(strategy, domain, seed, index, { perturbation }) { return runWorld(strategy, domain, seed, index, { perturbation }); }
 };
 

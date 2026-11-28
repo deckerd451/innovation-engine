@@ -28,6 +28,15 @@ const synthetic = (synergy) => Array.from({ length: 720 }, (_, i) => {
   return { domain: 'd' + (i % 6), params, measured: 5 + 2 * (params.prereq === 'plan') + synergy * (params.prereq === 'plan' && params.branching === 3) + noise };
 });
 const withSynergy = C.screen(synthetic(3), { resamples: 120 });
+// Power: a planted synergy AT the claimed detectable size is found in most
+// replicates (claimed at 80% power; #419 review).
+const detectable = C.screen(synthetic(0), { resamples: 80 }).detectableInteraction;
+const synth = (synergy, rep) => Array.from({ length: 720 }, (_, i) => {
+  const params = Object.fromEntries(space.map(([k, v]) => [k, v[Math.floor(draw('pow', rep, i, k) * v.length)]]));
+  return { domain: 'd' + (i % 6), params, measured: 5 + 2 * (params.prereq === 'plan') + synergy * (params.prereq === 'plan' && params.branching === 3) + (draw('pow', rep, i, 'n') - 0.5) * 6 };
+});
+const hits = [0, 1, 2, 3, 4, 5].filter(rep => C.screen(synth(detectable, rep), { resamples: 80 }).interactions.some(x => x.pair.join() === 'prereq=plan,branching=3' && x.label === 'synergy')).length;
+assert.ok(hits >= 3, 'synergy at the claimed detectable size found in ' + hits + '/6 replicates');
 const found = withSynergy.interactions.filter(x => x.label !== 'none detected');
 assert.deepEqual(found.map(x => x.pair), [['prereq=plan', 'branching=3']]);
 assert.equal(found[0].label, 'synergy');
@@ -37,6 +46,7 @@ const mainPlan = withSynergy.mains.find(m => m.name === 'prereq=plan');
 assert.ok(mainPlan.interval[0] > 0, 'main effect recovered');
 
 // Ranking uses the fitted model over the full combination space.
+assert.notEqual(C.nameFor({ ...scenarios.FAMILIES.compounding.baseline, prereq: 'plan' }, 'x'), C.nameFor({ ...scenarios.FAMILIES.compounding.baseline, prereq: 'plan-and-hold' }, 'x'), 'names do not collide');
 const ranked = C.rankCombinations(withSynergy);
 assert.equal(ranked.length, C.allCombinations().length);
 assert.equal(ranked[0].params.prereq, 'plan');
@@ -47,9 +57,12 @@ const combos = E.subspace({ prereq: 'ignore', discovery: 0, teamLimit: 4, learne
 assert.equal(combos.length, 6);
 const domains = Object.keys(benchmark.DOMAINS).slice(0, 3);
 const ref = E.reference(combos, { domains, seeds: [42000001], perDomain: 2 });
-const cmp = E.compareWithReference(combos, ref, { domains, searchSeeds: [42000011], explorePerDomain: 3, confirmPerDomain: 1 });
+const cmp = E.compareWithReference(combos, ref, { domains, searchSeeds: [42000011], budget: 72 });
 assert.deepEqual(cmp.methods.map(m => m.method), ['exhaustive', 'successive-halving', 'surrogate']);
+assert.ok(typeof cmp.noiseThreshold === 'number');
 for (const m of cmp.methods) {
+  assert.ok(m.worlds <= 72 * 1.5, m.method + ' stays near the shared budget: ' + m.worlds);
+  assert.ok(typeof m.withinNoise === 'boolean');
   assert.ok(m.regret >= 0 && m.worlds > 0 && m.plannerCalls > 0);
   assert.ok(combos.some(c => JSON.stringify(c) === JSON.stringify(m.chosen)));
 }

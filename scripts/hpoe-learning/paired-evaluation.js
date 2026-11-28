@@ -196,6 +196,10 @@ function validatePaired(family, { candidate, baseline, primary, validationSeeds,
   // Required checks cannot be skipped (independent review of #418).
   if (!heldOutDomains.length || heldOutDomains.some(d => primary.suite.domains.includes(d))) failures.push('held-out domains are required and must differ from primary domains');
   if (regimes.length < 2) failures.push('at least 2 regime shifts are required');
+  // Each family declares the regimes it implements (#419 review).
+  const declared = scenarios.FAMILIES[family]?.regimes || scenarios.BASE_REGIMES;
+  const undeclared = regimes.filter(r => !declared.includes(r));
+  if (undeclared.length) failures.push('regimes not implemented by ' + family + ' are required to be declared: ' + undeclared.join(', '));
   if (primary.candidate?.version !== candidate.version || primary.baseline?.version !== baseline.version) failures.push('primary report is for different strategies');
   const { name, scenarioHash, familyHash, planHash, ...suite } = primary.suite;
   const reproduction = evaluatePaired(family, candidate, baseline, suite, { gates: primary.gates, alpha: primary.alpha, label: primary.label, metric: primary.metric });
@@ -206,7 +210,8 @@ function validatePaired(family, { candidate, baseline, primary, validationSeeds,
   const gates = primary.gates;
   const checksOn = (label, suiteOverride, options = {}) => {
     const r = evaluatePaired(family, candidate, baseline, { ...suite, ...suiteOverride }, { gates, label, metric: primary.metric, ...options });
-    return { label, verdict: r.verdict, benefit: r.pairedDifferences.benefit, misleading: r.misleadingMetrics, perturbation: r.perturbation };
+    return { label, verdict: r.verdict, benefit: r.pairedDifferences.benefit, misleading: r.misleadingMetrics, perturbation: r.perturbation,
+      failedGuardrails: Object.entries(r.guardrails).filter(([, v]) => v === 'fail').map(([k]) => k) };
   };
   // Held-out evaluations are sized to meet the minimum root count; otherwise a
   // smaller held-out suite could never pass (found in the #419 run).
@@ -217,14 +222,15 @@ function validatePaired(family, { candidate, baseline, primary, validationSeeds,
   if (valid.length < 2 || new Set(valid.map(p => p.seed)).size !== valid.length) failures.push('at least 2 distinct perturbations of magnitude >= ' + MIN_PERTURBATION_MAGNITUDE + ' are required');
   for (const p of valid) results.push(checksOn('perturbed', { seeds: validationSeeds, worldsPerDomain: sized(suite.domains) }, { perturbation: p }));
   // Regime shifts must not turn the candidate harmful (insufficient is allowed).
-  const shifts = regimes.map(regime => checksOn('regime:' + regime, { seeds: validationSeeds, worldsPerDomain: sized(suite.domains) }, { perturbation: { regime } }));
-  for (const r of results) if (r.verdict !== 'promote-eligible') failures.push(r.label + ' verdict ' + r.verdict);
-  for (const r of shifts) if (r.verdict === 'reject') failures.push(r.label + ' turns the candidate harmful');
+  const shifts = regimes.filter(r => declared.includes(r)).map(regime => checksOn('regime:' + regime, { seeds: validationSeeds, worldsPerDomain: sized(suite.domains) }, { perturbation: { regime } }));
+  for (const r of results) if (r.verdict !== 'promote-eligible') failures.push(r.label + ' verdict ' + r.verdict + (r.failedGuardrails.length ? ' (failed: ' + r.failedGuardrails.join(', ') + ')' : ''));
+  // Name what failed: a guardrail failure is not necessarily lower benefit.
+  for (const r of shifts) if (r.verdict === 'reject') failures.push(r.label + ' rejects the candidate (benefit ' + r.benefit.mean + '; failed: ' + (r.failedGuardrails.join(', ') || 'benefit') + ')');
   const unsupported = lintConclusions(conclusions, primary.evidence);
   if (unsupported.length) failures.push('unsupported conclusions: ' + unsupported.join(' | '));
   const out = {
     validator, family, candidateVersion: candidate.version, baselineVersion: baseline.version, reproduced, evaluatedReportHash: reportHash,
-    verdict: failures.length ? (failures.some(f => /independent|overlap|different|reproduce|reject|harmful|unsupported|perturbations|required/.test(f)) ? 'reject' : 'insufficient-evidence') : 'promote-eligible',
+    verdict: failures.length ? (failures.some(f => /independent|overlap|different|reproduce|reject|harmful|unsupported|perturbations|required|rejects/.test(f)) ? 'reject' : 'insufficient-evidence') : 'promote-eligible',
     failures, results, regimeShifts: shifts, evidence: primary.evidence,
     checksRun: [...new Set([...results.map(r => r.label), ...shifts.map(r => r.label.split(':')[0])])]
   };

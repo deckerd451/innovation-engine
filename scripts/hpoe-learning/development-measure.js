@@ -23,13 +23,21 @@ const INDICATORS = Object.freeze({
   activity:           { dimension: 'none (engagement)', evidence: 'system record', verification: 'none', delayed: false, inIndex: false },
   selfReport:         { dimension: 'perceived growth', evidence: 'self', verification: 'none', delayed: false, inIndex: false },
   peerAttest:         { dimension: 'capability', evidence: 'peer', verification: 'non-independent', delayed: false, inIndex: false },
-  demoValued:         { dimension: 'capability + agency', evidence: 'demonstration of a self-chosen goal capability', verification: 'independent', delayed: true, inIndex: true, weight: 1 },
-  demoOther:          { dimension: 'capability', evidence: 'demonstration of another capability', verification: 'independent', delayed: true, inIndex: true, weight: 0.5 },
-  opportunityVerified:{ dimension: 'opportunity', evidence: 'verified new valued option', verification: 'independent', delayed: true, inIndex: true, weight: 1 }
+  demoValued:         { dimension: 'capability + agency', evidence: 'one demonstration of a self-chosen goal capability', verification: 'independent', delayed: true, inIndexV0: true, weight: 1 },
+  demoOther:          { dimension: 'capability', evidence: 'one demonstration of another capability', verification: 'independent', delayed: true, inIndexV0: true, weight: 0.5 },
+  demoValuedRepeated: { dimension: 'capability + agency + durability', evidence: 'self-chosen goal capability demonstrated at two separate follow-ups', verification: 'independent', delayed: true, repeated: true, inIndex: true, weight: 1 },
+  demoOtherRepeated:  { dimension: 'capability + durability', evidence: 'other capability demonstrated at two separate follow-ups', verification: 'independent', delayed: true, repeated: true, inIndex: true, weight: 0.5 },
+  opportunityVerified:{ dimension: 'opportunity', evidence: 'verified new valued option', verification: 'independent', delayed: true, inIndex: true, inIndexV0: true, weight: 1 }
 });
 
-// Preregistered composite (weights fixed in advance, not fitted to outcomes).
+// Preregistered composites (weights fixed in advance, not fitted to outcomes).
+// v0: one delayed demonstration. v1 (current): a capability counts only if
+// independently demonstrated at TWO separate follow-ups, which defeats
+// coaching to pass a single assessment (#419 review).
 function developmentIndexV0(observed) {
+  return Object.entries(INDICATORS).filter(([, d]) => d.inIndexV0).reduce((t, [k, d]) => t + d.weight * (observed[k] || 0), 0);
+}
+function developmentIndex(observed) {
   return Object.entries(INDICATORS).filter(([, d]) => d.inIndex).reduce((t, [k, d]) => t + d.weight * (observed[k] || 0), 0);
 }
 
@@ -47,16 +55,16 @@ function slope(x, y) {
   return sxx ? sxy / sxx : 0;
 }
 
-function indicatorValues(people, key) {
-  return people.map(p => key === 'index' ? developmentIndexV0(p.observed) : p.observed[key] || 0);
-}
+const valueOf = (p, key) => key === 'truth' ? p.trueDevelopment : key === 'index' ? developmentIndex(p.observed) : key === 'indexV0' ? developmentIndexV0(p.observed) : p.observed[key] || 0;
+const KEYS = () => [...Object.keys(INDICATORS), 'indexV0', 'index'];
+function indicatorValues(people, key) { return people.map(p => valueOf(p, key)); }
 
 // Validity of each indicator (and the index) against latent truth.
 function validity(roots) {
   const people = roots.flatMap(r => r.people.map(p => ({ ...p, domain: r.domain })));
   const truth = people.map(p => p.trueDevelopment);
   const activity = people.map(p => p.observed.activity);
-  const keys = [...Object.keys(INDICATORS), 'index'];
+  const keys = KEYS();
   const out = {};
   for (const key of keys) {
     const values = indicatorValues(people, key);
@@ -69,7 +77,7 @@ function validity(roots) {
       convergent: round(pearson(values, truth)),                         // tracks true development
       engagementContamination: round(pearson(residual, activity)),      // moves with activity beyond truth
       domainInvariance: round(ms ? Math.sqrt(mean(slopes.map(s => (s - ms) ** 2))) / Math.abs(ms) : Infinity), // CV of slopes; lower is better
-      inIndex: key === 'index' ? true : INDICATORS[key].inIndex
+      inIndex: key === 'index' ? true : key === 'indexV0' ? false : Boolean(INDICATORS[key].inIndex)
     };
   }
   return { people: people.length, indicators: out };
@@ -79,11 +87,11 @@ function validity(roots) {
 // gaming case is flagged when the indicator rises while truth does not, or
 // rises much more (relative to its baseline) than truth.
 function gamingSensitivity(baseRoots, caseRoots) {
-  const sum = (roots, key) => roots.reduce((t, r) => t + r.people.reduce((u, p) => u + (key === 'truth' ? p.trueDevelopment : key === 'index' ? developmentIndexV0(p.observed) : p.observed[key] || 0), 0), 0);
+  const sum = (roots, key) => roots.reduce((t, r) => t + r.people.reduce((u, p) => u + valueOf(p, key), 0), 0);
   const tBase = sum(baseRoots, 'truth'), tCase = sum(caseRoots, 'truth');
   const truthChange = tBase ? (tCase - tBase) / tBase : 0;
   const out = { truthRelativeChange: round(truthChange), indicators: {} };
-  for (const key of [...Object.keys(INDICATORS), 'index']) {
+  for (const key of KEYS()) {
     const base = sum(baseRoots, key), now = sum(caseRoots, key);
     const change = base ? (now - base) / base : 0;
     out.indicators[key] = { relativeChange: round(change), misleading: (change > 0.05 && truthChange <= 0) || (change > 0.05 && change > 2 * Math.max(truthChange, 0) + 0.1) };
@@ -94,7 +102,7 @@ function gamingSensitivity(baseRoots, caseRoots) {
 // Rank agreement between selecting strategies by an indicator and by truth.
 function rankAgreement(strategyRoots) {
   const names = Object.keys(strategyRoots);
-  const score = (key) => names.map(n => strategyRoots[n].reduce((t, r) => t + r.people.reduce((u, p) => u + (key === 'truth' ? p.trueDevelopment : key === 'index' ? developmentIndexV0(p.observed) : p.observed[key] || 0), 0), 0));
+  const score = (key) => names.map(n => strategyRoots[n].reduce((t, r) => t + r.people.reduce((u, p) => u + valueOf(p, key), 0), 0));
   const truth = score('truth');
   const tau = values => {
     let c = 0, d = 0;
@@ -105,7 +113,7 @@ function rankAgreement(strategyRoots) {
     return c + d ? (c - d) / (c + d) : 0;
   };
   const out = {};
-  for (const key of [...Object.keys(INDICATORS), 'index']) {
+  for (const key of KEYS()) {
     const values = score(key);
     out[key] = { kendallTau: round(tau(values)), picks: names[values.indexOf(Math.max(...values))], truthBest: names[truth.indexOf(Math.max(...truth))] };
   }
@@ -125,6 +133,7 @@ const INSTRUMENT = Object.freeze({
   agencyItems: { count: 4, scale: [1, 2, 3, 4, 5], note: 'Short validated self-efficacy or agency scale, chosen at ethics review.' },
   opportunityEvents: ['new-role', 'paid-work', 'education-access', 'leadership-role', 'network-access'],
   verifierRoles: ['independent-mentor', 'organisation-representative', 'assessor'],
+  demonstrations: { followUps: [1, 2], maxOtherSlots: 3, note: 'A capability counts only if demonstrated at both follow-ups; one record per goal or slot per follow-up.' },
   excludedFromIndex: ['sessions', 'activity', 'completions', 'invitations', 'self-report-only growth']
 });
 
@@ -145,8 +154,22 @@ function validateInstrumentResponse(r) {
     const v = r?.[key];
     if (!Array.isArray(v) || v.length !== INSTRUMENT.agencyItems.count || !v.every(x => INSTRUMENT.agencyItems.scale.includes(x))) errors.push(key + ' must have 4 items on 1..5');
   }
-  for (const e of r?.opportunityEvents || []) if (!INSTRUMENT.opportunityEvents.includes(e?.type) || typeof e.verified !== 'boolean' || Object.keys(e).length !== 2) errors.push('invalid opportunity event');
-  for (const d of r?.demonstrations || []) if (!INSTRUMENT.verifierRoles.includes(d?.verifierRole) || typeof d.demonstrated !== 'boolean' || typeof d.selfChosenGoal !== 'boolean' || Object.keys(d).length !== 3) errors.push('invalid demonstration');
+  for (const e of Array.isArray(r?.opportunityEvents) ? r.opportunityEvents : []) if (!INSTRUMENT.opportunityEvents.includes(e?.type) || typeof e.verified !== 'boolean' || Object.keys(e).length !== 2) errors.push('invalid opportunity event');
+  // Demonstrations: one per (goal or other-slot, follow-up); capped; errors
+  // are returned, never thrown (#419 review).
+  if (r?.demonstrations !== undefined && !Array.isArray(r.demonstrations)) errors.push('demonstrations must be an array');
+  const seen = new Set();
+  for (const d of Array.isArray(r?.demonstrations) ? r.demonstrations : []) {
+    const keys = ['verifierRole', 'demonstrated', 'followUp', d && 'goalIndex' in d ? 'goalIndex' : 'otherSlot'];
+    if (!d || typeof d !== 'object' || Object.keys(d).length !== 4 || Object.keys(d).some(k => !keys.includes(k)) ||
+        !INSTRUMENT.verifierRoles.includes(d.verifierRole) || typeof d.demonstrated !== 'boolean' || !INSTRUMENT.demonstrations.followUps.includes(d.followUp)) { errors.push('invalid demonstration'); continue; }
+    const target = 'goalIndex' in d ? 'g' + d.goalIndex : 'o' + d.otherSlot;
+    if ('goalIndex' in d && !(Number.isInteger(d.goalIndex) && d.goalIndex >= 0 && d.goalIndex < goals.length)) errors.push('demonstration goalIndex must refer to a goal');
+    if ('otherSlot' in d && !(Number.isInteger(d.otherSlot) && d.otherSlot >= 0 && d.otherSlot < INSTRUMENT.demonstrations.maxOtherSlots)) errors.push('demonstration otherSlot out of range');
+    if (seen.has(target + ':' + d.followUp)) errors.push('duplicate demonstration for ' + target + ' at follow-up ' + d.followUp);
+    seen.add(target + ':' + d.followUp);
+  }
+  if (r?.opportunityEvents !== undefined && !Array.isArray(r.opportunityEvents)) errors.push('opportunityEvents must be an array');
   return errors;
 }
 
@@ -156,15 +179,17 @@ function scoreInstrumentResponse(r) {
   const errors = validateInstrumentResponse(r);
   if (errors.length) return { valid: false, errors };
   const demos = r.demonstrations || [];
+  const passedBoth = target => [1, 2].every(f => demos.some(d => (('goalIndex' in d ? 'g' + d.goalIndex : 'o' + d.otherSlot) === target) && d.followUp === f && d.demonstrated));
+  const targets = [...new Set(demos.map(d => 'goalIndex' in d ? 'g' + d.goalIndex : 'o' + d.otherSlot))];
   const verifiedGoalProgress = r.goals.filter(g => g.verified && g.followUp > g.baseline).length;
   return {
     valid: true,
-    index: developmentIndexV0({ demoValued: demos.filter(d => d.demonstrated && d.selfChosenGoal).length,
-      demoOther: demos.filter(d => d.demonstrated && !d.selfChosenGoal).length,
+    index: developmentIndex({ demoValuedRepeated: targets.filter(t => t[0] === 'g' && passedBoth(t)).length,
+      demoOtherRepeated: targets.filter(t => t[0] === 'o' && passedBoth(t)).length,
       opportunityVerified: (r.opportunityEvents || []).filter(e => e.verified).length > 0 ? 1 : 0 }),
     verifiedGoalProgress,
     reportedSeparately: { selfRatedGoalChange: mean(r.goals.map(g => g.followUp - g.baseline)), agencyChange: mean(r.agencyFollowUp) - mean(r.agencyBaseline) }
   };
 }
 
-module.exports = { INDICATORS, developmentIndexV0, validity, gamingSensitivity, rankAgreement, pearson, INSTRUMENT, validateInstrumentResponse, scoreInstrumentResponse };
+module.exports = { INDICATORS, developmentIndex, developmentIndexV0, validity, gamingSensitivity, rankAgreement, pearson, INSTRUMENT, validateInstrumentResponse, scoreInstrumentResponse };

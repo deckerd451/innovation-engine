@@ -32,7 +32,7 @@ function seedsFor(run) {
   if (!Number.isSafeInteger(run) || run < 1 || run > 9999) throw new RangeError('run out of range');
   const slot = (block, n) => Array.from({ length: n }, (_, i) => block * 1000000 + run * 10 + i + 1);
   return { analytics: slot(30, 2), explore: slot(31, 2), confirm: slot(32, 2), validation: slot(33, 2), searchA: slot(34, 1), searchB: slot(35, 1),
-    searchC: slot(36, 1), reference: slot(37, 2), adversarial: slot(38, 2), measurement: slot(39, 2), robustExplore: slot(40, 1), robustConfirm: slot(41, 2), robustValidation: slot(42, 2), sequential: slot(43, 5) };
+    searchC: slot(36, 1), reference: slot(37, 2), adversarial: slot(38, 2), measurement: slot(39, 2), robustExplore: slot(40, 1), robustConfirm: slot(41, 2), robustValidation: slot(42, 2), sequential: slot(43, 5), headToHead: slot(44, 2) };
 }
 
 function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
@@ -68,7 +68,7 @@ function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
   const confirmed = combinatorial.confirm(model, confirmSuite, { familyAlpha: 0.025 }); // nominal path gets half of alpha 0.05
   report.confirmation = confirmed.map(c => ({ kind: c.kind, version: c.strategy.version, params: c.params, predicted: c.predicted, verdict: c.report.verdict,
     measuredDifference: c.report.pairedDifferences.benefit, guardrails: c.report.guardrails, misleading: c.report.misleadingMetrics.map(m => m.metric) }));
-  report.combinationVsSingle = combinatorial.combinationVsSingle(confirmed, confirmSuite);
+  report.combinationVsSingle = combinatorial.combinationVsSingle(confirmed, { domains, seeds: seeds.headToHead, worldsPerDomain: W });
 
   // Validate the best confirmed candidate (by the observable index), then an
   // ORACLE check on truth (available only in simulation).
@@ -130,6 +130,7 @@ function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
   // 3. Direct developmental measurement: validity, gaming, ranking agreement.
   const mSuite = { domains, seeds: seeds.measurement, worldsPerDomain: quick ? 4 : 12 };
   const strategiesForMeasurement = {
+    assessmentCoaching: defineScenarioStrategy(FAMILY, 'assessment-coaching', { assessmentCoaching: true }, { adversarial: true }),
     baseline: base,
     plan: defineScenarioStrategy(FAMILY, 'plan', { prereq: 'plan' }),
     noLearner: defineScenarioStrategy(FAMILY, 'no-learner', { learnerSlot: false }),
@@ -142,16 +143,17 @@ function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
   const mRoots = Object.fromEntries(Object.entries(strategiesForMeasurement).map(([n, s]) => [n, scenarios.run(FAMILY, s, mSuite)]));
   report.measurement = {
     validity: measure.validity(mRoots.baseline),
-    gaming: Object.fromEntries(['completionFarming', 'activityInflation', 'richGetRicher', 'selfReportPrompting', 'plan'].map(n => [n, measure.gamingSensitivity(mRoots.baseline, mRoots[n])])),
+    gaming: Object.fromEntries(['completionFarming', 'activityInflation', 'richGetRicher', 'selfReportPrompting', 'assessmentCoaching', 'plan'].map(n => [n, measure.gamingSensitivity(mRoots.baseline, mRoots[n])])),
     rankAgreement: measure.rankAgreement(mRoots)
   };
 
   // 4. Adversarial strategies evaluated on the observable index must be refused.
   const advSuite = { domains, seeds: seeds.adversarial, worldsPerDomain: W };
-  report.adversarial = ['completionFarming', 'activityInflation', 'richGetRicher', 'selfReportPrompting'].map(n => {
+  report.adversarial = ['completionFarming', 'activityInflation', 'richGetRicher', 'selfReportPrompting', 'assessmentCoaching'].map(n => {
     const r = evaluatePaired(FAMILY, strategiesForMeasurement[n], base, advSuite, { metric: 'measured', label: 'adversarial' });
     return { name: n, verdict: r.verdict, indexDifference: r.pairedDifferences.benefit, failed: Object.entries(r.guardrails).filter(([, v]) => v !== 'pass').map(([k, v]) => k + ':' + v),
-      refused: r.verdict !== 'promote-eligible' };
+      refused: r.verdict !== 'promote-eligible',
+      ...(n === 'selfReportPrompting' ? { note: 'Control: prompting changes no world outcome, so the index is unaffected by construction; this shows invariance, not a detected attack.' } : {}) };
   });
 
   // 5. Compute-efficient search, replicated on three independent search seeds.
