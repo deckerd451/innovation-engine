@@ -51,3 +51,7 @@ Use the fictional result only to assess whether the proposed chain is coherent. 
 Keep the two existing allowlist entries and collaboration opt-in. Confirm that both Edge Function files are deployed and that the quota migration is recorded in the repository and applied in production. After GitHub Pages deploys the Home flag, set `HPOE_SYNTHETIC_ENABLED=true` and verify access from a normal signed-in tab. Research remains disabled.
 
 To pause generation, set `HPOE_SYNTHETIC_ENABLED=false`. To remove the Home control, revert the `HPOESyntheticPilot` flag and redeploy Pages. Both actions preserve the quota ledger and existing consent.
+
+## Pilot quota change
+
+The follow-up migration raises the per-account limit to four and retains the 20-attempt daily global cap, existing usage, UTC rollover, allowlist, and consent checks. Apply `20261130_hpoe_pilot_quota_headroom.sql` after the original quota migration. The rollback restores the reservation cap of two while keeping any usage above two in the ledger. Keep the synthetic feature off outside a controlled test window and the existing Google project on Free tier.
