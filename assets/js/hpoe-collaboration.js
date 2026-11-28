@@ -561,6 +561,74 @@
       disclosure.append(feedback);
     }
 
+    function renderAspirationPlanner() {
+      const disclosure = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = 'Plan a new idea';
+      disclosure.append(summary);
+      content.append(disclosure);
+      const field = (labelText, maxLength) => {
+        const label = document.createElement('label');
+        label.textContent = labelText + ' ';
+        const input = document.createElement('input');
+        input.maxLength = maxLength;
+        label.append(input);
+        disclosure.append(label);
+        return input;
+      };
+      const goal = field('What would you like to do?', 180);
+      const capabilities = field('Capabilities you think it needs, separated by commas', 240);
+      const resources = field('Resources to check, separated by commas (optional)', 240);
+      const output = document.createElement('div');
+      output.setAttribute('role', 'status');
+      const list = value => [...new Set(value.toLowerCase().split(',').map(term => term.trim()).filter(Boolean))].slice(0, 12);
+      button('Find a first step', async () => {
+        const description = goal.value.trim();
+        const gaps = list(capabilities.value);
+        const resourceNeeds = list(resources.value);
+        output.replaceChildren();
+        if (!description || !gaps.length) {
+          output.textContent = 'Enter an idea and at least one capability to check.';
+          (description ? capabilities : goal).focus();
+          return;
+        }
+        if (!await updateAvailability() || !eligible || !enrolled || !current()) return;
+        const result = await client.rpc('hpoe_candidates', { p_actor: accountId });
+        if (!current() || !output.isConnected) return;
+        if (result.error) throw Error('Planning candidates unavailable');
+        if (description !== goal.value.trim() || gaps.join(',') !== list(capabilities.value).join(',') ||
+            resourceNeeds.join(',') !== list(resources.value).join(',')) return;
+        const candidates = result.data || [];
+        const plan = root.HPOECompose.compose({
+          objective: { id: 'local-aspiration', kind: 'aspiration', shared: true, description,
+            capabilityGaps: gaps, resources: resourceNeeds },
+          participants: [
+            { id: 'self', shared: true, capabilities: [...skills(getProfile()?.skills)] },
+            ...candidates.map(peer => ({ id: peer.profile_id, shared: true, capabilities: [...skills(peer.skills)] }))
+          ]
+        }, { enabled: true });
+        const line = text => {
+          const p = document.createElement('p');
+          p.textContent = text;
+          output.append(p);
+        };
+        line(plan.firstAction.action + ': ' + plan.firstAction.item);
+        if (plan.team.length) {
+          for (const member of plan.team) {
+            const name = member.id === 'self' ? 'You' : candidates.find(peer => peer.profile_id === member.id)?.name || 'An eligible connection';
+            line(name + ' lists ' + member.capabilities.join(', ') + '.');
+          }
+          line('Check interest and availability before making plans.');
+        }
+        if (plan.missing.capabilities.length) line('Capabilities to find: ' + plan.missing.capabilities.join(', ') + '.');
+        if (plan.missing.resources.length) line('Resources to verify: ' + plan.missing.resources.join(', ') + '.');
+      }, disclosure, output);
+      disclosure.append(output);
+      for (const input of [goal, capabilities, resources]) {
+        input.addEventListener('input', () => output.replaceChildren());
+      }
+    }
+
     async function refresh(offset = pageOffset) {
       if (!current()) return;
       status.textContent = 'Checking collaboration options…';
@@ -622,6 +690,9 @@
         paragraph('New collaboration actions are paused for this account.');
         button('Leave collaboration pilot and delete my records', leave);
         return;
+      }
+      if (root.HPOEStructuredDiscovery === true && enrolled && root.HPOECompose?.compose) {
+        renderAspirationPlanner();
       }
       paragraph('Use the prompt above to explore a community garden, coding workshop, or local resource guide.');
       if (enrolled && root.HPOESyntheticPilot === true) {

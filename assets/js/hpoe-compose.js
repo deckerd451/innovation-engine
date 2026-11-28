@@ -5,9 +5,9 @@
   const clean = value => typeof value === 'string' ? value.trim() : '';
   const terms = value => new Set((Array.isArray(value) ? value : []).map(clean).filter(Boolean));
 
-  function improveCoverage(options, gaps, incumbentCoverage) {
+  function improveCoverage(options, gaps, incumbentCoverage, teamLimit) {
     const upperBound = options.map(person => person.covers.length).sort((a, b) => b - a)
-      .slice(0, 4).reduce((sum, count) => sum + count, 0);
+      .slice(0, teamLimit).reduce((sum, count) => sum + count, 0);
     if (upperBound <= incumbentCoverage) return undefined;
     const bits = new Map(gaps.map((gap, index) => [gap, 1 << index]));
     const teams = new Map([[0, []]]);
@@ -16,7 +16,7 @@
       const capabilityMask = person.covers.reduce((mask, gap) => mask | bits.get(gap), 0);
       if (!capabilityMask) continue;
       for (const [coverage, selected] of [...teams]) {
-        if (selected.length === 4) continue;
+        if (selected.length === teamLimit) continue;
         const joined = coverage | capabilityMask;
         if (joined === coverage) continue;
         const prior = teams.get(joined);
@@ -35,29 +35,106 @@
     return best;
   }
 
+  // Only explicit, objective-scoped steps are eligible. The planner explores
+  // their combinations locally and treats every new output as proposed.
+  function develop(input, objective, resources, now) {
+    const goals = [...terms(objective.outputs)].slice(0, 4);
+    if (!goals.length) return null;
+    const steps = (Array.isArray(input.developmentSteps) ? input.developmentSteps : []).slice(0, 24);
+    const usable = steps.filter(step => step?.shared === true && step.objectiveId === objective.id &&
+      clean(step.id) && clean(step.action) && clean(step.produces) && terms(step.capabilities).size)
+      .map(step => ({ id: step.id, action: step.action, produces: clean(step.produces),
+        needs: [...terms(step.requires)], capabilities: [...terms(step.capabilities)],
+        minutes: Number.isFinite(step.minutes) && step.minutes >= 0 ? step.minutes : null,
+        cost: Number.isFinite(step.cost) && step.cost >= 0 ? step.cost : null }));
+    const available = new Map(resources.filter(resource => resource?.shared === true && resource.available === true &&
+      clean(resource.id) && clean(resource.evidenceRef) && clean(resource.kind) &&
+      Date.parse(resource.verifiedAt) <= now && Date.parse(resource.availableUntil) > now)
+      .map(resource => [resource.kind, resource.id]));
+    const offered = new Set((Array.isArray(input.participants) ? input.participants : []).slice(0, 50)
+      .filter(person => person?.shared === true && person.available !== false && clean(person.id)).flatMap(person => [...terms(person.capabilities)]));
+    const constraints = objective.constraints || {};
+    const within = (limit, estimate, total) => !Number.isFinite(limit) || (estimate !== null && total + estimate <= limit);
+
+    // Walk backward from requested outputs so unrelated steps cannot consume
+    // the bounded search budget. Walk forward to require evidence for inputs.
+    const relevant = new Set(goals);
+    for (let depth = 0; depth < 4; depth++) {
+      for (const step of usable) {
+        if (relevant.has(step.produces)) step.needs.forEach(item => relevant.add(item));
+      }
+    }
+    const candidates = usable.filter(step => relevant.has(step.produces));
+    const origin = { sequence: [], supplies: new Set(available.keys()), minutes: 0, cost: 0 };
+    const queue = [origin];
+    let best = origin;
+    const seenStates = new Set();
+    const coverage = state => goals.filter(goal => state.supplies.has(goal)).length;
+    for (let cursor = 0; cursor < queue.length && queue.length < 256; cursor++) {
+      const state = queue[cursor];
+      if (state.sequence.length === 4 || coverage(state) === goals.length) continue;
+      for (const step of candidates) {
+        if (queue.length >= 256) break;
+        if (state.supplies.has(step.produces) || !step.needs.every(item => state.supplies.has(item)) ||
+            !step.capabilities.every(skill => offered.has(skill)) ||
+            !within(constraints.maxMinutes, step.minutes, state.minutes) ||
+            !within(constraints.maxCost, step.cost, state.cost)) continue;
+        const next = { sequence: state.sequence.concat(step), supplies: new Set([...state.supplies, step.produces]),
+          cost: state.cost + (step.cost || 0), minutes: state.minutes + (step.minutes || 0) };
+        const neededCapabilities = [...new Set(next.sequence.flatMap(item => item.capabilities))].sort();
+        const stateKey = JSON.stringify([[...next.supplies].sort(), neededCapabilities, next.cost, next.minutes]);
+        if (seenStates.has(stateKey)) continue;
+        seenStates.add(stateKey);
+        queue.push(next);
+        if (coverage(next) > coverage(best) || (coverage(next) === coverage(best) &&
+            coverage(next) < goals.length && next.sequence.length > best.sequence.length)) best = next;
+      }
+    }
+    const missingOutputs = goals.filter(goal => !best.supplies.has(goal));
+    const relevantSteps = candidates.filter(step => missingOutputs.includes(step.produces));
+    return {
+      steps: best.sequence,
+      sourceResources: [...new Set(best.sequence.flatMap(step => step.needs)
+        .concat(goals).filter(item => available.has(item)))].map(kind => ({ kind, id: available.get(kind) })),
+      missingOutputs,
+      unmetInputs: [...new Set(relevantSteps.flatMap(step => step.needs).filter(item => !best.supplies.has(item)))],
+      unmetCapabilities: [...new Set(relevantSteps.flatMap(step => step.capabilities).filter(skill => !offered.has(skill)))],
+      unknownOrOverLimit: relevantSteps.some(step => !within(constraints.maxMinutes, step.minutes, best.minutes) ||
+        !within(constraints.maxCost, step.cost, best.cost))
+    };
+  }
+
   function compose(input, { enabled = false, now = Date.now() } = {}) {
     if (enabled !== true || !input || !Number.isFinite(now)) return null;
     const objective = input.objective;
     if (objective?.shared !== true || !clean(objective.id) || !clean(objective.description)) return null;
-    if (objective.kind !== 'project' && objective.kind !== 'organization') return null;
+    if (!['project', 'organization', 'aspiration'].includes(objective.kind)) return null;
+    const reusableAssets = (Array.isArray(input.outcomes) ? input.outcomes : []).slice(0, 100)
+      .filter(outcome => outcome?.confirmed === true && outcome.reuseAuthorized === true &&
+        outcome.type === 'asset' && Array.isArray(outcome.authorizedObjectives) &&
+        outcome.authorizedObjectives.includes(objective.id));
+    const resources = (Array.isArray(input.resources) ? input.resources : []).slice(0, 100);
+    const development = develop(input, objective, [...reusableAssets, ...resources], now);
 
     const needs = (Array.isArray(input.needs) ? input.needs : []).filter(need =>
       need?.shared === true && need.objectiveId === objective.id && clean(need.description));
     const gaps = [...terms([...(Array.isArray(objective.capabilityGaps) ? objective.capabilityGaps : []),
-      ...needs.flatMap(need => Array.isArray(need.capabilities) ? need.capabilities : [])])].sort();
-    if (!gaps.length || gaps.length > 12) return null;
+      ...needs.flatMap(need => Array.isArray(need.capabilities) ? need.capabilities : []),
+      ...(development?.steps.flatMap(step => step.capabilities) || [])])].sort();
+    if ((!gaps.length && !development) || gaps.length > 12) return null;
 
-    const aspirational = new Set(gaps);
+    const maxPeople = objective.constraints?.maxParticipants;
+    const teamLimit = Number.isInteger(maxPeople) && maxPeople > 0 ? Math.min(maxPeople, 4) : 4;
     const byId = new Map();
     const seen = new Set();
     for (const person of (Array.isArray(input.participants) ? input.participants : []).slice(0, 50)) {
-      if (person?.shared !== true || !clean(person.id)) continue;
+      if (person?.shared !== true || person.available === false || !clean(person.id)) continue;
       if (seen.has(person.id)) { byId.delete(person.id); continue; }
       seen.add(person.id);
       const capabilities = terms(person.capabilities);
-      const aspirations = [...terms(person.aspirations)].filter(skill => aspirational.has(skill));
+      const aspirations = [...terms(person.aspirations)];
       const covers = gaps.filter(skill => capabilities.has(skill));
-      if (covers.length || aspirations.length) byId.set(person.id, { id: person.id, covers, aspirations });
+      if (covers.length || aspirations.length) byId.set(person.id, { id: person.id, covers, capabilities, aspirations });
     }
 
     // Prefer coverage and smaller teams. Aspirations affect the explanation,
@@ -65,7 +142,7 @@
     const team = [];
     const remaining = new Set(gaps);
     const options = [...byId.values()];
-    while (team.length < 4 && remaining.size) {
+    while (team.length < teamLimit && remaining.size) {
       const ranked = options.map(person => ({
         person, added: person.covers.filter(skill => remaining.has(skill))
       })).filter(entry => entry.added.length)
@@ -75,12 +152,12 @@
       team.push({ id: person.id, capabilities: added, aspirations: person.aspirations });
       for (const skill of added) remaining.delete(skill);
     }
-    if (!team.length) return null;
+    if (!team.length && objective.kind !== 'aspiration' && !development) return null;
 
     // Search alternative teams only when the fast path leaves gaps. At most
     // 2^12 coverage states are retained, each storing up to four people.
     if (remaining.size) {
-      const alternative = improveCoverage(options, gaps, gaps.length - remaining.size);
+      const alternative = improveCoverage(options, gaps, gaps.length - remaining.size, teamLimit);
       if (alternative) {
         team.length = 0;
         for (const gap of gaps) remaining.add(gap);
@@ -92,7 +169,7 @@
     }
 
     const provided = new Set(team.flatMap(person => person.capabilities));
-    if (team.length < 4) {
+    if (team.length < teamLimit) {
       const learner = options.filter(person => !team.some(member => member.id === person.id) &&
         person.aspirations.some(skill => provided.has(skill)))
         .sort((a, b) => a.id.localeCompare(b.id))[0];
@@ -102,18 +179,11 @@
       id: person.id,
       contribution: person.capabilities,
       learningPossibilities: person.aspirations.filter(skill =>
-        team.some(peer => peer.id !== person.id && byId.get(peer.id).covers.includes(skill)))
+        team.some(peer => peer.id !== person.id && byId.get(peer.id).capabilities.has(skill)))
     }));
     const requiredResources = terms([...(Array.isArray(objective.resources) ? objective.resources : []),
       ...needs.flatMap(need => Array.isArray(need.resources) ? need.resources : [])]);
     const verifiedResources = [];
-    // A trusted adapter must supply the confirmed record and its reuse scope.
-    // Ordinary resource records and reusable outcomes retain distinct provenance.
-    const reusableAssets = (Array.isArray(input.outcomes) ? input.outcomes : []).slice(0, 100)
-      .filter(outcome => outcome?.confirmed === true && outcome.reuseAuthorized === true &&
-        outcome.type === 'asset' && Array.isArray(outcome.authorizedObjectives) &&
-        outcome.authorizedObjectives.includes(objective.id));
-    const resources = (Array.isArray(input.resources) ? input.resources : []).slice(0, 100);
     for (const resource of [...reusableAssets, ...resources]) {
       const checked = Date.parse(resource?.verifiedAt);
       const expiry = Date.parse(resource?.availableUntil);
@@ -132,15 +202,19 @@
         ['asset', 'capability'].includes(reference.kind) && Date.parse(reference.expiresAt) > now)
       .map(reference => ({ id: reference.id, kind: reference.kind }));
     const missing = { capabilities: [...remaining], resources: [...requiredResources].sort() };
-    const blocked = missing.capabilities.length > 0 || missing.resources.length > 0;
+    const blocked = missing.capabilities.length > 0 || missing.resources.length > 0 ||
+      Boolean(development?.missingOutputs.length);
     const firstAction = blocked
-      ? { action: 'Verify one missing prerequisite', item: missing.capabilities[0] || missing.resources[0] }
+      ? { action: 'Verify one missing prerequisite', item: missing.capabilities[0] || missing.resources[0] ||
+        development?.unmetInputs[0] || development?.unmetCapabilities[0] || development?.missingOutputs[0] }
+      : development?.steps.length
+        ? { action: 'Ask the proposed collaborators to review this first step', item: development.steps[0].action }
       : authorizedReferences.length
         ? { action: 'Ask the collaborators to verify whether the authorized prior outcome can help with one small trial', item: objective.description }
         : { action: 'Ask the prospective participants to review and agree on one small trial', item: objective.description };
     return {
       status: 'proposal', objective: { id: objective.id, kind: objective.kind, description: objective.description },
-      sharedNeeds: needs.map(need => need.description), team, participantReasons, verifiedResources, authorizedReferences, missing,
+      sharedNeeds: needs.map(need => need.description), team, participantReasons, verifiedResources, authorizedReferences, development, missing,
       feasibility: blocked ? 'prerequisites_missing' : 'ready_to_discuss',
       explanation: 'The proposed team covers ' + (gaps.length - remaining.size) + ' of ' + gaps.length +
         ' explicitly listed capability gaps. Availability and commitments still need confirmation.',
