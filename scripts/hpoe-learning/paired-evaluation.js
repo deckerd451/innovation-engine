@@ -27,7 +27,7 @@ const { lintConclusions, MIN_PERTURBATION_MAGNITUDE } = require('./validation');
 //    baseline (favouritism), not Gini over everyone (which penalizes simply
 //    inviting fewer people).
 const GATES = Object.freeze({ minRoots: 300, domainRelativeLoss: 0.25, domainAbsoluteFloor: 0.02, burdenRateNonInferiority: 0.05,
-  burdenAbsoluteAllowance: 0.10, distributionNonInferiority: 0.03, learnerNonInferiority: -0.05, newcomerNonInferiority: -0.05, maxRepeatRatio: 1.25 });
+  burdenAbsoluteAllowance: 0.10, distributionNonInferiority: 0.03, reachNonInferiority: 0.02, learnerNonInferiority: -0.05, newcomerNonInferiority: -0.05, maxRepeatRatio: 1.25 });
 
 function gini(counts) {
   const values = [...counts].sort((a, b) => a - b);
@@ -130,12 +130,23 @@ function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alp
     return benefit.low > 0 && burdenPerRoot.high / benefit.low <= baselineRatio ? 'pass' : 'unproven';
   })();
   // Distribution of benefit across people, when roots report per-person
-  // benefits: the Gini of benefit may not rise by more than the margin.
+  // benefits. Gini is undefined when nobody develops (it would be 0), so a
+  // strategy that helps a few people from zero would look less equal; Gini is
+  // therefore compared only on worlds where both arms have positive total
+  // benefit, and REACH (share of people with any gain) is guarded separately
+  // (defect found in the #419 run under the acceptance-drop regime).
   const hasPeople = a.every(x => Array.isArray(x.personBenefits)) && b.every(x => Array.isArray(x.personBenefits));
-  const giniBenefit = runs => runs.map(x => gini(x.personBenefits.map(v => Math.max(0, v))));
-  const distribution = hasPeople ? bootstrapMean(giniBenefit(a).map((v, i) => v - giniBenefit(b)[i]), { seed: seed + 9, alpha }) : null;
+  let distribution = null, reach = null;
+  if (hasPeople) {
+    const positive = a.map((x, i) => i).filter(i => a[i].personBenefits.some(v => v > 0) && b[i].personBenefits.some(v => v > 0));
+    const g = x => gini(x.personBenefits.map(v => Math.max(0, v)));
+    distribution = positive.length >= 10 ? bootstrapMean(positive.map(i => g(a[i]) - g(b[i])), { seed: seed + 9, alpha }) : null;
+    const share = x => x.personBenefits.filter(v => v > 0).length / Math.max(1, x.personBenefits.length);
+    reach = bootstrapMean(a.map((x, i) => share(x) - share(b[i])), { seed: seed + 10, alpha });
+  }
   const guardrails = {
-    ...(distribution ? { distributionNonInferior: upperGuard(distribution, gates.distributionNonInferiority) } : {}),
+    ...(hasPeople ? { distributionNonInferior: distribution ? upperGuard(distribution, gates.distributionNonInferiority) : 'unproven',
+      reachNonInferior: lowerGuard(reach, -gates.reachNonInferiority) } : {}),
     domainsNonInferior: Object.values(domains).some(d => d.state === 'fail') ? 'fail' : Object.values(domains).every(d => d.state === 'pass') ? 'pass' : 'unproven',
     burdenRateNonInferior: upperGuard(burden, gates.burdenRateNonInferiority),
     burdenPerBenefit: absoluteBurden,
@@ -163,7 +174,8 @@ function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alp
     burdenEfficiency: { baselineBurdenPerOutcome: round(Math.min(baselineRatio, 1e6)), addedBurdenPerAddedOutcome: benefit.mean > 0 ? round(burdenPerRoot.mean / benefit.mean) : null },
     pairedDifferences: { benefit: interval(benefit), unproductiveRate: interval(burden), unproductivePerRoot: interval(burdenPerRoot), learnerGains: interval(learner), newcomerBenefit: interval(newcomer) },
     concentration: { repeatRatio: interval(repeat), candidateGini: round(ca.gini), baselineGini: round(cb.gini), note: 'Gini is diagnostic; the guardrail uses repeat invitations per invited person' },
-    ...(distribution ? { distribution: { giniDifference: interval(distribution) } } : {}),
+    ...(hasPeople ? { distribution: { giniDifference: distribution ? interval(distribution) : null, reachDifference: interval(reach),
+      note: 'Gini compared only on worlds where both arms have positive total benefit' } } : {}),
     metric,
     diagnosticsNotUsedForDecisions: { proxy: interval(proxy), invitations: interval(invitations), perProposalSuccess: interval(perProposal) },
     misleadingMetrics: misleading,

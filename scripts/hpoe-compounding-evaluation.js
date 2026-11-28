@@ -32,7 +32,7 @@ function seedsFor(run) {
   if (!Number.isSafeInteger(run) || run < 1 || run > 9999) throw new RangeError('run out of range');
   const slot = (block, n) => Array.from({ length: n }, (_, i) => block * 1000000 + run * 10 + i + 1);
   return { analytics: slot(30, 2), explore: slot(31, 2), confirm: slot(32, 2), validation: slot(33, 2), searchA: slot(34, 1), searchB: slot(35, 1),
-    searchC: slot(36, 1), reference: slot(37, 2), adversarial: slot(38, 2), measurement: slot(39, 2) };
+    searchC: slot(36, 1), reference: slot(37, 2), adversarial: slot(38, 2), measurement: slot(39, 2), robustExplore: slot(40, 1), robustConfirm: slot(41, 2), robustValidation: slot(42, 2) };
 }
 
 function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
@@ -65,7 +65,7 @@ function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
     note: 'No detected interaction means none larger than about detectableInteractionAbove (index units per world) at this sample size, not that none exist.'
   };
   const confirmSuite = { domains, seeds: seeds.confirm, worldsPerDomain: W };
-  const confirmed = combinatorial.confirm(model, confirmSuite);
+  const confirmed = combinatorial.confirm(model, confirmSuite, { familyAlpha: 0.025 }); // nominal path gets half of alpha 0.05
   report.confirmation = confirmed.map(c => ({ kind: c.kind, version: c.strategy.version, params: c.params, predicted: c.predicted, verdict: c.report.verdict,
     measuredDifference: c.report.pairedDifferences.benefit, guardrails: c.report.guardrails, misleading: c.report.misleadingMetrics.map(m => m.metric) }));
   report.combinationVsSingle = combinatorial.combinationVsSingle(confirmed, confirmSuite);
@@ -74,6 +74,7 @@ function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
   // ORACLE check on truth (available only in simulation).
   const eligible = confirmed.filter(c => c.report.verdict === 'promote-eligible')
     .sort((a, b) => b.report.pairedDifferences.benefit.interval[0] - a.report.pairedDifferences.benefit.interval[0] || a.strategy.version.localeCompare(b.strategy.version));
+  // Two pre-specified paths (nominal, robust) share alpha 0.05 (Bonferroni).
   if (eligible.length && quick) report.validation = { skipped: 'quick mode never validates or activates' };
   if (eligible.length && active.version === base.version && !quick) {
     const best = eligible[0];
@@ -90,6 +91,33 @@ function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
     report.validation = { version: best.strategy.version, verdict: validation.verdict, failures: validation.failures, checksRun: validation.checksRun,
       results: validation.results.map(r => ({ label: r.label, verdict: r.verdict, difference: r.benefit })), regimeShifts: validation.regimeShifts.map(r => ({ label: r.label, verdict: r.verdict })),
       oracle: { verdict: oracle.verdict, truthDifference: oracle.pairedDifferences.benefit }, activation, conclusions, unsupportedConclusions: lintConclusions(conclusions, 'synthetic-simulation') };
+  }
+
+  // 1b. Robust discovery: rank by worst-case predicted gain across regimes,
+  // confirm the top robust combination on fresh seeds, and validate it with
+  // the same required checks plus the oracle truth check.
+  if (!quick) {
+    const robust = combinatorial.robustScreen({ domains, seeds: seeds.robustExplore, worldsPerDomain: 60 }, REGIMES);
+    const pick = robust.ranked.find(c => Object.entries(c.params).some(([k, v]) => v !== base.parameters[k]));
+    const strategy = defineScenarioStrategy(FAMILY, combinatorial.nameFor(pick.params, 'robust'), pick.params);
+    const primary = evaluatePaired(FAMILY, strategy, base, { domains, seeds: seeds.robustConfirm, worldsPerDomain: W }, { metric: 'measured', alpha: 0.025, label: 'robust-confirm' });
+    report.robustDiscovery = { conditions: robust.conditions, top: robust.ranked.slice(0, 5).map(c => ({ params: c.params, worstGain: Number(c.worstGain.toFixed(3)), worstCondition: c.worstCondition })),
+      nominalBestWorstGain: (() => { const n = report.combinationVsSingle?.combination; const r = n && robust.ranked.find(c => JSON.stringify(c.params) === JSON.stringify(n)); return r ? { worstGain: Number(r.worstGain.toFixed(3)), worstCondition: r.worstCondition } : null; })(),
+      candidate: { version: strategy.version, params: pick.params, verdict: primary.verdict, measuredDifference: primary.pairedDifferences.benefit, guardrails: primary.guardrails } };
+    if (primary.verdict === 'promote-eligible' && registry.state.active === base.version) {
+      registry.register(strategy, { proposer: ROLES.proposer });
+      registry.recordEvaluation(strategy.version, primary, { evaluator: ROLES.evaluator });
+      const conclusions = ['In the synthetic multi-generation environment, robust selection ' + strategy.version + ' changed the developmental index per world by ' + primary.pairedDifferences.benefit.mean + '.',
+        'This is not evidence about real people and is not a production change.'];
+      const validation = validatePaired(FAMILY, { candidate: strategy, baseline: base, primary, validationSeeds: seeds.robustValidation, heldOutDomains: NOVEL, regimes: REGIMES,
+        perturbations: [{ seed: run * 10 + 3, magnitude: 0.25 }, { seed: run * 10 + 4, magnitude: 0.25 }], conclusions, ...ROLES });
+      const oracle = evaluatePaired(FAMILY, strategy, base, { domains, seeds: seeds.robustValidation, worldsPerDomain: W }, { metric: 'benefit', label: 'oracle-truth' });
+      registry.recordValidation(strategy.version, validation);
+      const activation = oracle.verdict === 'promote-eligible' ? families.activate(FAMILY, strategy.version) : { activated: false, reasons: ['oracle truth check ' + oracle.verdict] };
+      report.robustDiscovery.validation = { verdict: validation.verdict, failures: validation.failures, checksRun: validation.checksRun,
+        results: validation.results.map(r => ({ label: r.label, verdict: r.verdict, difference: r.benefit })), regimeShifts: validation.regimeShifts.map(r => ({ label: r.label, verdict: r.verdict, difference: r.benefit })),
+        oracle: { verdict: oracle.verdict, truthDifference: oracle.pairedDifferences.benefit }, activation, unsupportedConclusions: lintConclusions(conclusions, 'synthetic-simulation') };
+    }
   }
 
   // 2. Multi-generation compounding analytics for baseline and confirmed candidates.

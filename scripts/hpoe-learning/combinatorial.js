@@ -138,12 +138,12 @@ function singleChanges() {
 const nameFor = (params, prefix) => prefix + '-' + Object.entries(params).filter(([k, v]) => v !== baselineParams()[k]).map(([k, v]) => k.slice(0, 4) + String(v).slice(0, 4)).join('-').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 30);
 
 // Confirmatory comparison: top-K combinations and best singles vs baseline.
-function confirm(model, suite, { topCombos = 3, topSingles = 2, metric = 'measured' } = {}) {
+function confirm(model, suite, { topCombos = 3, topSingles = 2, metric = 'measured', familyAlpha = 0.05 } = {}) {
   const base = baselineFor(FAMILY);
   const singles = singleChanges().map(params => ({ params, predicted: model.predict(params) })).sort((a, b) => b.predicted - a.predicted).slice(0, topSingles);
   const multi = rankCombinations(model).filter(c => Object.entries(c.params).filter(([k, v]) => v !== baselineParams()[k]).length >= 2).slice(0, topCombos);
   const candidates = [...multi.map(c => ({ ...c, kind: 'combination' })), ...singles.map(c => ({ ...c, kind: 'single' }))];
-  const alpha = 0.05 / candidates.length;
+  const alpha = familyAlpha / candidates.length;
   return candidates.map(c => {
     const strategy = defineScenarioStrategy(FAMILY, nameFor(c.params, c.kind === 'single' ? 'single' : 'combo'), c.params);
     const report = evaluatePaired(FAMILY, strategy, base, suite, { alpha, metric, label: 'confirm-' + c.kind });
@@ -162,4 +162,21 @@ function combinationVsSingle(confirmed, suite, { metric = 'measured' } = {}) {
       : head.pairedDifferences.benefit.interval[1] < 0 ? 'best single change outperforms combination' : 'no detectable difference' };
 }
 
-module.exports = { FAMILY, allCombinations, featureSpec, explore, screen, rankCombinations, singleChanges, confirm, combinationVsSingle, ridge, nameFor };
+// Robust discovery: screen separately under nominal conditions and each
+// changed assumption (regime), then rank combinations by their WORST-CASE
+// predicted improvement over the baseline across those conditions. This
+// targets strategies that stay beneficial when assumptions shift, instead of
+// the nominal optimum that validation may reject under a regime shift.
+function robustScreen(suite, regimes, { outcome = 'measured', resamples = 120 } = {}) {
+  const conditions = [{ name: 'nominal', perturbation: undefined }, ...regimes.map(regime => ({ name: regime, perturbation: { regime } }))];
+  const models = conditions.map(c => ({ name: c.name, model: screen(explore(suite, { perturbation: c.perturbation }), { outcome, resamples }) }));
+  const base = baselineParams();
+  const ranked = allCombinations().map(params => {
+    const gains = models.map(({ name, model }) => ({ name, gain: model.predict(params) - model.predict(base) }));
+    const worst = gains.reduce((m, g) => g.gain < m.gain ? g : m);
+    return { params, worstGain: worst.gain, worstCondition: worst.name, gains };
+  }).sort((a, b) => b.worstGain - a.worstGain || JSON.stringify(a.params).localeCompare(JSON.stringify(b.params)));
+  return { conditions: conditions.map(c => c.name), ranked, models: models.map(({ name, model }) => ({ name, mains: model.mains, detectableInteraction: model.detectableInteraction })) };
+}
+
+module.exports = { robustScreen, FAMILY, allCombinations, featureSpec, explore, screen, rankCombinations, singleChanges, confirm, combinationVsSingle, ridge, nameFor };

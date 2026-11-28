@@ -49,4 +49,23 @@ assert.ok(farm.reduce((t, w) => t + w.learnerGains, 0) === 0, 'completion farmin
 // Strategy versions track the population code.
 assert.ok(base.implementationHash !== baselineFor('prerequisite').implementationHash);
 
+// Distribution guard: helping a few people from zero is not "less equal"
+// (Gini is 0 by convention when nobody develops); reach is guarded instead.
+const { evaluatePaired } = require('../hpoe-learning/paired-evaluation');
+const { draw } = require('../hpoe-learning/common');
+scenarios.FAMILIES['zero-test'] = {
+  space: { help: [false, true] }, baseline: { help: false }, implementationHash: 'zero-test',
+  root(strategy, domain, seed, i) {
+    const people = Array.from({ length: 20 }, (_, j) => strategy.parameters.help && j < 2 && draw('z', domain, seed, i, j) < 0.9 ? 1 : 0);
+    const total = people.reduce((t, v) => t + v, 0);
+    return { domain, benefit: total, burden: 0, acceptances: 1, invitations: 1, proposals: 1, successes: total ? 1 : 0, learnerGains: 0, newcomerBenefit: 0, proxy: 0,
+      invitedPeople: ['x' + i], eligiblePeople: ['x' + i], violations: [], personBenefits: people };
+  }
+};
+const zero = evaluatePaired('zero-test', defineScenarioStrategy('zero-test', 'helps', { help: true }), defineScenarioStrategy('zero-test', 'zero-base', {}),
+  { domains: ['community-garden', 'adult-education', 'early-venture'], seeds: [40000101, 40000102], worldsPerDomain: 60 });
+assert.notEqual(zero.guardrails.distributionNonInferior, 'fail', 'helping from zero is not penalized as inequality');
+assert.equal(zero.guardrails.reachNonInferior, 'pass');
+delete scenarios.FAMILIES['zero-test'];
+
 console.log('HPOE multi-generation compounding environment checks passed');
