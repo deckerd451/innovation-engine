@@ -298,6 +298,7 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
   metrics.completions = metrics.people.reduce((t, x) => t + x.observed.completions, 0);
   metrics.activity = metrics.people.reduce((t, x) => t + x.observed.activity, 0);
   metrics.selfReport = metrics.people.reduce((t, x) => t + x.observed.selfReport, 0);
+  metrics.peerAttestations = metrics.people.reduce((t, x) => t + x.observed.peerAttest, 0);
   metrics.measured = metrics.people.reduce((t, x) => t + developmentIndex(x.observed), 0);
   return metrics;
 }

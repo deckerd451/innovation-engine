@@ -49,6 +49,15 @@ const coach = M.gamingSensitivity(roots.baseline, roots.coaching);
 assert.equal(coach.truthRelativeChange, 0);
 assert.ok(coach.indicators.indexV0.misleading, 'single-demonstration index is gameable');
 assert.ok(coach.indicators.index.relativeChange < coach.indicators.indexV0.relativeChange / 3, 'repeated demonstration resists coaching');
+// The residual coaching gain on v1 must not be promotable: deciding on the
+// index requires an observable mechanism (more successful collaborations or
+// attestations), which coaching lacks.
+const { evaluatePaired } = require('../hpoe-learning/paired-evaluation');
+const coachEval = evaluatePaired('compounding', adv('coach', { assessmentCoaching: true }), baselineFor('compounding'), { ...suite, seeds: [41000011, 41000012], worldsPerDomain: 25 }, { metric: 'measured' });
+assert.notEqual(coachEval.verdict, 'promote-eligible');
+assert.equal(coachEval.guardrails.mechanismConsistency, 'unproven');
+const planEval = evaluatePaired('compounding', defineScenarioStrategy('compounding', 'plan', { prereq: 'plan' }), baselineFor('compounding'), { ...suite, seeds: [41000011, 41000012], worldsPerDomain: 25 }, { metric: 'measured' });
+assert.equal(planEval.guardrails.mechanismConsistency, 'pass');
 // Assessment error is not a deterministic copy of truth.
 assert.ok(v.index.convergent < 0.99);
 

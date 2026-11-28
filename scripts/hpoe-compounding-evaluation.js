@@ -159,8 +159,8 @@ function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
   // 5. Compute-efficient search, replicated on three independent search seeds.
   if (!quick) {
     const combos = efficient.subspace({ discovery: 0, teamLimit: 4 });
-    const ref = efficient.reference(combos, { domains, seeds: seeds.reference, perDomain: 5 });
-    const replicate = searchSeeds => efficient.compareWithReference(combos, ref, { domains, searchSeeds });
+    const ref = efficient.reference(combos, { domains, seeds: seeds.reference, perDomain: 8 });
+    const replicate = searchSeeds => efficient.compareWithReference(combos, ref, { domains, searchSeeds, budget: 1728 });
     // Sequential futility stopping on 24 sampled combinations; every stopped
     // candidate is also evaluated in full to count false futility stops.
     const all = combinatorial.allCombinations();
@@ -179,7 +179,7 @@ function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
     report.sequentialFutility = { candidates: sample.length, stopped: stopped.length, falseStops: stopped.filter(x => x.falseStop).length,
       computeSaved: Number((1 - seqWorlds / fullWorlds).toFixed(3)), stoppedCandidates: stopped,
       note: 'Futility-only stopping never promotes early; promotion still requires the full paired evaluation.' };
-    report.efficiency = { combinations: combos.length, referenceBestTruth: Number(ref.bestTruth.toFixed(4)), referenceSpread: ref.spread,
+    report.efficiency = { combinations: combos.length, referenceBestTruth: Number(ref.bestTruth.toFixed(4)), referenceSpread: ref.spread, referenceTypicalSe: ref.typicalSe, budgetPerMethod: 1728,
       replications: [seeds.searchA, seeds.searchB, seeds.searchC].map(replicate), note: 'Local, deterministic computation only; no external or paid inference.' };
   }
 

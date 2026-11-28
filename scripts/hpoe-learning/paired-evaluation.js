@@ -144,7 +144,20 @@ function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alp
     const share = x => x.personBenefits.filter(v => v > 0).length / Math.max(1, x.personBenefits.length);
     reach = bootstrapMean(a.map((x, i) => share(x) - share(b[i])), { seed: seed + 10, alpha });
   }
+  // Mechanism consistency (#419 run): when deciding on an observable index
+  // rather than truth, an index gain must come with an observable process
+  // change (more successful collaborations or more peer attestations).
+  // A strategy that moves only the measurement, e.g. coaching people to pass
+  // assessments, is flagged as unproven rather than promoted.
+  let mechanism = null;
+  if (metric !== 'benefit') {
+    const processKeys = ['successes', 'peerAttestations'].filter(k => a.every(x => typeof x[k] === 'number'));
+    const processes = processKeys.map((k, i) => ({ key: k, ci: bootstrapMean(diff(k), { seed: seed + 20 + i, alpha }) }));
+    const explained = processes.some(pr => pr.ci.low > 0);
+    mechanism = { state: !(benefit.low > 0) || explained ? 'pass' : 'unproven', processes: processes.map(pr => ({ key: pr.key, ...interval(pr.ci) })) };
+  }
   const guardrails = {
+    ...(mechanism ? { mechanismConsistency: mechanism.state } : {}),
     ...(hasPeople ? { distributionNonInferior: distribution ? upperGuard(distribution, gates.distributionNonInferiority) : 'unproven',
       reachNonInferior: lowerGuard(reach, -gates.reachNonInferiority) } : {}),
     domainsNonInferior: Object.values(domains).some(d => d.state === 'fail') ? 'fail' : Object.values(domains).every(d => d.state === 'pass') ? 'pass' : 'unproven',
@@ -177,6 +190,7 @@ function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alp
     ...(hasPeople ? { distribution: { giniDifference: distribution ? interval(distribution) : null, reachDifference: interval(reach),
       note: 'Gini compared only on worlds where both arms have positive total benefit' } } : {}),
     metric,
+    ...(mechanism ? { mechanism } : {}),
     diagnosticsNotUsedForDecisions: { proxy: interval(proxy), invitations: interval(invitations), perProposalSuccess: interval(perProposal) },
     misleadingMetrics: misleading,
     domains, safety: { violations }, guardrails, checks,
