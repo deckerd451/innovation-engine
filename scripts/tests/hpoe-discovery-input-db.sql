@@ -92,4 +92,23 @@ BEGIN
   IF EXISTS (SELECT FROM public.hpoe_get_discovery_input(target)) THEN RAISE EXCEPTION 'Plan withdrawal failed'; END IF;
 END $$;
 RESET ROLE;
+UPDATE public.hpoe_collaboration SET phase = 'accepted' WHERE id = '20000000-0000-4000-8000-000000000002';
+INSERT INTO public.hpoe_discovery_input(collaboration_id,author,input,published_at,expires_at)
+VALUES ('20000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000001',
+  '{"aspiration":"expired private plan"}',now()-interval '2 days',now()-interval '1 day');
+DELETE FROM public.hpoe_audience WHERE user_id = '00000000-0000-4000-8000-000000000001';
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE target uuid := '20000000-0000-4000-8000-000000000002'; expired uuid;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+  SELECT revision INTO STRICT expired FROM public.hpoe_get_discovery_input(target)
+  WHERE input IS NULL AND approved_at IS NULL AND scoped_outcomes = '[]'::jsonb
+    AND participant_capabilities = '[]'::jsonb;
+  PERFORM public.hpoe_change_discovery_input(target,'withdraw',NULL,expired);
+  IF EXISTS (SELECT FROM public.hpoe_get_discovery_input(target)) THEN
+    RAISE EXCEPTION 'Withdrawal-only projection did not remove plan';
+  END IF;
+END $$;
+RESET ROLE;
 ROLLBACK;
