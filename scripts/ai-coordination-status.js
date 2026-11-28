@@ -4,6 +4,11 @@
 const { execFileSync } = require('node:child_process');
 const { readFileSync, writeFileSync, appendFileSync } = require('node:fs');
 
+function validScope(path) {
+    return typeof path === 'string' && path.length > 0 && !/[\\\u0000-\u001f\u007f]/.test(path) &&
+        path.split('/').every(part => part && part !== '.' && part !== '..' && part.toLowerCase() !== '.git');
+}
+
 function validatePlan(plan) {
     if (plan.version !== 1) throw new Error('Unsupported coordination plan version');
     const tasks = new Map(plan.tasks.map(task => [task.id, task]));
@@ -30,10 +35,10 @@ function validatePlan(plan) {
         for (const provider of task.candidates ?? []) {
             if (!Object.hasOwn(plan.providers, provider)) throw new Error(`Unknown candidate: ${provider}`);
         }
-        for (const path of task.paths) {
-            if (typeof path !== 'string' || !path || path.split('/').some(part => !part || part === '.' || part === '..')) {
-                throw new Error(`Invalid scoped path for ${task.id}`);
-            }
+        if (!task.paths.every(validScope)) throw new Error(`Invalid scoped path for ${task.id}`);
+        if (task.requiredChecks !== undefined && (!Array.isArray(task.requiredChecks) ||
+            !task.requiredChecks.every(check => typeof check === 'string' && check))) {
+            throw new Error(`Invalid required checks for ${task.id}`);
         }
     }
     const resolved = new Set();
@@ -51,12 +56,43 @@ function overlaps(a, b) {
     return a === b || a.startsWith(b + '/') || b.startsWith(a + '/');
 }
 
+function assessPull(task, pr) {
+    const required = task.requiredChecks ?? [];
+    const checks = required.map(name => {
+        const runs = (pr?.checks ?? []).filter(check => check.name === name && check.source === 'github-actions')
+            .sort((a, b) => b.id - a.id);
+        return { name, result: runs[0]?.conclusion ?? 'pending', runId: runs[0]?.id };
+    });
+    const latestReviews = new Map();
+    for (const review of [...(pr?.reviews ?? [])].sort((a, b) => a.id - b.id)) {
+        if (!review.eligible || !review.author || review.author === pr.author ||
+            !['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state)) continue;
+        latestReviews.set(review.author, review);
+    }
+    const reviews = [...latestReviews.values()];
+    const approved = reviews.some(review => review.commit === pr.headSha && review.state === 'APPROVED');
+    const changesRequested = reviews.some(review => review.state === 'CHANGES_REQUESTED');
+    const failed = checks.filter(check => !['success', 'pending', 'cancelled', 'skipped'].includes(check.result));
+    return { checks, approved, changesRequested, failed, ready: !changesRequested &&
+        (!task.independentReview || approved) && checks.every(check => check.result === 'success') };
+}
+
 function buildState(plan, evidence) {
     validatePlan(plan);
     const pulls = new Map([...evidence.open, ...evidence.linked].map(pr => [pr.number, pr]));
-    const completed = new Set(plan.tasks.filter(task =>
-        pulls.get(task.pr)?.merged_at && pulls.get(task.pr)?.base.ref === evidence.branch
-    ).map(task => task.id));
+    const assessments = new Map(plan.tasks.filter(task => task.pr).map(task => [
+        task.id, assessPull(task, pulls.get(task.pr))
+    ]));
+    const completed = new Set();
+    function complete(task) {
+        const pr = pulls.get(task.pr);
+        if (completed.has(task.id)) return true;
+        if (!pr?.merged_at || pr.base.ref !== evidence.branch || !assessments.get(task.id).ready ||
+            !task.dependsOn.every(id => complete(plan.tasks.find(item => item.id === id)))) return false;
+        completed.add(task.id);
+        return true;
+    }
+    for (const task of plan.tasks) complete(task);
     const claims = (evidence.claims ?? []).filter(claim => !completed.has(claim.task));
     const availability = Object.fromEntries(Object.entries(plan.providers).map(([name, { slots }]) => {
         const activeTasks = new Set(plan.tasks.filter(task =>
@@ -71,14 +107,28 @@ function buildState(plan, evidence) {
         const dependencies = task.dependsOn.filter(id => !completed.has(id));
         const handoff = task.dependsOn.filter(id => completed.has(id)).map(id => {
             const prior = plan.tasks.find(item => item.id === id);
-            return { task: id, pr: prior.pr, mergedAt: pulls.get(prior.pr).merged_at };
+            const source = pulls.get(prior.pr);
+            return { task: id, pr: prior.pr, mergedAt: source.merged_at, commit: source.headSha,
+                acceptance: prior.acceptance };
         });
         const entry = { ...task, dependencies, handoff };
-        if (completed.has(task.id)) return { ...entry, status: 'merged', mergedAt: pr.merged_at };
+        const verification = assessments.get(task.id);
+        if (completed.has(task.id)) return { ...entry, status: 'merged', mergedAt: pr.merged_at, verification };
         const reservation = claims.find(claim => claim.task === task.id);
-        if (pr?.state === 'open') return { ...entry, status: 'in_progress', reservation };
-        if (reservation) return { ...entry, status: 'reserved', reservation };
-        if (task.pr) return { ...entry, status: 'reconcile_pr' };
+        if (pr?.merged_at && pr.base.ref === evidence.branch) {
+            return { ...entry, status: 'merged_pending_evidence', verification };
+        }
+        if (pr?.state === 'open') {
+            const status = verification.failed.length ? 'regression_detected' :
+                verification.changesRequested ? 'changes_requested' : 'in_progress';
+            return { ...entry, status, reservation, verification };
+        }
+        if (task.pr) return { ...entry, status: 'reconcile_pr', reservation, verification };
+        if (reservation) {
+            const age = Date.parse(evidence.generatedAt) - Date.parse(reservation.claimedAt);
+            const status = age >= 24 * 60 * 60 * 1000 ? 'reservation_needs_checkpoint' : 'reserved';
+            return { ...entry, status, reservation };
+        }
         if (dependencies.length) return { ...entry, status: 'waiting_dependencies' };
         if (task.humanGate) return { ...entry, status: 'human_action' };
         if (evidence.incompleteScopes.length) return { ...entry, status: 'unknown_pr_scope' };
@@ -125,7 +175,9 @@ function summarize(state) {
         '## Tracked development tasks',
         ...state.tasks.map(task => `- ${task.id} — ${task.status}${task.pr ? ` ([#${task.pr}](${url}/pull/${task.pr}))` : ''}` +
             (task.dependencies.length ? ` · waiting for ${task.dependencies.join(', ')}` : '') +
+            (task.provider ? ` · ${task.provider}` : '') +
             (task.suggestedProvider ? ` · suggested for ${task.suggestedProvider}` : '') +
+            (task.verification?.failed.length ? ` · failed: ${task.verification.failed.map(check => inlineLabel(check.name)).join(', ')}` : '') +
             (task.status === 'human_action' ? ` · ${task.humanGate}` : '')),
         '## Tracked release gates and assignments',
         ...(state.backlogStatus ?? []).map(line => '> ' + escapeHtml(line)),
@@ -140,31 +192,54 @@ function summarize(state) {
 
 function githubApi(endpoint, paginate = false) {
     const args = ['api', endpoint];
-    if (paginate) args.push('--paginate', '--slurp');
-    const result = JSON.parse(execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }));
-    return paginate ? result.flat() : result;
+    if (paginate) args.push('--paginate');
+    const output = execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
+    if (!paginate) return JSON.parse(output);
+    const filter = paginate === 'checks' ? 'map(.check_runs) | add // []' : 'add // []';
+    return JSON.parse(execFileSync('jq', ['--slurp', '--compact-output', filter], { input: output,
+        encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }));
 }
 
 function pullFields(pr) {
     return { number: pr.number, state: pr.state, draft: pr.draft,
-        merged_at: pr.merged_at ?? null, base: { ref: pr.base.ref }, branch: pr.head.ref };
+        merged_at: pr.merged_at ?? null, base: { ref: pr.base.ref }, branch: pr.head.ref,
+        headSha: pr.head.sha, author: pr.user?.login };
 }
 
-function collect(repository, plan) {
+function collect(repository, plan, api = githubApi) {
     const root = `repos/${repository}`;
     const branch = 'main';
-    const open = githubApi(`${root}/pulls?state=open&per_page=100`, true).map(pullFields);
+    const open = api(`${root}/pulls?state=open&per_page=100`, true).map(pullFields);
     const incompleteScopes = [];
     for (const pr of open) {
-        const files = githubApi(`${root}/pulls/${pr.number}/files?per_page=100`, true);
-        if (files.length >= 3000 || !files.length) incompleteScopes.push(pr.number);
+        const files = api(`${root}/pulls/${pr.number}/files?per_page=100`, true);
+        const details = api(`${root}/pulls/${pr.number}`);
+        if (details.changed_files !== files.length || details.head.sha !== pr.headSha ||
+            details.state !== 'open' || files.length >= 3000 || !files.length) incompleteScopes.push(pr.number);
         pr.paths = files.flatMap(file => [file.filename, file.previous_filename].filter(Boolean));
     }
-    const linked = plan.tasks.filter(task => task.pr && !open.some(pr => pr.number === task.pr))
-        .map(task => pullFields(githubApi(`${root}/pulls/${task.pr}`)));
-    const recentlyMerged = githubApi(`${root}/pulls?state=closed&sort=updated&direction=desc&per_page=30`)
+    const linked = [];
+    for (const task of plan.tasks.filter(task => task.pr)) {
+        let pr = open.find(item => item.number === task.pr);
+        if (!pr) {
+            pr = pullFields(api(`${root}/pulls/${task.pr}`));
+            linked.push(pr);
+        }
+        if (task.requiredChecks?.length) {
+            const checks = api(`${root}/commits/${pr.headSha}/check-runs?per_page=100`, 'checks');
+            pr.checks = checks.map(check => ({ id: check.id, name: check.name,
+                conclusion: check.conclusion, source: check.app?.slug }));
+        }
+        if (task.independentReview) {
+            const reviews = api(`${root}/pulls/${task.pr}/reviews?per_page=100`, true);
+            pr.reviews = reviews.map(review => ({ id: review.id, author: review.user?.login, state: review.state,
+                commit: review.commit_id, eligible: review.user?.type === 'User' &&
+                    ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(review.author_association) }));
+        }
+    }
+    const recentlyMerged = api(`${root}/pulls?state=closed&sort=updated&direction=desc&per_page=30`)
         .filter(pr => pr.merged_at).map(pullFields);
-    const runs = githubApi(`${root}/actions/runs?branch=${branch}&per_page=30`).workflow_runs
+    const runs = api(`${root}/actions/runs?branch=${branch}&per_page=30`).workflow_runs
         .map(({ id, name, status, conclusion, head_sha }) => ({ id, name, status, conclusion, head_sha }));
     return { repository, branch, revision: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
         generatedAt: new Date().toISOString(), open, linked, incompleteScopes, recentlyMerged, runs,
@@ -172,6 +247,8 @@ function collect(repository, plan) {
             .filter(line => /^(## P[0-9]+ — |\*\*Status:\*\* )/.test(line))
     };
 }
+
+module.exports = { buildState, collect, summarize, validatePlan, validScope };
 
 if (require.main === module) {
     const plan = JSON.parse(readFileSync('docs/ai-development-state.json', 'utf8'));
@@ -181,5 +258,3 @@ if (require.main === module) {
     writeFileSync('ai-coordination-state.json', JSON.stringify(state, null, 2) + '\n');
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, summarize(state));
 }
-
-module.exports = { buildState, collect, summarize, validatePlan };

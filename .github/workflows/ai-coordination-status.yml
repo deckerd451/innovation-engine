@@ -11,9 +11,10 @@ permissions:
   contents: read
   pull-requests: read
   actions: read
+  checks: read
 concurrency:
-  group: ai-coordination-status
-  cancel-in-progress: true
+  group: ai-coordination-status-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
 jobs:
   report:
     runs-on: ubuntu-latest

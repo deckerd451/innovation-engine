@@ -39,7 +39,7 @@
         "p1-validation-preparation"
       ],
       "paths": [],
-      "humanGate": "An authorized operator must run the signed-in three-account smoke and record the privilege checks before production activation.",
+      "humanGate": "Record the outstanding signed-in three-account production smoke. PR #416 records the separately authorized accelerated pilot release and operator-reported migration and privilege evidence.",
       "acceptance": "Record production privilege and smoke evidence without exposing participant data."
     },
     {
@@ -71,6 +71,82 @@
       "paths": [],
       "humanGate": "Confirm consent and access to an approved real-outcome evaluation dataset.",
       "acceptance": "Evaluate the strategy against independently verified developmental outcomes before considering promotion."
+    },
+    {
+      "id": "p1-pilot-release",
+      "priority": 10,
+      "pr": 416,
+      "dependsOn": [
+        "p1-validation-preparation"
+      ],
+      "paths": [],
+      "acceptance": "Record the authorized pilot flag change and remaining production smoke separately from the merge."
+    },
+    {
+      "id": "p1-structured-discovery",
+      "priority": 10,
+      "pr": 413,
+      "dependsOn": [
+        "p1-planner-follow-on"
+      ],
+      "paths": [],
+      "acceptance": "Merge structured aspiration discovery and scoped composition with deterministic baseline checks."
+    },
+    {
+      "id": "coordination-report",
+      "priority": 5,
+      "provider": "codex",
+      "pr": 414,
+      "dependsOn": [],
+      "paths": [],
+      "requiredChecks": [
+        "unit"
+      ],
+      "independentReview": true,
+      "acceptance": "Validate the read-only report, atomic reservations, and evidence-based handoffs."
+    },
+    {
+      "id": "claude-execution-safeguards",
+      "priority": 5,
+      "provider": "codex",
+      "pr": 415,
+      "dependsOn": [],
+      "paths": [],
+      "requiredChecks": [
+        "unit"
+      ],
+      "independentReview": true,
+      "acceptance": "Independently review and validate authorization and usage safeguards without invoking Claude."
+    },
+    {
+      "id": "coordination-recovery-runbook",
+      "priority": 30,
+      "dependsOn": [
+        "coordination-report"
+      ],
+      "paths": [
+        "docs/AI_COORDINATION_RECOVERY.md"
+      ],
+      "candidates": [
+        "work",
+        "codex"
+      ],
+      "acceptance": "Document how to interpret a regression, transfer a reservation, and record recovery evidence with examples."
+    },
+    {
+      "id": "claude-capability-audit",
+      "priority": 30,
+      "dependsOn": [
+        "claude-execution-safeguards"
+      ],
+      "paths": [
+        "docs/AI_CLAUDE_CAPABILITY.md"
+      ],
+      "candidates": [
+        "work",
+        "codex"
+      ],
+      "acceptance": "Record the authorization and capacity evidence required for a bounded OAuth probe. Leave dispatch disabled."
     }
   ]
 }

@@ -11,7 +11,7 @@ const { readClaims, writeClaims, reserve, release } = require('../ai-coordinatio
 const base = mkdtempSync(path.join(tmpdir(), 'ie-coordination-'));
 const start = process.cwd();
 const git = args => execFileSync('git', args, { stdio: ['ignore', 'pipe', 'pipe'] });
-const state = { tasks: [
+const state = { generatedAt: '2026-11-28T00:00:00Z', tasks: [
     { id: 'first', status: 'eligible', suggestedProvider: 'work', paths: ['docs'] },
     { id: 'blocked', status: 'scope_conflict' }
 ] };
@@ -32,6 +32,10 @@ try {
     const candidateTwo = reserve(state, first.claims, 'first', 'session-two');
     process.chdir(path.join(base, 'one'));
     const reservation = reserve(state, [], 'first', 'session-one');
+    for (const paths of [['./docs'], ['docs/../scripts'], ['docs\\private'], ['.git/hooks']]) {
+        assert.throws(() => writeClaims(first.oid, [{ ...reservation[0], paths }]), /Invalid coordination claims ledger/);
+    }
+    assert.throws(() => writeClaims(first.oid, [null]), /Invalid coordination claims ledger/);
     const oid = writeClaims(first.oid, reservation);
     process.chdir(path.join(base, 'two'));
     assert.throws(() => writeClaims(first.oid, candidateTwo), /stale info/);

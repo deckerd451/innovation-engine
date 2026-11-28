@@ -2,6 +2,7 @@
 'use strict';
 
 const { execFileSync } = require('node:child_process');
+const { validScope } = require('./ai-coordination-status');
 
 const ref = 'refs/heads/ai-coordination/claims';
 const token = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/;
@@ -15,23 +16,30 @@ function readClaims() {
     if (!oid) return { oid: '', claims: [] };
     git(['fetch', '--no-tags', '--no-write-fetch-head', 'origin', ref]);
     const { version, claims } = JSON.parse(git(['show', `${oid}:claims.json`]));
-    if (version !== 1 || !Array.isArray(claims) ||
-        new Set(claims.map(claim => claim.task)).size !== claims.length ||
-        claims.some(claim => !token.test(claim.task) || !token.test(claim.session) || !token.test(claim.provider) ||
-            !Array.isArray(claim.paths) || !claim.paths.length ||
-            claim.paths.some(path => typeof path !== 'string' || !path))) {
-        throw new Error('Invalid coordination claims ledger');
-    }
+    if (version !== 1) throw new Error('Invalid coordination claims ledger version');
+    validateClaims(claims);
     return { oid, claims };
 }
 
-function writeClaims(previousOid, claims) {
+function validateClaims(claims) {
+    if (!Array.isArray(claims) || claims.some(claim =>
+        !claim || ![claim.task, claim.session, claim.provider].every(value =>
+            typeof value === 'string' && token.test(value)) ||
+        !Array.isArray(claim.paths) || !claim.paths.length || !claim.paths.every(validScope) ||
+        (claim.claimedAt !== undefined && !Number.isFinite(Date.parse(claim.claimedAt)))) ||
+        new Set(claims.map(claim => claim.task)).size !== claims.length) {
+        throw new Error('Invalid coordination claims ledger');
+    }
+}
+
+function writeClaims(previousOid, claims, message = 'Update AI task reservations') {
+    validateClaims(claims);
     const blob = git(['hash-object', '-w', '--stdin'], {
         input: JSON.stringify({ version: 1, claims }, null, 2) + '\n'
     });
     const tree = git(['mktree'], { input: `100644 blob ${blob}\tclaims.json\n` });
     const parent = previousOid ? ['-p', previousOid] : [];
-    const commit = git(['commit-tree', tree, ...parent, '-m', 'Update AI task reservations']);
+    const commit = git(['commit-tree', tree, ...parent, '-m', message]);
     git(['push', `--force-with-lease=${ref}:${previousOid}`, 'origin', `${commit}:${ref}`],
         { stdio: ['ignore', 'pipe', 'pipe'] });
     return commit;
@@ -40,7 +48,7 @@ function writeClaims(previousOid, claims) {
 function reserve(state, claims, taskId, session) {
     const task = state.tasks.find(item => item.id === taskId);
     if (task?.status !== 'eligible') throw new Error(`Task is not currently eligible: ${taskId}`);
-    return [...claims, { task: task.id, session, provider: task.suggestedProvider, paths: task.paths }];
+    return [...claims, { task: task.id, session, provider: task.suggestedProvider, paths: task.paths, claimedAt: state.generatedAt }];
 }
 
 function release(claims, taskId, session) {
@@ -54,9 +62,9 @@ if (require.main === module) {
     const { buildState, collect, validatePlan } = require('./ai-coordination-status');
     try {
         const [operation, task, session, extra] = process.argv.slice(2);
-        if (!['claim', 'release'].includes(operation) || !task || !session ||
+        if (!['claim', 'release', 'abandon'].includes(operation) || !task || !session ||
             !token.test(task) || !token.test(session) || extra) {
-            throw new Error('Usage: node scripts/ai-coordination-claims.js (claim|release) task-id session-id');
+            throw new Error('Usage: node scripts/ai-coordination-claims.js (claim|release|abandon) task-id session-id');
         }
         const ledger = readClaims();
         let next;
@@ -72,11 +80,14 @@ if (require.main === module) {
             if (!repository) throw new Error('The claim command requires a GitHub HTTPS origin');
             const state = buildState(plan, { ...collect(repository, plan), claims: ledger.claims });
             next = reserve(state, ledger.claims, task, session);
+            if (git(['ls-remote', '--refs', 'origin', 'refs/heads/main']).split(/\s/)[0] !== remoteMain) {
+                throw new Error('Main changed during claim evaluation. Refresh and retry.');
+            }
         } else {
             next = release(ledger.claims, task, session);
         }
         try {
-            console.log(writeClaims(ledger.oid, next));
+            console.log(writeClaims(ledger.oid, next, `AI reservation: ${operation} ${task} (${session})`));
         } catch (error) {
             process.stderr.write(error.stderr ?? '');
             throw new Error('Reservation update was rejected or unconfirmed. Read the ledger before retrying.');
