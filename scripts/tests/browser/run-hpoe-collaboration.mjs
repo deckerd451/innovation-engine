@@ -63,6 +63,21 @@ try {
           description:'Fictional facilitation', expires_at:new Date(Date.now()+60000).toISOString(),
           own_reuse:window.__test.secondTransferUsed
         }] : [])] : []};
+        if (name === 'hpoe_get_discovery_input') {
+          window.__test.discoveryReads = (window.__test.discoveryReads || 0) + 1;
+          const plan = window.__test.sharedPlan;
+          return {data: plan ? [{...plan, own_input: window.__test.actor === 'a'}] : []};
+        }
+        if (name === 'hpoe_change_discovery_input') {
+          if (args.p_action === 'publish') window.__test.sharedPlan = {
+            scope_id: args.p_collaboration, revision: 'synthetic-revision', input: args.p_input, expires_at: args.p_expires,
+            participant_capabilities: [{own:true, skills:['Project management']}, {own:false, skills:['Gardening']}],
+            scoped_outcomes: [{ kind:'worksheet', transferId:'grant', outcomeKind:'asset', expiresAt:args.p_expires }]
+          };
+          if (args.p_action === 'approve') window.__test.sharedPlan.approved_at = new Date(Date.now() - 1).toISOString();
+          if (args.p_action === 'withdraw') window.__test.sharedPlan = undefined;
+          return {data:'synthetic-revision'};
+        }
         if (name === 'hpoe_invite_follow_on') {
           window.__test.followOn = args;
           return {data:'synthetic-target'};
@@ -323,6 +338,45 @@ try {
       runOnly:['wcag2a','wcag2aa','wcag21aa','wcag22aa']
     }).then(r=>r.violations.map(v=>v.id))`);
     assert.deepEqual(discoveryViolations, []);
+
+    assert.equal(await run(`${panel}.textContent.includes('Shared development plan')`), false);
+    await run(`window.HPOESharedDiscovery=true;${panel}.open=false;true`);
+    await app.sleep(100);
+    await open();
+    await waitText('Shared development plan');
+    const openShared = () => run(`Array.from(${panel}.querySelectorAll('details')).find(d=>d.firstChild.textContent==='Shared development plan').open=true;true`);
+    await openShared();
+    await waitText('Write a shared plan');
+    await click('Write a shared plan');
+    await run(`const controls=Array.from(${panel}.querySelectorAll('label'));
+      for (const [label,value] of [['Shared idea','Fictional planning'],
+        ['Outputs to try, separated by commas','trial'],['Action','Try checklist'],
+        ['Proposed output','trial'],['Resources needed','worksheet'],
+        ['Capabilities needed','Project management, Gardening']]) {
+        controls.find(node=>node.textContent.trim()===label).querySelector('input').value=value;
+      } true`);
+    await click('Publish for review');
+    await waitText('Waiting for the other member to approve this exact plan');
+    assert.equal(await run(`${panel}.textContent.includes('Approve this plan revision')`), false);
+    await run("window.__test.switch('b');true");
+    await open();
+    await openShared();
+    await waitText('Approve this plan revision');
+    await click('Approve this plan revision');
+    await waitText('Proposed sequence: Try checklist');
+    const sharedViolations = await run(`axe.run(${panel}, {
+      runOnly:['wcag2a','wcag2aa','wcag21aa','wcag22aa']
+    }).then(r=>r.violations.map(v=>v.id))`);
+    assert.deepEqual(sharedViolations, []);
+
+    await app.sleep(1100);
+    await run("window.__test.sharedPlan.scoped_outcomes=[];window.dispatchEvent(new Event('focus'));true");
+    await waitText('Still unresolved: trial');
+    assert.equal(await run(`${panel}.textContent.includes('Proposed sequence: Try checklist')`), false);
+    await click('Withdraw the shared plan');
+    await waitText('Write a shared plan');
+    await run("window.HPOESharedDiscovery=false;window.__test.switch('a');true");
+    await open();
 
     assert.equal(await run(`${panel}.textContent.includes('Reuse across collaborations')`), false);
     await run(`window.HPOEOutcomeTransfer=true;${panel}.open=false;true`);
