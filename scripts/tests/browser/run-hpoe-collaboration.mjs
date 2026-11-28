@@ -31,7 +31,7 @@ try {
         c: {...window.currentUserProfile, user_id:'c', skills:['Gardening']}
       };
       const opted = new Set(['b']);
-      let invite;
+      let invite, outcome;
       window.__test = { actor:'a', messages:[], projects:0 };
       client.__db.community.push({id:'garden-person',user_id:'auth-garden',name:'Synthetic Gardener',skills:['Horticulture'],interests:[]});
       client.__db.organizations = [{id:'garden-org',name:'Community Garden Network',description:'Local garden growing space'}];
@@ -49,6 +49,15 @@ try {
       } : from(table);
       client.rpc = async (name, args) => {
         if (!name.startsWith('hpoe_')) return rpc(name, args);
+        if (name === 'hpoe_my_reusable_outcomes') return {data:outcome && args.p_collaborations.includes(invite.id) ?
+          [{...outcome, own_proposal:outcome.proposer === window.__test.actor}] : []};
+        if (name === 'hpoe_change_reusable_outcome') {
+          if (args.p_action === 'propose') outcome = {proposal_id:'outcome-1',collaboration_id:invite.id,
+            proposer:window.__test.actor,kind:args.p_kind,description:args.p_description,confirmed:false};
+          if (args.p_action === 'confirm') outcome.confirmed = true;
+          if (args.p_action === 'withdraw') outcome = undefined;
+          return {};
+        }
         if (args.p_actor !== window.__test.actor) return {error:Error('Wrong account')};
         if (name === 'hpoe_status') return {data:[{
           eligible:args.p_actor!=='c',enrolled:opted.has(args.p_actor),
@@ -236,9 +245,30 @@ try {
     await click('More collaborations');
     await waitText('Both members confirmed the first action');
     await waitText('Previous collaborations');
+    await run(`window.HPOEReusableOutcomes=true;${panel}.open=false;true`);
+    await app.sleep(100);
+    await open();
+    await waitText('What came out of this collaboration?');
+    await run(`const outcome=${panel}.querySelector('details');outcome.open=true;outcome.querySelector('input').value='Fictional checklist';true`);
+    await click('Propose for shared reuse');
+    await waitText('One member reported this');
+    assert.equal(await run(`${panel}.textContent.includes('Confirm outcome and agree to reuse together')`), false);
+    await run("window.__test.history=false;window.__test.switch('b');true");
+    await open();
+    await waitText('Confirm outcome and agree to reuse together');
+    await run(`${panel}.querySelector('details').open=true;true`);
+    await click('Confirm outcome and agree to reuse together');
+    await waitText('Both members confirmed this');
+    await waitText('try the confirmed asset on one new task');
+    await run(`${panel}.querySelector('details').open=true;true`);
+
     const violations = await run(`axe.run(${panel}, {runOnly:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}).then(r=>r.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})))`);
     assert.deepEqual(violations, []);
     assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'));
+    await click('Withdraw this outcome');
+    await waitText('Propose for shared reuse');
+    await run("window.__test.switch('a');true");
+    await open();
     await click('Leave collaboration pilot and delete my records');
     await waitText('Opt in to collaboration');
     assert.equal(await run("localStorage.getItem('hpoe-starter:a')"), null, 'withdrawal clears the saved topic');

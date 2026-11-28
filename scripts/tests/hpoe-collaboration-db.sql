@@ -18,6 +18,8 @@ WHERE id NOT IN ('00000000-0000-4000-8000-000000000003', '00000000-0000-4000-800
 SET LOCAL ROLE anon;
 DO $$ BEGIN
   IF has_function_privilege('public.hpoe_candidates(uuid)', 'EXECUTE') OR
+     has_function_privilege('public.hpoe_my_reusable_outcomes(uuid[])', 'EXECUTE') OR
+     has_function_privilege('public.hpoe_change_reusable_outcome(uuid,text,text,text,uuid)', 'EXECUTE') OR
      has_table_privilege('public.hpoe_opt_in', 'SELECT') THEN
     RAISE EXCEPTION 'Anonymous permissions';
   END IF;
@@ -57,6 +59,11 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   invite := public.hpoe_invite(a,'10000000-0000-4000-8000-000000000002','garden');
   PERFORM set_config('hpoe.test_invite',invite::text,true);
+  BEGIN
+    PERFORM public.hpoe_change_reusable_outcome(invite, 'propose', 'asset', 'Premature proposal');
+    RAISE EXCEPTION 'Outcome allowed before jointly confirmed action';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   BEGIN
     PERFORM public.hpoe_invite(a,'10000000-0000-4000-8000-000000000002','garden');
     RAISE EXCEPTION 'Duplicate invitation accepted';
@@ -117,6 +124,53 @@ BEGIN
     RAISE EXCEPTION 'Joint outcome not recorded';
   END IF;
 END $$;
+DO $$
+DECLARE invite uuid := current_setting('hpoe.test_invite')::uuid;
+BEGIN
+  IF has_table_privilege('public.hpoe_reusable_outcome', 'SELECT,INSERT,UPDATE,DELETE') THEN
+    RAISE EXCEPTION 'Direct outcome access';
+  END IF;
+  PERFORM public.hpoe_change_reusable_outcome(invite, 'propose', 'asset', 'Synthetic checklist');
+  IF NOT EXISTS (SELECT FROM public.hpoe_my_reusable_outcomes(ARRAY[invite]) WHERE own_proposal AND NOT confirmed) THEN
+    RAISE EXCEPTION 'Pending outcome missing';
+  END IF;
+  BEGIN
+    PERFORM public.hpoe_change_reusable_outcome(invite, 'confirm', p_proposal =>
+      (SELECT proposal_id FROM public.hpoe_my_reusable_outcomes(ARRAY[invite])));
+    RAISE EXCEPTION 'Self-confirmation allowed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000003',true);
+DO $$
+DECLARE invite uuid := current_setting('hpoe.test_invite')::uuid;
+BEGIN
+  IF EXISTS (SELECT FROM public.hpoe_my_reusable_outcomes(ARRAY[invite])) THEN
+    RAISE EXCEPTION 'Outcome visible to unrelated member';
+  END IF;
+  BEGIN
+    PERFORM public.hpoe_change_reusable_outcome(invite, 'withdraw');
+    RAISE EXCEPTION 'Unrelated member withdrew outcome';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+DO $$
+DECLARE invite uuid := current_setting('hpoe.test_invite')::uuid;
+BEGIN
+  PERFORM public.hpoe_change_reusable_outcome(invite, 'confirm', p_proposal =>
+    (SELECT proposal_id FROM public.hpoe_my_reusable_outcomes(ARRAY[invite])));
+  IF NOT EXISTS (SELECT FROM public.hpoe_my_reusable_outcomes(ARRAY[invite]) WHERE confirmed) THEN
+    RAISE EXCEPTION 'Independent outcome confirmation missing';
+  END IF;
+  PERFORM public.hpoe_change_reusable_outcome(invite, 'withdraw');
+  IF EXISTS (SELECT FROM public.hpoe_my_reusable_outcomes(ARRAY[invite])) THEN
+    RAISE EXCEPTION 'Outcome retained after withdrawal';
+  END IF;
+  PERFORM public.hpoe_change_reusable_outcome(invite, 'propose', 'capability', 'Synthetic facilitation');
+END $$;
 RESET ROLE;
 INSERT INTO public.hpoe_collaboration (initiator,invitee,recipe,phase,created_at)
 SELECT '00000000-0000-4000-8000-000000000001',
@@ -143,6 +197,7 @@ DO $$ BEGIN
 END $$;
 RESET ROLE;
 DO $$ BEGIN
+  IF EXISTS (SELECT FROM public.hpoe_reusable_outcome) THEN RAISE EXCEPTION 'Opt-out left outcomes'; END IF;
   IF EXISTS (SELECT FROM public.hpoe_collaboration) THEN RAISE EXCEPTION 'Opt-out left records'; END IF;
 END $$;
 ROLLBACK;
