@@ -41,5 +41,14 @@ No `supabase/**`, `assets/**` or UI edits.
 **In review, PR #418 (2026-11-28, Claude Code session `session_01P7eC6Y7rZXQnDEfN7QGyJb`, branch `hpoe-transfer-learning`, stacked on #412):** offline and synthetic only. It adds six scenario families on #413's planner (prerequisite, team-size, indirect-discovery, branching, convergence, repeated), cross-domain transfer learning, and adversarial and evaluation-gaming suites (`docs/HPOE_TRANSFER_AND_ROBUSTNESS.md`). After the independent review, only `prerequisite: plan` survives every check. It is activated in the offline registry only. Across held-out domains, the transfer learner was harmful in 0 of 36 folds versus 16 of 36 for a naive per-domain learner. "Plan explicit intermediate steps" is the one replicated cross-family principle. The review also reversed the earlier offline activations of branching and repeated propagation. No production promotion.
 **Next eligible P2 work:** a direct developmental-instrument proposal (needs separate review per Work); a time-to-outcome model so delays are costed in every family; a strategy-interaction search beyond main effects, with the same transfer gates; wiring `previouslyConnected` into the protocol once Work confirms it.
 
+**Active claim (2026-11-28T19:25Z):** Claude Code session `session_01P7eC6Y7rZXQnDEfN7QGyJb`, branch `hpoe-compounding` (stacked on #418). Offline and synthetic only:
+1. A multi-generation population environment where capabilities, resources and reusable outcomes carry forward, measuring cumulative benefit, diminishing returns, bottlenecks, burden and distribution.
+2. Combinatorial strategy discovery: screening, interaction and synergy estimates, confirmatory evaluation, and comparison with single-strategy changes.
+3. A direct developmental measurement framework that separates durable capability, agency and opportunity from engagement, activity and completion, with simulated validity and gaming tests.
+4. Compute-efficient strategy search: local only, with no paid inference.
+5. Adversarial, held-out-domain and changed-assumption evaluation for all of the above.
+
+Paths: new `scripts/hpoe-learning/{population,combinatorial,development-measure,efficient-search}.js`, `scripts/hpoe-compounding-evaluation.js`, `scripts/tests/test-hpoe-learning-{population,combinatorial,measurement,efficient-search}.js`, `docs/HPOE_COMPOUNDING_AND_MEASUREMENT.md`, this entry. Reads `assets/js/hpoe-compose.js` without editing it. No `supabase/**`, `assets/**`, UI, schema or production changes. Avoids #414–#417.
+
 ## Agent claim format
 Record agent/session identifier, UTC timestamp, branch, task, paths to be edited, dependencies, acceptance criteria and current status in the relevant PR, or propose a short backlog change PR. Claims are advisory, not mutual exclusion. Keep agent sessions from editing overlapping files. After merge, update backlog and remove stale claims. 
