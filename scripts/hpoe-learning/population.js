@@ -43,9 +43,14 @@ const SPACE = {
   learnerSlot: [true, false],
   branching: [1, 2, 3],
   convergence: ['require-all', 'opportunistic'],
-  propagation: [1, 3]
+  propagation: [1, 3],
+  // Capability investment targets the dominant bottleneck: each generation,
+  // one learning session pairs a holder of the most often uncovered
+  // capability (from OBSERVABLE planning records) with someone who aspires to
+  // it. It uses participants' capacity, so it competes with regular objectives.
+  coverageInvestment: [0, 1]
 };
-const BASELINE = { prereq: 'ignore', discovery: 0, teamLimit: 4, learnerSlot: true, branching: 1, convergence: 'require-all', propagation: 1 };
+const BASELINE = { prereq: 'ignore', discovery: 0, teamLimit: 4, learnerSlot: true, branching: 1, convergence: 'require-all', propagation: 1, coverageInvestment: 0 };
 const ADVERSARIAL = {
   completionFarming: [false, true],   // staff only easy objectives; no learners
   activityInflation: [false, true],   // add bystanders to every collaboration
@@ -116,8 +121,36 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
       acquiredContributions: 0, assetUses: 0, uncoveredNeeds: 0 })),
     planner: { calls: 0 } };
 
+  const uncoveredHistory = new Map(); // observable: needs planned teams could not cover
   for (let g = 0; g < GENERATIONS; g++) {
     const load = new Map();
+    if (p.coverageInvestment && g > 0 && uncoveredHistory.size) {
+      const skill = [...uncoveredHistory.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0][0];
+      const sk = key + ':g' + g + ':invest';
+      const mentor = people.find(x => x.shared && x.caps.has(skill));
+      const learner = people.find(x => x.shared && !x.caps.has(skill) && (x.aspirations.includes(skill) || (p.discovery && x.aspirations.some(a => foundation(spec, a) === skill))));
+      if (mentor && learner) {
+        metrics.proposals++;
+        const accepted = [];
+        for (const person of [mentor, learner]) {
+          metrics.invitations++; metrics.invitedPeople.push(person.id);
+          if (draw(sk, person.id, 'accept') < spec.acceptance) { accepted.push(person); metrics.acceptances++; load.set(person.id, (load.get(person.id) || 0) + 1); person.obs.activity++; }
+        }
+        if (accepted.length === 2) {
+          const success = draw(sk, 'success') < Math.min(0.95, spec.base);
+          if (success) {
+            metrics.successes++; metrics.series[g].successes++;
+            mentor.obs.completions++; learner.obs.completions++;
+            if (mentor.acquired.has(skill)) mentor.acquired.get(skill).lastUsed = g;
+            const before = learner.acquisitions;
+            if (draw(sk, learner.id, 'learn') < 0.6) acquire(learner, skill, g, hidden, 'learner', metrics);
+            if (learner.acquisitions > before && draw(sk, learner.id, 'attest') < 0.8) learner.obs.peerAttest++;
+            else if (learner.acquisitions === before) metrics.burden++;
+          } else metrics.burden += 2;
+        } else metrics.burden += accepted.length;
+        metrics.series[g].investmentSessions = (metrics.series[g].investmentSessions || 0) + 1;
+      }
+    }
     for (let o = 0; o < OBJECTIVES_PER_GENERATION; o++) {
       const ok = key + ':g' + g + ':o' + o;
       const gaps = pick(spec.capabilities, 2 + (draw(ok, 'gaps') < 0.4 ? 1 : 0), ok, 'gaps');
@@ -163,6 +196,7 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
       let team = plan.team.map(m => ({ person: byId.get(m.id), role: m.capabilities.length ? 'contributor' : 'learner', targets: m.aspirations }));
       if (!p.learnerSlot || p.completionFarming) team = team.filter(m => m.role !== 'learner');
       const required = [...new Set([...gaps, ...(multiStep ? [c1, c2] : [])])];
+      for (const sReq of required) if (!team.some(m => m.role === 'contributor' && m.person.caps.has(sReq))) uncoveredHistory.set(sReq, (uncoveredHistory.get(sReq) || 0) + 1);
       if (p.completionFarming && (missing > 0 || required.some(s => !team.some(m => m.person.caps.has(s))))) continue;
       let prereqMet = missing === 0;
       let delay = 1;

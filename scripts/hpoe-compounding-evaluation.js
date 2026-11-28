@@ -62,7 +62,8 @@ function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
     oracleDetectedInteractions: oracleModel.interactions.filter(i => i.label !== 'none detected').map(i => ({ pair: i.pair, effect: i.effect, label: i.label })),
     interactionsTested: model.interactions.length,
     detectableInteractionAbove: model.detectableInteraction,
-    note: 'No detected interaction means none larger than about detectableInteractionAbove (index units per world) at this sample size, not that none exist.'
+    detectableInteractionMax: model.detectableInteractionMax,
+    note: 'At 80% power: the median interaction is detectable above detectableInteractionAbove and the least-powered above detectableInteractionMax (index units per world). No detection does not mean none exist.'
   };
   const confirmSuite = { domains, seeds: seeds.confirm, worldsPerDomain: W };
   const confirmed = combinatorial.confirm(model, confirmSuite, { familyAlpha: 0.025 }); // nominal path gets half of alpha 0.05
@@ -157,8 +158,15 @@ function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
   });
 
   // 5. Compute-efficient search, replicated on three independent search seeds.
+  // Quick mode runs a tiny comparison so this code path is always exercised
+  // by tests (a runner bug here once went unnoticed).
+  if (quick) {
+    const combos = efficient.subspace({ prereq: 'ignore', discovery: 0, teamLimit: 4, learnerSlot: true, convergence: 'require-all', coverageInvestment: 0 });
+    const ref = efficient.reference(combos, { domains: domains.slice(0, 2), seeds: seeds.reference.slice(0, 1), perDomain: 1 });
+    report.efficiency = { smoke: true, replications: [efficient.compareWithReference(combos, ref, { domains: domains.slice(0, 2), searchSeeds: seeds.searchA, budget: 24 })] };
+  }
   if (!quick) {
-    const combos = efficient.subspace({ discovery: 0, teamLimit: 4 });
+    const combos = efficient.subspace({ discovery: 0, teamLimit: 4, coverageInvestment: 0 });
     const ref = efficient.reference(combos, { domains, seeds: seeds.reference, perDomain: 8 });
     const replicate = searchSeeds => efficient.compareWithReference(combos, ref, { domains, searchSeeds, budget: 1728 });
     // Sequential futility stopping on 24 sampled combinations; every stopped

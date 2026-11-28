@@ -14,9 +14,9 @@ const scenarios = require('../hpoe-learning/scenarios');
 const benchmark = require('../hpoe-learning/benchmark');
 const { draw } = require('../hpoe-learning/common');
 
-assert.equal(C.allCombinations().length, 3 * 2 * 2 * 2 * 3 * 2 * 2);
+assert.equal(C.allCombinations().length, 3 * 2 * 2 * 2 * 3 * 2 * 2 * 2);
 const spec = C.featureSpec();
-assert.equal(spec.mains.length, 9);
+assert.equal(spec.mains.length, 10);
 assert.ok(spec.pairs.every(([i, j]) => spec.mains[i].key !== spec.mains[j].key), 'no same-decision interactions');
 
 // Positive control: a planted synergy is detected; negative control: none is
@@ -30,7 +30,9 @@ const synthetic = (synergy) => Array.from({ length: 720 }, (_, i) => {
 const withSynergy = C.screen(synthetic(3), { resamples: 120 });
 // Power: a planted synergy AT the claimed detectable size is found in most
 // replicates (claimed at 80% power; #419 review).
-const detectable = C.screen(synthetic(0), { resamples: 80 }).detectableInteraction;
+const pilot = C.screen(synthetic(0), { resamples: 80 });
+assert.ok(pilot.detectableInteractionMax >= pilot.detectableInteraction);
+const detectable = pilot.interactions.find(x => x.pair.join() === 'prereq=plan,branching=3').detectable; // this pair's own claim
 const synth = (synergy, rep) => Array.from({ length: 720 }, (_, i) => {
   const params = Object.fromEntries(space.map(([k, v]) => [k, v[Math.floor(draw('pow', rep, i, k) * v.length)]]));
   return { domain: 'd' + (i % 6), params, measured: 5 + 2 * (params.prereq === 'plan') + synergy * (params.prereq === 'plan' && params.branching === 3) + (draw('pow', rep, i, 'n') - 0.5) * 6 };
@@ -53,7 +55,7 @@ assert.equal(ranked[0].params.prereq, 'plan');
 assert.equal(ranked[0].params.branching, 3);
 
 // Efficient search mechanics on a tiny subspace.
-const combos = E.subspace({ prereq: 'ignore', discovery: 0, teamLimit: 4, learnerSlot: true, convergence: 'require-all' });
+const combos = E.subspace({ prereq: 'ignore', discovery: 0, teamLimit: 4, learnerSlot: true, convergence: 'require-all', coverageInvestment: 0 });
 assert.equal(combos.length, 6);
 const domains = Object.keys(benchmark.DOMAINS).slice(0, 3);
 const ref = E.reference(combos, { domains, seeds: [42000001], perDomain: 2 });
@@ -89,8 +91,10 @@ assert.equal(report.evidence, 'synthetic-simulation');
 assert.match(report.quickNote, /cannot be validated|nothing can be validated/);
 assert.equal(report.allAdversarialRefused, true, JSON.stringify(report.adversarial));
 assert.ok(report.measurement.validity.indicators.index.convergent > report.measurement.validity.indicators.activity.convergent);
-assert.ok(report.screening.note.includes('not that none exist'));
+assert.ok(report.screening.note.includes('does not mean none exist'));
 assert.equal(report.registries.compounding.logIntact, true);
+assert.equal(report.efficiency.smoke, true);
+assert.equal(report.efficiency.replications[0].methods.length, 3, 'search comparison path runs in quick mode');
 assert.ok(!report.validation?.activation?.activated, 'quick mode activates nothing');
 assert.equal(runCompoundingEvaluation({ stateDir: dir, quick: true }).run, 2);
 fs.rmSync(dir, { recursive: true, force: true });

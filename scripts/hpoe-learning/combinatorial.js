@@ -83,17 +83,19 @@ function explore(suite, { perturbation } = {}) {
 }
 
 // Fit on a chosen outcome; bootstrap coefficient intervals over worlds.
-function screen(records, { outcome = 'measured', resamples = 200, alpha = 0.05, seed = 11 } = {}) {
+// Inference uses (near-)unpenalized least squares: ridge shrinkage biases
+// interaction estimates toward zero and overstates power (#419 power check).
+function screen(records, { outcome = 'measured', resamples = 200, alpha = 0.05, seed = 11, lambda = 1e-3 } = {}) {
   const spec = featureSpec();
   const domains = [...new Set(records.map(r => r.domain))].sort();
   const X = records.map(r => featuresOf(r.params, spec, r.domain, domains));
   const y = records.map(r => r[outcome]);
-  const beta = ridge(X, y);
+  const beta = ridge(X, y, lambda);
   const next = rng(seed);
   const boots = [];
   for (let b = 0; b < resamples; b++) {
     const idx = records.map(() => Math.floor(next() * records.length));
-    boots.push(ridge(idx.map(i => X[i]), idx.map(i => y[i])));
+    boots.push(ridge(idx.map(i => X[i]), idx.map(i => y[i]), lambda));
   }
   const offset = 1 + domains.length - 1;
   const nTests = spec.mains.length + spec.pairs.length;
@@ -108,7 +110,10 @@ function screen(records, { outcome = 'measured', resamples = 200, alpha = 0.05, 
   const interactions = spec.pairs.map(([i, j], k) => {
     const idx = offset + spec.mains.length + k;
     const interval = ci(idx);
-    return { pair: [spec.mains[i].name, spec.mains[j].name], effect: round(beta[idx]), interval,
+    // Per-interaction 80%-power detectable size: rarer cells (e.g. two
+    // three-level decisions) have larger SEs than the median.
+    const se = (interval[1] - interval[0]) / (2 * z);
+    return { pair: [spec.mains[i].name, spec.mains[j].name], effect: round(beta[idx]), interval, detectable: round((z + 0.8416) * se),
       label: interval[0] > 0 ? 'synergy' : interval[1] < 0 ? 'conflict' : 'none detected' };
   });
   const predict = params => {
@@ -118,9 +123,10 @@ function screen(records, { outcome = 'measured', resamples = 200, alpha = 0.05, 
   // Power statement at 80% power (#419 review): (z_{α/2m} + z_{0.80}) × SE,
   // using the median bootstrap SE across interaction terms. A half-width
   // alone corresponds to roughly 50% power.
-  const ses = interactions.map(i => (i.interval[1] - i.interval[0]) / (2 * z)).sort((a, b) => a - b);
-  const detectableInteraction = round((z + 0.8416) * ses[Math.floor(ses.length / 2)]);
-  return { outcome, records: records.length, parameters: beta.length, mains, interactions, predict, detectableInteraction };
+  const sizes = interactions.map(i => i.detectable).sort((a, b) => a - b);
+  const detectableInteraction = sizes[Math.floor(sizes.length / 2)];
+  const detectableInteractionMax = sizes[sizes.length - 1];
+  return { outcome, records: records.length, parameters: beta.length, mains, interactions, predict, detectableInteraction, detectableInteractionMax };
 }
 
 function rankCombinations(model, { exclude = [] } = {}) {
