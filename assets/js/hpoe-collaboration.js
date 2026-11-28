@@ -266,7 +266,7 @@
       }
     }
 
-    function renderCase(row) {
+    function renderCase(row, outcome, canRecordOutcome) {
       const recipe = recipes[row.recipe];
       if (!recipe) return;
       const { incoming, jointly_confirmed: settled, own_confirmed: ownConfirmed } = row;
@@ -293,7 +293,13 @@
         if (eligible && row.phase === 'accepted') button('Record that we started', () => advance('start'));
         else if (eligible && row.phase === 'started' && !settled && !ownConfirmed) button('Confirm we completed the first action', () => advance('confirm'));
         else if (ownConfirmed) paragraph(settled ? 'Both members confirmed the first action.' : 'You confirmed the first action.');
-        if (eligible && settled) paragraph('Possible next step: ' + recipe.followUp);
+        if (settled && canRecordOutcome) renderOutcome(row, outcome);
+        const followUp = outcome?.confirmed
+          ? outcome.kind === 'asset'
+            ? 'Together, try the confirmed asset on one new task and note what needs adapting.'
+            : 'Together, apply the confirmed capability to one new task and agree on what would show it helped.'
+          : recipe.followUp;
+        if (eligible && settled) paragraph('Possible next step: ' + followUp);
         if (eligible && row.peer_profile_id && row.phase === 'started') {
           button(settled ? 'Draft the next step' : 'Open project creation', () => {
             if (typeof root.showEnhancedProjectCreation !== 'function') throw Error('Project creation unavailable');
@@ -301,7 +307,7 @@
               title: recipe.title,
               requiredSkills: recipe.roleLabels,
               description: settled
-                ? 'Possible next step: ' + recipe.followUp + '\n' + recipe.missing
+                ? 'Possible next step: ' + followUp + '\n' + recipe.missing
                 : 'Proposed first action: ' + recipe.first + '\n' + recipe.missing
             });
           });
@@ -309,6 +315,65 @@
       }
       if (row.phase === 'declined') paragraph('The invitation was declined.');
       button('Remove for both members', () => advance('remove'));
+    }
+
+    function renderOutcome(row, outcome) {
+      const disclosure = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = 'What came out of this collaboration?';
+      disclosure.append(summary);
+      content.append(disclosure);
+      const addText = text => {
+        const line = document.createElement('p');
+        line.textContent = text;
+        disclosure.append(line);
+      };
+      const change = (action, fields = {}) => write(client.rpc('hpoe_change_reusable_outcome', {
+        p_collaboration: row.id, p_action: action, ...fields
+      }));
+      const feedback = document.createElement('p');
+      feedback.setAttribute('role', 'status');
+      if (outcome) {
+        addText((outcome.kind === 'asset' ? 'Reusable asset: ' : 'Capability practiced: ') + outcome.description);
+        addText(outcome.confirmed ? 'Both members confirmed this and agreed to reuse it together.'
+          : 'One member reported this and proposed reusing it together.');
+        if (eligible && !outcome.confirmed && !outcome.own_proposal) {
+          button('Confirm outcome and agree to reuse together', () =>
+            change('confirm', { p_proposal: outcome.proposal_id }), disclosure, feedback);
+        }
+        if (outcome.confirmed) {
+          if (outcome.joint_reuse) addText('Both members reported using this outcome in a follow-up action.');
+          else if (outcome.own_reuse) addText('You reported using this outcome in a follow-up action.');
+          else if (eligible) button('Report that we reused this outcome', () =>
+            change('report_reuse', { p_proposal: outcome.proposal_id }), disclosure, feedback);
+        }
+        button('Withdraw this outcome', () => change('withdraw'), disclosure, feedback);
+      } else if (eligible) {
+        addText('Only the two of you can see this report. Propose only an outcome you agree to reuse together. Leave out personal or sensitive information.');
+        const kindLabel = document.createElement('label');
+        kindLabel.textContent = 'Outcome type ';
+        const kind = document.createElement('select');
+        for (const [value, label] of [['asset', 'Reusable asset'], ['capability', 'Capability practiced']]) {
+          kind.add(new Option(label, value));
+        }
+        kindLabel.append(kind);
+        const descriptionLabel = document.createElement('label');
+        descriptionLabel.textContent = 'Short description ';
+        const description = document.createElement('input');
+        description.required = true;
+        description.maxLength = 180;
+        descriptionLabel.append(description);
+        disclosure.append(kindLabel, descriptionLabel);
+        button('Propose for shared reuse', () => {
+          if (!description.value.trim()) {
+            feedback.textContent = 'Enter a short description of the outcome.';
+            description.focus();
+            return;
+          }
+          return change('propose', { p_kind: kind.value, p_description: description.value.trim() });
+        }, disclosure, feedback);
+      }
+      disclosure.append(feedback);
     }
 
     async function refresh(offset = pageOffset) {
@@ -344,7 +409,15 @@
       const rows = cases.data || [];
       if (!rows.length && offset > 0) return refresh(Math.max(0, offset - pageSize));
       pageOffset = offset;
-      for (const row of rows.slice(0, pageSize)) renderCase(row);
+      const visibleRows = rows.slice(0, pageSize);
+      const confirmedIds = visibleRows.filter(row => row.jointly_confirmed).map(row => row.id);
+      let outcomes;
+      if (root.HPOEReusableOutcomes === true && confirmedIds.length) {
+        const result = await client.rpc('hpoe_my_reusable_outcomes', { p_collaborations: confirmedIds });
+        if (!current()) return;
+        if (!result.error) outcomes = new Map(result.data.map(outcome => [outcome.collaboration_id, outcome]));
+      }
+      for (const row of visibleRows) renderCase(row, outcomes?.get(row.id), Boolean(outcomes));
       if (offset || rows.length > pageSize) {
         const controls = document.createElement('div');
         controls.setAttribute('role', 'group');
