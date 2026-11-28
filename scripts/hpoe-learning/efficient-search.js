@@ -138,4 +138,35 @@ function compare(combos, { domains, searchSeeds, referenceSeeds, referencePerDom
   };
 }
 
-module.exports = { subspace, compare, compareWithReference, reference, exhaustive, successiveHalving, surrogate };
+// Sequential confirmation with FUTILITY stopping only. Paired batches (one
+// seed per batch) are added until the maximum; after each look, a candidate
+// whose upper bound on the paired index difference falls below zero (with an
+// O'Brien–Fleming-style boundary: wider early) stops. It never stops early for
+// benefit: promotion still requires the full paired evaluation, so early
+// stopping can only save compute on candidates that would not be promoted.
+function sequentialFutility(candidateParams, baselineParams, { domains, seeds, perBatchWorlds = 4, metric = 'measured', alpha = 0.05 }) {
+  const counter = makeCounter();
+  const cand = defineScenarioStrategy(FAMILY, 'seq-candidate', candidateParams);
+  const base = defineScenarioStrategy(FAMILY, 'seq-baseline', baselineParams);
+  const diffs = [];
+  const K = seeds.length;
+  const zFinal = 1.96;
+  for (let k = 0; k < K; k++) {
+    const suite = { domains, seeds: [seeds[k]], worldsPerDomain: perBatchWorlds };
+    const start = Date.now();
+    const a = scenarios.run(FAMILY, cand, suite), b = scenarios.run(FAMILY, base, suite);
+    counter.ms += Date.now() - start;
+    counter.worlds += a.length + b.length;
+    counter.plannerCalls += a.reduce((t, x) => t + x.planner.calls, 0) + b.reduce((t, x) => t + x.planner.calls, 0);
+    a.forEach((x, i) => diffs.push(x[metric] - b[i][metric]));
+    const n = diffs.length, m = diffs.reduce((t, v) => t + v, 0) / n;
+    const sd = Math.sqrt(diffs.reduce((t, v) => t + (v - m) ** 2, 0) / Math.max(1, n - 1));
+    const boundary = zFinal * Math.sqrt(K / (k + 1));
+    const upper = m + boundary * sd / Math.sqrt(n);
+    if (k < K - 1 && upper < 0) return { stopped: 'futility', look: k + 1, looks: K, mean: round(m), upper: round(upper), cost: counter };
+  }
+  const n = diffs.length, m = diffs.reduce((t, v) => t + v, 0) / n;
+  return { stopped: null, look: K, looks: K, mean: round(m), cost: counter };
+}
+
+module.exports = { sequentialFutility, subspace, compare, compareWithReference, reference, exhaustive, successiveHalving, surrogate };

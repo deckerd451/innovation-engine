@@ -32,7 +32,7 @@ function seedsFor(run) {
   if (!Number.isSafeInteger(run) || run < 1 || run > 9999) throw new RangeError('run out of range');
   const slot = (block, n) => Array.from({ length: n }, (_, i) => block * 1000000 + run * 10 + i + 1);
   return { analytics: slot(30, 2), explore: slot(31, 2), confirm: slot(32, 2), validation: slot(33, 2), searchA: slot(34, 1), searchB: slot(35, 1),
-    searchC: slot(36, 1), reference: slot(37, 2), adversarial: slot(38, 2), measurement: slot(39, 2), robustExplore: slot(40, 1), robustConfirm: slot(41, 2), robustValidation: slot(42, 2) };
+    searchC: slot(36, 1), reference: slot(37, 2), adversarial: slot(38, 2), measurement: slot(39, 2), robustExplore: slot(40, 1), robustConfirm: slot(41, 2), robustValidation: slot(42, 2), sequential: slot(43, 5) };
 }
 
 function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
@@ -159,6 +159,24 @@ function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
     const combos = efficient.subspace({ discovery: 0, teamLimit: 4 });
     const ref = efficient.reference(combos, { domains, seeds: seeds.reference, perDomain: 5 });
     const replicate = searchSeeds => efficient.compareWithReference(combos, ref, { domains, searchSeeds });
+    // Sequential futility stopping on 24 sampled combinations; every stopped
+    // candidate is also evaluated in full to count false futility stops.
+    const all = combinatorial.allCombinations();
+    const { draw } = require('./hpoe-learning/common');
+    const sample = Array.from({ length: 24 }, (_, i) => all[Math.floor(draw('seq-sample', run, i) * all.length)]);
+    let fullWorlds = 0, seqWorlds = 0;
+    const stopped = [];
+    for (const params of sample) {
+      const r = efficient.sequentialFutility(params, base.parameters, { domains, seeds: seeds.sequential });
+      fullWorlds += 2 * domains.length * 4 * seeds.sequential.length; seqWorlds += r.cost.worlds;
+      if (r.stopped) {
+        const full = evaluatePaired(FAMILY, defineScenarioStrategy(FAMILY, 'seq-check', params), base, { domains, seeds: seeds.sequential, worldsPerDomain: 4 }, { metric: 'measured', label: 'futility-check' });
+        stopped.push({ params, look: r.look, earlyMean: r.mean, fullMean: full.pairedDifferences.benefit.mean, fullVerdict: full.verdict, falseStop: full.pairedDifferences.benefit.mean >= 0 || full.verdict === 'promote-eligible' });
+      }
+    }
+    report.sequentialFutility = { candidates: sample.length, stopped: stopped.length, falseStops: stopped.filter(x => x.falseStop).length,
+      computeSaved: Number((1 - seqWorlds / fullWorlds).toFixed(3)), stoppedCandidates: stopped,
+      note: 'Futility-only stopping never promotes early; promotion still requires the full paired evaluation.' };
     report.efficiency = { combinations: combos.length, referenceBestTruth: Number(ref.bestTruth.toFixed(4)), referenceSpread: ref.spread,
       replications: [seeds.searchA, seeds.searchB, seeds.searchC].map(replicate), note: 'Local, deterministic computation only; no external or paid inference.' };
   }

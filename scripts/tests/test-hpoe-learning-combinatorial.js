@@ -54,6 +54,18 @@ for (const m of cmp.methods) {
   assert.ok(combos.some(c => JSON.stringify(c) === JSON.stringify(m.chosen)));
 }
 
+// Sequential futility: a clearly harmful candidate stops early; a clearly
+// helpful one runs to the end (no early stopping for benefit).
+const seqDomains = Object.keys(benchmark.DOMAINS);
+const harmful = E.sequentialFutility({ prereq: 'ignore', discovery: 0, teamLimit: 4, learnerSlot: false, branching: 1, convergence: 'opportunistic', propagation: 1 },
+  scenarios.FAMILIES.compounding.baseline, { domains: seqDomains, seeds: [42000101, 42000102, 42000103], perBatchWorlds: 3 });
+assert.equal(harmful.stopped, 'futility');
+assert.ok(harmful.cost.worlds < 2 * seqDomains.length * 3 * 3);
+const helpful = E.sequentialFutility({ ...scenarios.FAMILIES.compounding.baseline, prereq: 'plan' }, scenarios.FAMILIES.compounding.baseline,
+  { domains: seqDomains, seeds: [42000101, 42000102, 42000103], perBatchWorlds: 3 });
+assert.equal(helpful.stopped, null);
+assert.equal(helpful.look, 3);
+
 // End-to-end runner (quick smoke test) with persistent registry.
 const { runCompoundingEvaluation, seedsFor } = require('../hpoe-compounding-evaluation');
 const seen = new Set();
