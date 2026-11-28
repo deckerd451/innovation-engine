@@ -212,5 +212,23 @@ done
 for pid in "${quota_pids[@]}"; do wait "$pid"; done
 [[ "$(awk '$0=="t" {n++} END {print n+0}' "$WORK"/quota/*)" == 20 ]]
 [[ "$("${QUOTA_PSQL[@]}" -c 'SELECT max(requests) FROM public.hpoe_generation_usage')" == 2 ]]
+# Preserve an account's existing usage through the cap change and rollback.
+"${QUOTA_PSQL[@]}" -c "TRUNCATE public.hpoe_generation_usage;
+  INSERT INTO public.hpoe_generation_usage VALUES ((now() AT TIME ZONE 'UTC')::date, '${quota_actors[0]}', 2)" >/dev/null
+"${QUOTA_PSQL[@]}" -f "$ROOT/supabase/sql/migrations/20261130_hpoe_pilot_quota_headroom.sql" >/dev/null
+for expected in t t f; do
+  [[ "$("${QUOTA_PSQL[@]}" -c "SET ROLE service_role; SELECT public.hpoe_reserve_generation('${quota_actors[0]}')")" == "$expected" ]]
+done
+for i in 1 2 3 4; do
+  for attempt in 1 2 3 4; do
+    [[ "$("${QUOTA_PSQL[@]}" -c "SET ROLE service_role; SELECT public.hpoe_reserve_generation('${quota_actors[i]}')")" == t ]]
+  done
+done
+[[ "$("${QUOTA_PSQL[@]}" -c "SET ROLE service_role; SELECT public.hpoe_reserve_generation('${quota_actors[5]}')")" == f ]]
+"${QUOTA_PSQL[@]}" -f "$ROOT/supabase/sql/rollback/20261130_hpoe_pilot_quota_headroom_rollback.sql" >/dev/null
+[[ "$("${QUOTA_PSQL[@]}" -c 'SELECT sum(requests) FROM public.hpoe_generation_usage')" == 20 ]]
+"${QUOTA_PSQL[@]}" -c "DELETE FROM public.hpoe_generation_usage WHERE user_id <> '${quota_actors[0]}';
+  INSERT INTO public.hpoe_generation_usage VALUES ((now() AT TIME ZONE 'UTC')::date, '${quota_actors[1]}', 2)" >/dev/null
+[[ "$("${QUOTA_PSQL[@]}" -c "SET ROLE service_role; SELECT public.hpoe_reserve_generation('${quota_actors[1]}')")" == f ]]
 "${QUOTA_PSQL[@]}" -f "$ROOT/supabase/sql/rollback/20261129_hpoe_generative_limits_rollback.sql" >/dev/null
 echo "   ok (including concurrent reservations and rollback)"

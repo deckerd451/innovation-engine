@@ -45,3 +45,7 @@ Confirm the existing key belongs to a Free Tier project in Google AI Studio. Use
 ## Evidence for a second real opportunity
 
 Use the fictional result only to assess whether the proposed chain is coherent. For a real collaboration, use the existing private invitation and independent confirmation workflow. Agree beforehand on the first action, the artifact that can be shared and how participants will demonstrate the capability. Confirm that the artifact exists, the capability was exercised and the intended recipient has agreed to its reuse. Check whether the next collaboration actually used either. Record only voluntarily confirmed evidence under the applicable consent and retention rules. Research stays off.
+
+## Pilot quota change
+
+The follow-up migration raises the per-account limit to four and retains the 20-attempt daily global cap, existing usage, UTC rollover, allowlist, and consent checks. Apply `20261130_hpoe_pilot_quota_headroom.sql` after the original quota migration. The rollback restores the reservation cap of two while keeping any usage above two in the ledger. Keep the synthetic feature off outside a controlled test window and the existing Google project on Free tier.
