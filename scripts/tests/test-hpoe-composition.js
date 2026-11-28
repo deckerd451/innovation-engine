@@ -37,4 +37,35 @@ const complete = compose({ ...input, objective:{...objective,kind:'project'}, re
 }) }, {enabled:true,now});
 assert.equal(complete.feasibility, 'ready_to_discuss');
 assert.match(complete.explanation, /commitments still need confirmation/);
-console.log('HPOE compositional evidence, abstention and feasibility checks passed');
+for (const [id, capability, asset] of [
+  ['market', 'cost estimation', 'pricing worksheet'],
+  ['class', 'lesson design', 'practice exercise'],
+  ['venture', 'customer interviews', 'interview guide'],
+  ['studio', 'audio editing', 'sound library'],
+  ['neighborhood', 'site assessment', 'site checklist']
+]) {
+  const caseInput = {
+    objective: { id, shared: true, kind: 'project', description: id, capabilityGaps: [capability], resources: [asset] },
+    participants: [
+      { id: 'provider', shared: true, capabilities: [capability] },
+      { id: 'learner', shared: true, aspirations: [capability] }
+    ],
+    outcomes: [{
+      id: 'source-' + id, type: 'asset', kind: asset, shared: true, confirmed: true, reuseAuthorized: true,
+      authorizedObjectives: [id], available: true, evidenceRef: 'synthetic:attestation',
+      verifiedAt: '2026-11-25', availableUntil: '2026-11-27'
+    }]
+  };
+  const result = compose(caseInput, { enabled: true, now });
+  assert.equal(result.feasibility, 'ready_to_discuss');
+  assert.equal(result.verifiedResources[0].sourceOutcomeId, 'source-' + id);
+  assert.deepEqual(result.participantReasons.find(person => person.id === 'learner').learningPossibilities, [capability]);
+  for (const override of [{ confirmed: false }, { reuseAuthorized: false }, { authorizedObjectives: ['different'] },
+    { shared: false }, { availableUntil: '2026-11-26' }]) {
+    const restricted = compose({ ...caseInput, outcomes: [{ ...caseInput.outcomes[0], ...override }] }, { enabled: true, now });
+    assert.deepEqual(restricted.missing.resources, [asset]);
+    assert.deepEqual(restricted.verifiedResources, []);
+  }
+}
+
+console.log('HPOE compositional evidence, reuse scope, abstention and feasibility checks passed');

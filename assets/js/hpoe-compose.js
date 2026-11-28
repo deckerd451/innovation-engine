@@ -54,17 +54,32 @@
         .sort((a, b) => a.id.localeCompare(b.id))[0];
       if (learner) team.push({ id: learner.id, capabilities: [], aspirations: learner.aspirations.filter(skill => provided.has(skill)) });
     }
+    const participantReasons = team.map(person => ({
+      id: person.id,
+      contribution: person.capabilities,
+      learningPossibilities: person.aspirations.filter(skill =>
+        team.some(peer => peer.id !== person.id && peer.capabilities.includes(skill)))
+    }));
     const requiredResources = terms([...(Array.isArray(objective.resources) ? objective.resources : []),
       ...needs.flatMap(need => Array.isArray(need.resources) ? need.resources : [])]);
     const verifiedResources = [];
-    for (const resource of (Array.isArray(input.resources) ? input.resources : []).slice(0, 100)) {
+    // A trusted adapter must supply the confirmed record and its reuse scope.
+    // Ordinary resource records and reusable outcomes retain distinct provenance.
+    const reusableAssets = (Array.isArray(input.outcomes) ? input.outcomes : []).slice(0, 100)
+      .filter(outcome => outcome?.confirmed === true && outcome.reuseAuthorized === true &&
+        outcome.type === 'asset' && Array.isArray(outcome.authorizedObjectives) &&
+        outcome.authorizedObjectives.includes(objective.id));
+    const resources = (Array.isArray(input.resources) ? input.resources : []).slice(0, 100);
+    for (const resource of [...reusableAssets, ...resources]) {
       const checked = Date.parse(resource?.verifiedAt);
       const expiry = Date.parse(resource?.availableUntil);
       if (resource?.shared !== true || resource.available !== true || !clean(resource.id) ||
           !clean(resource.evidenceRef) || !(checked <= now && expiry > now) ||
           !requiredResources.has(resource.kind)) continue;
       requiredResources.delete(resource.kind);
-      verifiedResources.push({ id: resource.id, kind: resource.kind, evidenceRef: resource.evidenceRef });
+      const evidence = { id: resource.id, kind: resource.kind, evidenceRef: resource.evidenceRef };
+      if (reusableAssets.includes(resource)) evidence.sourceOutcomeId = resource.id;
+      verifiedResources.push(evidence);
     }
 
     const missing = { capabilities: [...remaining], resources: [...requiredResources].sort() };
@@ -74,7 +89,7 @@
       : { action: 'Ask the prospective participants to review and agree on one small trial', item: objective.description };
     return {
       status: 'proposal', objective: { id: objective.id, kind: objective.kind, description: objective.description },
-      sharedNeeds: needs.map(need => need.description), team, verifiedResources, missing,
+      sharedNeeds: needs.map(need => need.description), team, participantReasons, verifiedResources, missing,
       feasibility: blocked ? 'prerequisites_missing' : 'ready_to_discuss',
       explanation: 'The proposed team covers ' + (gaps.length - remaining.size) + ' of ' + gaps.length +
         ' explicitly listed capability gaps. Availability and commitments still need confirmation.',
