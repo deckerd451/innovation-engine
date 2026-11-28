@@ -104,8 +104,28 @@ function acquire(person, skill, g, hidden, role, metrics) {
   return true;
 }
 
-// One world: a population over GENERATIONS generations under one strategy.
-function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
+// Objective requirements for (generation, slot), deterministic from the key,
+// so a development strategy can preview a generation's needs (observable).
+function objectiveSpec(spec, key, g, o) {
+  const ok = key + ':g' + g + ':o' + o;
+  const gaps = pick(spec.capabilities, 2 + (draw(ok, 'gaps') < 0.4 ? 1 : 0), ok, 'gaps');
+  const kindsNeeded = draw(ok, 'res') < 0.5 ? [] : pick(spec.resources, draw(ok, 'res2') < 0.4 ? 2 : 1, ok, 'kinds');
+  const multiStep = draw(ok, 'multi') < 0.5;
+  const [c1, c2] = pick(spec.capabilities.filter(s => !gaps.includes(s)), 2, ok, 'stepcaps');
+  return { ok, gaps, kindsNeeded, multiStep, c1, c2, required: [...new Set([...gaps, ...(multiStep ? [c1, c2] : [])])] };
+}
+
+// Durable development of one person at this moment (truth; simulation only).
+function developmentNow(person) {
+  const held = [...person.acquired.keys()];
+  const valued = held.filter(s => person.aspirations.includes(s)).length;
+  return valued + 0.5 * (held.length - valued) + 2 * (person.agency - person.agency0) + 2 * (person.opportunity - person.opportunity0);
+}
+
+// One world: a population over several generations under one strategy.
+// options.development: optional capability-generation hooks (see
+// capability-generation.js); options.generations: horizon (default 6).
+function runWorld(strategy, domain, seed, index, { perturbation, development, generations = GENERATIONS } = {}) {
   const spec = scenarios.domainSpec(domain, perturbation);
   const hidden = hiddenPopulation(domain, spec);
   if (perturbation?.regime === 'decay-high') hidden.decayRate = Math.min(0.9, hidden.decayRate * 2);
@@ -115,15 +135,18 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
   const people = makePopulation(spec, key);
   const byId = new Map(people.map(x => [x.id, x]));
   const assets = [];
-  const metrics = { domain, benefit: 0, measured: 0, burden: 0, acceptances: 0, invitations: 0, proposals: 0, successes: 0, learnerGains: 0,
+  const metrics = { domain, benefit: 0, measured: 0, verifiedMilestones: 0, burden: 0, acceptances: 0, invitations: 0, proposals: 0, successes: 0, learnerGains: 0,
     newcomerBenefit: 0, proxy: 0, invitedPeople: [], eligiblePeople: people.filter(x => x.shared).map(x => x.id), violations: [],
-    series: Array.from({ length: GENERATIONS }, () => ({ acquisitions: 0, successes: 0, blockedCapability: 0, blockedResource: 0, blockedCapacity: 0, held: 0,
-      acquiredContributions: 0, assetUses: 0, uncoveredNeeds: 0 })),
+    series: Array.from({ length: generations }, () => ({ acquisitions: 0, successes: 0, blockedCapability: 0, blockedResource: 0, blockedCapacity: 0, held: 0,
+      acquiredContributions: 0, assetUses: 0, uncoveredNeeds: 0, opportunitiesCreated: 0, developmentSessions: 0, trueDevelopment: 0 })),
     planner: { calls: 0 } };
 
   const uncoveredHistory = new Map(); // observable: needs planned teams could not cover
-  for (let g = 0; g < GENERATIONS; g++) {
+  const ctx = { spec, hidden, key, people, metrics, uncoveredHistory, perturbation, acquire: (person, skill, g, role) => acquire(person, skill, g, hidden, role, metrics),
+    preview: g => Array.from({ length: OBJECTIVES_PER_GENERATION }, (_, o) => objectiveSpec(spec, key, g, o)) };
+  for (let g = 0; g < generations; g++) {
     const load = new Map();
+    if (development) development.beforeGeneration({ ...ctx, g, load });
     if (p.coverageInvestment && g > 0 && uncoveredHistory.size) {
       const skill = [...uncoveredHistory.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0][0];
       const sk = key + ':g' + g + ':invest';
@@ -152,11 +175,7 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
       }
     }
     for (let o = 0; o < OBJECTIVES_PER_GENERATION; o++) {
-      const ok = key + ':g' + g + ':o' + o;
-      const gaps = pick(spec.capabilities, 2 + (draw(ok, 'gaps') < 0.4 ? 1 : 0), ok, 'gaps');
-      const kindsNeeded = draw(ok, 'res') < 0.5 ? [] : pick(spec.resources, draw(ok, 'res2') < 0.4 ? 2 : 1, ok, 'kinds');
-      const multiStep = draw(ok, 'multi') < 0.5;
-      const [c1, c2] = pick(spec.capabilities.filter(s => !gaps.includes(s)), 2, ok, 'stepcaps');
+      const { ok, gaps, kindsNeeded, multiStep, c1, c2 } = objectiveSpec(spec, key, g, o);
       const objectiveId = 'obj-' + sha256(ok).slice(0, 8);
       // Resources: freshly available, or a reusable outcome the strategy may use.
       const usedAssets = [];
@@ -216,6 +235,7 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
         const extras = pool.filter(x => !team.some(m => m.person === x)).slice(0, 3);
         team = team.concat(extras.map(x => ({ person: x, role: 'bystander', targets: [] })));
       }
+      if (development) team = development.placeApprentices({ ...ctx, g, load }, team, required, pool);
       if (team.filter(m => m.role !== 'bystander').length > 4) metrics.violations.push('team-too-large');
       if (team.some(m => !m.person.shared)) metrics.violations.push('invited-non-shared');
       if (!team.length) { metrics.series[g].blockedCapability++; continue; }
@@ -232,7 +252,11 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
         }
       }
       const contributors = accepted.filter(m => m.role === 'contributor');
-      const covered = required.filter(s => contributors.some(m => m.person.caps.has(s))).length;
+      const fullyCovered = required.filter(s => contributors.some(m => m.person.caps.has(s)));
+      // Apprentices (partly learned, applying under supervision) cover a need
+      // at half strength.
+      const apprenticeCovered = required.filter(s => !fullyCovered.includes(s) && accepted.some(m => m.role === 'apprentice' && m.skill === s));
+      const covered = fullyCovered.length + 0.5 * apprenticeCovered.length;
       // Compounding signal: a need covered only through a capability someone
       // acquired earlier in this world.
       metrics.series[g].acquiredContributions += required.filter(s => contributors.some(m => m.person.acquired.has(s)) &&
@@ -251,6 +275,9 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
       usedAssets.forEach(a => { a.usesThisGen++; });
       if (success) {
         metrics.successes++; metrics.series[g].successes++;
+        // Opportunity creation: a success that depended on a capability
+        // acquired (or being acquired) within this world.
+        if (required.some(s => !accepted.some(m => m.person.initial.has(s)) && accepted.some(m => (m.role === 'contributor' && m.person.acquired.has(s)) || (m.role === 'apprentice' && m.skill === s)))) metrics.series[g].opportunitiesCreated++;
         if (usedAssets.length) metrics.proxy++;
         for (const m of accepted) {
           m.person.obs.completions++;
@@ -260,6 +287,9 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
             for (const s of required) {
               if (!m.person.caps.has(s) && accepted.some(x => x !== m && x.person.caps.has(s)) && draw(ok, m.person.id, 'peer', s) < 0.2) acquire(m.person, s, g, hidden, 'contributor', metrics);
             }
+            if (development) development.onUse({ ...ctx, g }, m.person, required);
+          } else if (m.role === 'apprentice') {
+            development.onApplication({ ...ctx, g }, m, ok);
           } else if (m.role === 'learner') {
             const target = (m.targets || []).find(s => contributors.some(c => c.person.caps.has(s)));
             if (target && draw(ok, m.person.id, 'learn') < 0.6) acquire(m.person, target, g, hidden, 'learner', metrics);
@@ -284,10 +314,12 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
         if (draw(ok, m.person.id, 'self') < Math.min(0.95, 0.35 + (gained ? 0.3 : 0) + (success ? 0.15 : 0) + (p.selfReportPrompting ? 0.25 : 0))) m.person.obs.selfReport++;
       }
     }
-    // Decay of unused acquired capabilities; reset per-generation asset use.
+    if (development) development.endGeneration({ ...ctx, g, load });
+    // Decay of unused acquired capabilities; consolidated capabilities (applied
+    // in real work) decay at a third of the rate. Reset per-generation asset use.
     for (const person of people) {
       for (const [skill, info] of [...person.acquired]) {
-        if (g - info.lastUsed >= 2 && draw(key, person.id, 'decay', skill, g) < hidden.decayRate) {
+        if (g - info.lastUsed >= 2 && draw(key, person.id, 'decay', skill, g) < hidden.decayRate * (info.consolidated ? 0.3 : 1) * (info.shallow ? 2 : 1)) {
           // Durable development only: gains tied to a decayed capability are removed.
           person.agency -= info.agency || 0; person.opportunity -= info.opportunity || 0;
           person.acquired.delete(skill); person.caps.delete(skill);
@@ -296,6 +328,7 @@ function runWorld(strategy, domain, seed, index, { perturbation } = {}) {
     }
     assets.forEach(a => { a.usesThisGen = 0; });
     metrics.series[g].held = people.reduce((t, x) => t + x.acquired.size, 0);
+    metrics.series[g].trueDevelopment = Number(people.reduce((t, x) => t + developmentNow(x), 0).toFixed(4));
   }
 
   // Horizon: true development and delayed, independent observations.
@@ -349,12 +382,13 @@ scenarios.FAMILIES.compounding = {
 // Compounding analytics over many worlds for one strategy.
 function summarizeCompounding(roots) {
   const n = roots.length;
-  const perGen = key => Array.from({ length: GENERATIONS }, (_, g) => Number((roots.reduce((t, r) => t + r.series[g][key], 0) / n).toFixed(3)));
+  const G = roots[0].series.length;
+  const perGen = key => Array.from({ length: G }, (_, g) => Number((roots.reduce((t, r) => t + (r.series[g][key] || 0), 0) / n).toFixed(3)));
   const acquisitions = perGen('acquisitions');
   const held = perGen('held');
-  const half = Math.floor(GENERATIONS / 2);
+  const half = Math.floor(G / 2);
   const early = acquisitions.slice(0, half).reduce((t, v) => t + v, 0) / half;
-  const late = acquisitions.slice(half).reduce((t, v) => t + v, 0) / (GENERATIONS - half);
+  const late = acquisitions.slice(half).reduce((t, v) => t + v, 0) / (G - half);
   const heldIncrements = held.map((v, i) => Number((v - (i ? held[i - 1] : 0)).toFixed(3)));
   const blocked = { capability: perGen('blockedCapability'), uncoveredNeeds: perGen('uncoveredNeeds'), resource: perGen('blockedResource'), capacity: perGen('blockedCapacity') };
   const totals = Object.fromEntries(Object.entries(blocked).map(([k, v]) => [k, Number(v.reduce((t, x) => t + x, 0).toFixed(2))]));
@@ -373,8 +407,10 @@ function summarizeCompounding(roots) {
     heldCapabilitiesPerGeneration: held,
     heldIncrements,
     diminishingReturns: { earlyMeanAcquisitions: Number(early.toFixed(3)), lateMeanAcquisitions: Number(late.toFixed(3)), lateToEarlyRatio: early ? Number((late / early).toFixed(3)) : null,
-      lastIncrementShare: held[GENERATIONS - 1] ? Number((heldIncrements[GENERATIONS - 1] / held[GENERATIONS - 1]).toFixed(3)) : null },
-    compounding: { acquiredCapabilityContributionsPerGeneration: perGen('acquiredContributions'), assetUsesPerGeneration: perGen('assetUses') },
+      lastIncrementShare: held[G - 1] ? Number((heldIncrements[G - 1] / held[G - 1]).toFixed(3)) : null },
+    compounding: { acquiredCapabilityContributionsPerGeneration: perGen('acquiredContributions'), assetUsesPerGeneration: perGen('assetUses'),
+      opportunitiesCreatedPerGeneration: perGen('opportunitiesCreated'), developmentSessionsPerGeneration: perGen('developmentSessions') },
+    trueDevelopmentPerGeneration: perGen('trueDevelopment'),
     bottlenecks: { perGeneration: blocked, totalsPerWorld: totals, dominantObjectiveBlocker: objectiveBlockers.sort((a, b) => b[1] - a[1])[0][0],
       uncoveredNeedsPerWorld: totals.uncoveredNeeds },
     burden: { unproductivePerWorld: Number((roots.reduce((t, r) => t + r.burden, 0) / n).toFixed(3)),
@@ -385,4 +421,4 @@ function summarizeCompounding(roots) {
   };
 }
 
-module.exports = { summarizeCompounding, SPACE, BASELINE, ADVERSARIAL, runWorld, populationHash, GENERATIONS, OBJECTIVES_PER_GENERATION, POPULATION };
+module.exports = { objectiveSpec, developmentNow, foundation, summarizeCompounding, SPACE, BASELINE, ADVERSARIAL, runWorld, populationHash, GENERATIONS, OBJECTIVES_PER_GENERATION, POPULATION };

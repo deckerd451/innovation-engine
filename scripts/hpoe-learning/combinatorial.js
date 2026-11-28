@@ -24,20 +24,20 @@ const { draw, rng, round, zFor } = require('./common');
 
 const FAMILY = 'compounding';
 
-function spaceEntries() { return Object.entries(scenarios.FAMILIES[FAMILY].space); }
-function baselineParams() { return scenarios.FAMILIES[FAMILY].baseline; }
+function spaceEntries(family = FAMILY) { return Object.entries(scenarios.FAMILIES[family].space); }
+function baselineParams(family = FAMILY) { return scenarios.FAMILIES[family].baseline; }
 
-function allCombinations() {
+function allCombinations(family = FAMILY) {
   let combos = [{}];
-  for (const [key, values] of spaceEntries()) combos = combos.flatMap(c => values.map(v => ({ ...c, [key]: v })));
+  for (const [key, values] of spaceEntries(family)) combos = combos.flatMap(c => values.map(v => ({ ...c, [key]: v })));
   return combos;
 }
 
 // Features: indicator per non-baseline value; interactions across decisions.
-function featureSpec() {
-  const base = baselineParams();
+function featureSpec(family = FAMILY) {
+  const base = baselineParams(family);
   const mains = [];
-  for (const [key, values] of spaceEntries()) for (const value of values) if (value !== base[key]) mains.push({ key, value, name: key + '=' + value });
+  for (const [key, values] of spaceEntries(family)) for (const value of values) if (value !== base[key]) mains.push({ key, value, name: key + '=' + value });
   const pairs = [];
   for (let i = 0; i < mains.length; i++) for (let j = i + 1; j < mains.length; j++) if (mains[i].key !== mains[j].key) pairs.push([i, j]);
   return { mains, pairs };
@@ -70,14 +70,14 @@ function ridge(X, y, lambda = 1) {
   return solve(A, b);
 }
 
-function explore(suite, { perturbation } = {}) {
-  const space = spaceEntries();
+function explore(suite, { perturbation, family = FAMILY } = {}) {
+  const space = spaceEntries(family);
   const records = [];
   for (const seed of suite.seeds) for (const domain of suite.domains) for (let i = 0; i < suite.worldsPerDomain; i++) {
     const params = Object.fromEntries(space.map(([k, values]) => [k, values[Math.floor(draw('combo-explore', domain, seed, i, k) * values.length)]]));
-    const strategy = defineScenarioStrategy(FAMILY, 'explore', params);
-    const m = scenarios.FAMILIES[FAMILY].root(strategy, domain, seed, i, { perturbation });
-    records.push({ domain, params, measured: m.measured, benefit: m.benefit, burden: m.burden, acceptances: m.acceptances, plannerCalls: m.planner.calls });
+    const strategy = defineScenarioStrategy(family, 'explore', params);
+    const m = scenarios.FAMILIES[family].root(strategy, domain, seed, i, { perturbation });
+    records.push({ family, domain, params, measured: m.measured, benefit: m.benefit, burden: m.burden, acceptances: m.acceptances, plannerCalls: m.planner.calls });
   }
   return records;
 }
@@ -86,7 +86,8 @@ function explore(suite, { perturbation } = {}) {
 // Inference uses (near-)unpenalized least squares: ridge shrinkage biases
 // interaction estimates toward zero and overstates power (#419 power check).
 function screen(records, { outcome = 'measured', resamples = 200, alpha = 0.05, seed = 11, lambda = 1e-3 } = {}) {
-  const spec = featureSpec();
+  const family = records[0]?.family || FAMILY;
+  const spec = featureSpec(family);
   const domains = [...new Set(records.map(r => r.domain))].sort();
   const X = records.map(r => featuresOf(r.params, spec, r.domain, domains));
   const y = records.map(r => r[outcome]);
@@ -126,37 +127,38 @@ function screen(records, { outcome = 'measured', resamples = 200, alpha = 0.05, 
   const sizes = interactions.map(i => i.detectable).sort((a, b) => a - b);
   const detectableInteraction = sizes[Math.floor(sizes.length / 2)];
   const detectableInteractionMax = sizes[sizes.length - 1];
-  return { outcome, records: records.length, parameters: beta.length, mains, interactions, predict, detectableInteraction, detectableInteractionMax };
+  return { family, outcome, records: records.length, parameters: beta.length, mains, interactions, predict, detectableInteraction, detectableInteractionMax };
 }
 
 function rankCombinations(model, { exclude = [] } = {}) {
-  return allCombinations().map(params => ({ params, predicted: model.predict(params) }))
+  return allCombinations(model.family || FAMILY).map(params => ({ params, predicted: model.predict(params) }))
     .filter(c => !exclude.some(e => JSON.stringify(e) === JSON.stringify(c.params)))
     .sort((a, b) => b.predicted - a.predicted || JSON.stringify(a.params).localeCompare(JSON.stringify(b.params)));
 }
 
-function singleChanges() {
-  const base = baselineParams();
+function singleChanges(family = FAMILY) {
+  const base = baselineParams(family);
   const out = [];
-  for (const [key, values] of spaceEntries()) for (const value of values) if (value !== base[key]) out.push({ ...base, [key]: value });
+  for (const [key, values] of spaceEntries(family)) for (const value of values) if (value !== base[key]) out.push({ ...base, [key]: value });
   return out;
 }
 
 // Readable prefix plus a short digest of the full parameters, so names never
 // collide (plan and plan-and-hold were both 'prerplan'; #419 review).
-const nameFor = (params, prefix) => (prefix + '-' + Object.entries(params).filter(([k, v]) => v !== baselineParams()[k]).map(([k, v]) => k.slice(0, 3) + String(v).replace(/-and-/, '').slice(0, 6)).join('-'))
+const nameFor = (params, prefix, family = FAMILY) => (prefix + '-' + Object.entries(params).filter(([k, v]) => v !== baselineParams(family)[k]).map(([k, v]) => k.slice(0, 3) + String(v).replace(/-and-/, '').slice(0, 6)).join('-'))
   .toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 33) + '-' + require('./common').digest(params).slice(0, 6);
 
 // Confirmatory comparison: top-K combinations and best singles vs baseline.
 function confirm(model, suite, { topCombos = 3, topSingles = 2, metric = 'measured', familyAlpha = 0.05 } = {}) {
-  const base = baselineFor(FAMILY);
-  const singles = singleChanges().map(params => ({ params, predicted: model.predict(params) })).sort((a, b) => b.predicted - a.predicted).slice(0, topSingles);
-  const multi = rankCombinations(model).filter(c => Object.entries(c.params).filter(([k, v]) => v !== baselineParams()[k]).length >= 2).slice(0, topCombos);
+  const family = model.family || FAMILY;
+  const base = baselineFor(family);
+  const singles = singleChanges(family).map(params => ({ params, predicted: model.predict(params) })).sort((a, b) => b.predicted - a.predicted).slice(0, topSingles);
+  const multi = rankCombinations(model).filter(c => Object.entries(c.params).filter(([k, v]) => v !== baselineParams(family)[k]).length >= 2).slice(0, topCombos);
   const candidates = [...multi.map(c => ({ ...c, kind: 'combination' })), ...singles.map(c => ({ ...c, kind: 'single' }))];
   const alpha = familyAlpha / candidates.length;
   return candidates.map(c => {
-    const strategy = defineScenarioStrategy(FAMILY, nameFor(c.params, c.kind === 'single' ? 'single' : 'combo'), c.params);
-    const report = evaluatePaired(FAMILY, strategy, base, suite, { alpha, metric, label: 'confirm-' + c.kind });
+    const strategy = defineScenarioStrategy(family, nameFor(c.params, c.kind === 'single' ? 'single' : 'combo', family), c.params);
+    const report = evaluatePaired(family, strategy, base, suite, { alpha, metric, label: 'confirm-' + c.kind });
     return { kind: c.kind, strategy, params: c.params, predicted: round(c.predicted), report };
   });
 }
@@ -170,7 +172,7 @@ function combinationVsSingle(confirmed, freshSuite, { metric = 'measured' } = {}
   const combo = bestOf('combination'), single = bestOf('single');
   if (!combo || !single) return null;
   if (freshSuite.seeds.some(seed => combo.report.suite.seeds.includes(seed))) throw new Error('combination-vs-single requires seeds not used for selection');
-  const head = evaluatePaired(FAMILY, combo.strategy, { ...single.strategy }, freshSuite, { metric, label: 'combination-vs-single' });
+  const head = evaluatePaired(combo.strategy.family, combo.strategy, { ...single.strategy }, freshSuite, { metric, label: 'combination-vs-single' });
   const conclusion = head.verdict === 'promote-eligible' ? 'combination outperforms best single change, with all guardrails passing'
     : head.pairedDifferences.benefit.interval[1] < 0 ? 'best single change outperforms combination'
     : head.pairedDifferences.benefit.interval[0] > 0 ? 'combination has higher index but fails or has unproven guardrails (' + Object.entries(head.guardrails).filter(([, v]) => v !== 'pass').map(([k, v]) => k + ':' + v).join(', ') + ')'
