@@ -1,0 +1,29 @@
+# Innovation Engine AI development backlog
+GitHub Issues are disabled. This backlog and the related pull requests are the coordination queue. Update via small PRs and reconcile concurrent changes; do not commit private or operational secrets.
+
+## P0 — Production release gate: private reusable outcomes
+**Status:** Blocked on production Supabase operator action. **Owner:** operator for migration; engineering agent for signed-in smoke evidence. **Source:** merged #399, #401.
+- Verify production project and prerequisite collaboration schema.
+- Apply `supabase/sql/migrations/20261201_hpoe_reusable_outcomes.sql` exactly once, unless already applied. Do NOT reapply quota SQL.
+- Read-only verify table and RPC signatures.
+- Using designated existing synthetic test accounts only, test creation, independent confirmation, one and two reuse reports, changed next suggestion, withdrawal, denial and privacy.
+- Only then separately enable the off-by-default `HPOEReusableOutcomes` Home feature for existing allowlist, after reviewing the test result; keep research off.
+**Evidence:** SQL Editor result, authenticated observations, deployment ref. **Caution:** rollback deletes reusable-outcome records; do not use without data-handling approval.
+
+## P1 — Cross-collaboration developmental propagation
+**Status:** Unclaimed; available for isolated design/implementation that does not modify active release gate. **Source:** merged #399–#402.
+- Implement scoped revocable authorization for a confirmed output to be reused for an explicitly named target objective/team, with independent consent as appropriate.
+- Build trusted production adapter supplying permission-filtered evidence to compositional planner; reject expired, withdrawn, private or out-of-scope outcomes.
+- Create distinct follow-on collaboration with voluntary invitations and provenance from source outcome to target collaboration, without exposing identity/description before consent.
+- Record actual independently attested reuse in new collaboration, not only reports within original pair.
+- Validate across multiple domains with database RLS tests, real auth synthetic accounts, browser/mobile/accessibility tests, security review and rollback.
+**Evidence:** PR, tests, gated deployment. **Risk:** consent and cross-team privacy; keep feature off until validated.
+
+## P2 — Experience-informed self-improvement
+**Status:** Unclaimed. Do not assume outcome volume or evidence already exists.
+- Versioned, inspectable orchestration strategies and evaluated comparisons against fixed and eventual consented real-outcome datasets.
+- Distinguish feasibility and human developmental benefits from engagement, coverage and generated suggestion count.
+- Never autonomously promote production algorithms without independent evaluations and release controls.
+
+## Agent claim format
+Record agent/session identifier, UTC timestamp, branch, task, paths to be edited, dependencies, acceptance criteria and current status in the relevant PR, or propose a short backlog change PR. Claims are advisory, not mutual exclusion. Keep agent sessions from editing overlapping files. After merge, update backlog and remove stale claims. 
