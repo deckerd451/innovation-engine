@@ -16,10 +16,10 @@ Close the generic developmental loop, then outcome-informed retrieval/evaluation
 Report merged changes, active claims, failed checks, deployment evidence, blockers and next priorities. Distinguish proposed, implemented, tested, deployed and empirically demonstrated. Never publish credentials or private data.
 
 ## Current baseline (2026-11-28)
-PR #398 merged with six passing checks; #395 superseded. PRs #399, #400, #401, #402 merged, adding private reusable outcomes and independent reuse reports, evidence-guided follow-up, scoped planner support and bounded local solver. The new reusable-outcomes migration has **not been verified as applied in production**. The Home `HPOEReusableOutcomes` flag is off; activation requires designated-account authenticated smoke test. No demonstrated real cross-collaboration reuse or compounding human development.
+PR #398 merged with six passing checks; #395 superseded. PRs #399, #400, #401, #402 merged, adding private reusable outcomes and independent reuse reports, evidence-guided follow-up, scoped planner support and bounded local solver. The operator reported applying the reusable-outcomes migration and passing the designated-account production functional smoke. The Home `HPOEReusableOutcomes` flag remains off pending production privilege verification and gated activation. No demonstrated real cross-collaboration reuse or compounding human development.
 
 ## Next steps
-1. Operator applies reviewed `20261201_hpoe_reusable_outcomes.sql` only after checking target project and schema; reports result; designated-account smoke test before flag activation. No need to reapply quota SQL.
+1. Record the production privilege check. The operator already reported applying the outcomes migration and passing the functional smoke. No migration needs to be reapplied.
 2. Develop explicit cross-objective outcome permissions, trusted production planner adapter and distinct follow-on collaboration provenance, in isolated branches.
 3. Once verified, enable Home control to existing allowlist; keep research off.
 4. Introduce Codex on disjoint assignments and automate status reporting before exploring programmatic agent dispatch.

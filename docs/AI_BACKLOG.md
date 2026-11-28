@@ -2,13 +2,13 @@
 GitHub Issues are disabled. This backlog and the related pull requests are the coordination queue. Update via small PRs and reconcile concurrent changes; do not commit private or operational secrets.
 
 ## P0 — Production release gate: private reusable outcomes
-**Status:** Blocked on production Supabase operator action. **Owner:** operator for migration; engineering agent for signed-in smoke evidence. **Source:** merged #399, #401.
+**Status:** Production migration and authenticated functional smoke passed by operator report on 2026-11-28. Production privilege verification and the separate Home activation remain pending. **Owner:** operator for production evidence; engineering agent for release checks. **Source:** merged #399, #401.
 - Verify production project and prerequisite collaboration schema.
 - Apply `supabase/sql/migrations/20261201_hpoe_reusable_outcomes.sql` exactly once, unless already applied. Do NOT reapply quota SQL.
 - Read-only verify table and RPC signatures.
 - Using designated existing synthetic test accounts only, test creation, independent confirmation, one and two reuse reports, changed next suggestion, withdrawal, denial and privacy.
 - Only then separately enable the off-by-default `HPOEReusableOutcomes` Home feature for existing allowlist, after reviewing the test result; keep research off.
-**Evidence:** SQL Editor result, authenticated observations, deployment ref. **Caution:** rollback deletes reusable-outcome records; do not use without data-handling approval.
+**Evidence:** The operator reported successful migration and a designated two-account production smoke covering aspiration interpretation, complementary capability discovery, invitation and acceptance, joint action confirmation, asset recording, independent outcome confirmation, mutual reuse permission, reuse reports, adaptive follow-up, withdrawal and recommendation reversal. Synthetic records are excluded from real developmental evidence. Production privilege metadata and activation deployment evidence remain pending. **Caution:** rollback deletes reusable-outcome records; do not use without data-handling approval.
 
 ## P1 — Cross-collaboration developmental propagation
 **Status:** Unclaimed; available for isolated design/implementation that does not modify active release gate. **Source:** merged #399–#402.
