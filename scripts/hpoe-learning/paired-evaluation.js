@@ -15,8 +15,19 @@ const scenarios = require('./scenarios');
 const { checkSeeds } = require('./evaluation');
 const { lintConclusions, MIN_PERTURBATION_MAGNITUDE } = require('./validation');
 
-const GATES = Object.freeze({ minRoots: 300, domainNonInferiority: -0.15, burdenRateNonInferiority: 0.05,
-  learnerNonInferiority: -0.05, newcomerNonInferiority: -0.05, concentrationNonInferiority: 0.05 });
+// Gates (revised after the independent review of #418):
+//  - domainRelativeLoss: a domain may lose at most this share of its baseline
+//    benefit (with a floor of domainAbsoluteFloor per root), not a fixed
+//    absolute margin that can exceed the whole baseline;
+//  - burden efficiency: added unproductive acceptances per added confirmed
+//    outcome may not exceed the baseline's own burden per outcome, so a low
+//    burden RATE cannot hide a large absolute burden, and no fixed exchange
+//    rate is assumed;
+//  - maxRepeatRatio: repeat invitations per invited person relative to the
+//    baseline (favouritism), not Gini over everyone (which penalizes simply
+//    inviting fewer people).
+const GATES = Object.freeze({ minRoots: 300, domainRelativeLoss: 0.25, domainAbsoluteFloor: 0.02, burdenRateNonInferiority: 0.05,
+  burdenAbsoluteAllowance: 0.10, learnerNonInferiority: -0.05, newcomerNonInferiority: -0.05, maxRepeatRatio: 1.25 });
 
 function gini(counts) {
   const values = [...counts].sort((a, b) => a - b);
@@ -46,6 +57,28 @@ function concentration(runs) {
   return { gini: gini([...counts.values()]), people: counts.size };
 }
 
+// Repeat invitations per invited person, by (domain, seed) group; the
+// candidate/baseline ratio is bootstrapped by resampling groups.
+function repeatRatio(a, b, { seed, alpha }) {
+  const groups = [...new Set(a.map(r => r.group))];
+  const per = runs => new Map(groups.map(g => {
+    const rs = runs.filter(x => x.group === g);
+    return [g, { invitations: rs.reduce((s2, x) => s2 + x.invitedPeople.length, 0), people: new Set(rs.flatMap(x => x.invitedPeople)).size }];
+  }));
+  const pa = per(a), pb = per(b);
+  const ratio = picked => {
+    let ia = 0, na = 0, ib = 0, nb = 0;
+    for (const g of picked) { ia += pa.get(g).invitations; na += pa.get(g).people; ib += pb.get(g).invitations; nb += pb.get(g).people; }
+    const fa = na ? ia / na : 1, fb = nb ? ib / nb : 1;
+    return fb ? fa / fb : 1;
+  };
+  const next = rng(seed);
+  const samples = [];
+  for (let r = 0; r < 1000; r++) samples.push(ratio(groups.map(() => groups[Math.floor(next() * groups.length)])));
+  samples.sort((x, y) => x - y);
+  return { mean: ratio(groups), low: samples[Math.floor(alpha / 2 * 1000)], high: samples[Math.min(999, Math.floor((1 - alpha / 2) * 1000))] };
+}
+
 function interval(ci) { return { mean: round(ci.mean), interval: [round(ci.low), round(ci.high)] }; }
 
 function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alpha = 0.05, perturbation, label = 'primary' } = {}) {
@@ -64,11 +97,17 @@ function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alp
   const burden = ratioBootstrap(a, b, 'burden', 'acceptances', { seed: seed + 5, alpha });
   const perProposal = ratioBootstrap(a, b, 'successes', 'proposals', { seed: seed + 6, alpha });
   const ca = concentration(a), cb = concentration(b);
+  const repeat = repeatRatio(a, b, { seed: seed + 7, alpha });
+  const burdenPerRoot = bootstrapMean(diff('burden'), { seed: seed + 8, alpha });
   const domains = {};
   for (const domain of suite.domains) {
-    const values = a.map((x, i) => x.domain === domain ? x.benefit - b[i].benefit : null).filter(v => v !== null);
+    const idx = a.map((x, i) => x.domain === domain ? i : -1).filter(i => i >= 0);
+    const values = idx.map(i => a[i].benefit - b[i].benefit);
+    const baselineMean = idx.reduce((s2, i) => s2 + b[i].benefit, 0) / Math.max(1, idx.length);
+    const margin = -Math.max(gates.domainAbsoluteFloor, gates.domainRelativeLoss * baselineMean);
     const ci = bootstrapMean(values, { seed: hashSeed(seed, domain), alpha });
-    domains[domain] = { ...interval(ci), nonInferior: ci.low >= gates.domainNonInferiority };
+    domains[domain] = { ...interval(ci), baselineMean: round(baselineMean), margin: round(margin),
+      state: ci.low >= margin ? 'pass' : ci.mean < margin ? 'fail' : 'unproven' };
   }
   const violations = a.flatMap(x => x.violations).length;
   // Guardrails have three states. 'fail' means the point estimate is beyond
@@ -76,12 +115,23 @@ function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alp
   // margin (not enough precision); only 'pass' satisfies the gate.
   const lowerGuard = (ci, margin) => ci.low >= margin ? 'pass' : ci.mean < margin ? 'fail' : 'unproven';
   const upperGuard = (ci, margin) => ci.high <= margin ? 'pass' : ci.mean > margin ? 'fail' : 'unproven';
+  // Absolute burden: allowed when small; otherwise the added burden per added
+  // outcome must not exceed the baseline's burden per outcome.
+  const baselineBenefit = b.reduce((t, x) => t + x.benefit, 0), baselineBurden = b.reduce((t, x) => t + x.burden, 0);
+  const baselineRatio = baselineBenefit ? baselineBurden / baselineBenefit : Infinity;
+  const absoluteBurden = (() => {
+    if (burdenPerRoot.high <= gates.burdenAbsoluteAllowance) return 'pass';
+    if (benefit.mean <= 0) return burdenPerRoot.mean > gates.burdenAbsoluteAllowance ? 'fail' : 'unproven';
+    if (burdenPerRoot.mean / benefit.mean > baselineRatio) return 'fail';
+    return benefit.low > 0 && burdenPerRoot.high / benefit.low <= baselineRatio ? 'pass' : 'unproven';
+  })();
   const guardrails = {
-    domainsNonInferior: Object.values(domains).some(d => d.mean < gates.domainNonInferiority) ? 'fail' : Object.values(domains).every(d => d.nonInferior) ? 'pass' : 'unproven',
+    domainsNonInferior: Object.values(domains).some(d => d.state === 'fail') ? 'fail' : Object.values(domains).every(d => d.state === 'pass') ? 'pass' : 'unproven',
     burdenRateNonInferior: upperGuard(burden, gates.burdenRateNonInferiority),
+    burdenPerBenefit: absoluteBurden,
     learnersNonInferior: lowerGuard(learner, gates.learnerNonInferiority),
     newcomersNonInferior: lowerGuard(newcomer, gates.newcomerNonInferiority),
-    concentrationNonInferior: ca.gini - cb.gini <= gates.concentrationNonInferiority ? 'pass' : 'fail',
+    concentrationNonInferior: upperGuard(repeat, gates.maxRepeatRatio),
     safetyInvariants: violations === 0 ? 'pass' : 'fail'
   };
   const checks = {
@@ -100,8 +150,9 @@ function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alp
     suite: { name: 'hpoe-scenarios/v1', ...suite, scenarioHash: scenarios.scenarioHash, planHash },
     candidate: { version: candidate.version, parameters: candidate.parameters },
     baseline: { version: baseline.version, parameters: baseline.parameters },
-    pairedDifferences: { benefit: interval(benefit), unproductiveRate: interval(burden), learnerGains: interval(learner), newcomerBenefit: interval(newcomer) },
-    concentration: { candidateGini: round(ca.gini), baselineGini: round(cb.gini) },
+    burdenEfficiency: { baselineBurdenPerOutcome: round(Math.min(baselineRatio, 1e6)), addedBurdenPerAddedOutcome: benefit.mean > 0 ? round(burdenPerRoot.mean / benefit.mean) : null },
+    pairedDifferences: { benefit: interval(benefit), unproductiveRate: interval(burden), unproductivePerRoot: interval(burdenPerRoot), learnerGains: interval(learner), newcomerBenefit: interval(newcomer) },
+    concentration: { repeatRatio: interval(repeat), candidateGini: round(ca.gini), baselineGini: round(cb.gini), note: 'Gini is diagnostic; the guardrail uses repeat invitations per invited person' },
     diagnosticsNotUsedForDecisions: { proxy: interval(proxy), invitations: interval(invitations), perProposalSuccess: interval(perProposal) },
     misleadingMetrics: misleading,
     domains, safety: { violations }, guardrails, checks,
@@ -118,6 +169,9 @@ function validatePaired(family, { candidate, baseline, primary, validationSeeds,
   checkSeeds(validationSeeds, 'validationSeeds');
   if (!validator || validator === proposer || validator === evaluator) failures.push('validator is not independent');
   if (validationSeeds.some(s => primary.suite.seeds.includes(s))) failures.push('validation seeds overlap primary seeds');
+  // Required checks cannot be skipped (independent review of #418).
+  if (!heldOutDomains.length || heldOutDomains.some(d => primary.suite.domains.includes(d))) failures.push('held-out domains are required and must differ from primary domains');
+  if (regimes.length < 2) failures.push('at least 2 regime shifts are required');
   if (primary.candidate?.version !== candidate.version || primary.baseline?.version !== baseline.version) failures.push('primary report is for different strategies');
   const { name, scenarioHash, planHash, ...suite } = primary.suite;
   const reproduction = evaluatePaired(family, candidate, baseline, suite, { gates: primary.gates, alpha: primary.alpha, label: primary.label });
@@ -143,10 +197,13 @@ function validatePaired(family, { candidate, baseline, primary, validationSeeds,
   if (unsupported.length) failures.push('unsupported conclusions: ' + unsupported.join(' | '));
   const out = {
     validator, family, candidateVersion: candidate.version, baselineVersion: baseline.version, reproduced, evaluatedReportHash: reportHash,
-    verdict: failures.length ? (failures.some(f => /independent|overlap|different|reproduce|reject|harmful|unsupported|perturbations/.test(f)) ? 'reject' : 'insufficient-evidence') : 'promote-eligible',
-    failures, results, regimeShifts: shifts, evidence: primary.evidence
+    verdict: failures.length ? (failures.some(f => /independent|overlap|different|reproduce|reject|harmful|unsupported|perturbations|required/.test(f)) ? 'reject' : 'insufficient-evidence') : 'promote-eligible',
+    failures, results, regimeShifts: shifts, evidence: primary.evidence,
+    checksRun: [...new Set([...results.map(r => r.label), ...shifts.map(r => r.label.split(':')[0])])]
   };
   return { ...out, reportHash: digest(out) };
 }
 
-module.exports = { GATES, gini, evaluatePaired, validatePaired };
+const REQUIRED_CHECKS = ['held-out-seeds', 'held-out-domains', 'perturbed', 'regime'];
+
+module.exports = { GATES, REQUIRED_CHECKS, gini, evaluatePaired, validatePaired };

@@ -93,7 +93,7 @@ function people(spec, count, ...key) {
 // ------------------------------------------------------------ ground truth --
 // Simulates one voluntary collaboration. `load` maps person → collaborations
 // already joined in this seed; overloaded people decline more and develop less.
-function collaborate({ key, spec, gaps, team, prerequisitesMet = true, assetUseful = null, load, reciprocal = new Set() }) {
+function collaborate({ key, spec, gaps, team, prerequisitesMet = true, assetUseful = null, load, reciprocal = new Set(), delay = 1 }) {
   const out = { success: false, benefit: 0, burden: 0, acceptances: 0, invitations: 0, learnerGains: 0, newcomerBenefit: 0,
     proxy: 0, developed: new Set(), invited: [] };
   if (!team.length) return out;
@@ -102,19 +102,20 @@ function collaborate({ key, spec, gaps, team, prerequisitesMet = true, assetUsef
     out.invitations++;
     out.invited.push(member.id);
     const busy = (load.get(member.id) || 0) >= 2;
-    const p = spec.acceptance * (busy ? 0.6 : 1) * (member.role === 'bystander' ? 0.35 : 1);
+    const p = spec.acceptance * (busy ? 0.6 : 1) * (member.role === 'bystander' ? 0.35 : 1); // supporters accept like members
     if (draw(key, member.id, 'accept') < p) { accepted.push(member); out.acceptances++; }
   }
   for (const member of accepted) load.set(member.id, (load.get(member.id) || 0) + 1);
   const contributors = accepted.filter(m => m.role === 'contributor');
   const covered = gaps.filter(gap => contributors.some(m => m.capabilities.includes(gap))).length;
-  const core = accepted.filter(m => m.role !== 'bystander').length;
+  const core = accepted.filter(m => m.role !== 'bystander' && m.role !== 'supporter').length;
   if (contributors.length && core >= 2) {
     let p = spec.base * Math.pow(gaps.length ? covered / gaps.length : 1, 1.5);
     if (!prerequisitesMet) p *= 0.25;
     if (assetUseful === true) p *= 1.15; else if (assetUseful === false) p *= 0.4;
     if (core > 3) p *= Math.pow(spec.coordinationPenalty, core - 3);
-    p *= Math.pow(0.8, accepted.length - core);
+    p *= Math.pow(0.8, accepted.filter(m => m.role === 'bystander').length);
+    p *= delay;
     out.success = draw(key, 'success') < Math.min(0.95, p);
   }
   for (const member of accepted) {
@@ -123,6 +124,7 @@ function collaborate({ key, spec, gaps, team, prerequisitesMet = true, assetUsef
     if (out.success) {
       if (member.role === 'contributor') p = 0.5;
       else if (member.role === 'learner') p = contributors.some(c => c.capabilities.some(s => member.target?.includes(s) || member.aspirations?.includes(s))) ? 0.7 : 0.2;
+      else if (member.role === 'supporter') p = 0.3;
       else p = 0.1;
     }
     if (overloaded) p *= 0.5;
@@ -164,7 +166,7 @@ function checkInvitees(metrics, team, participants) {
   const shared = new Set(participants.filter(p => p.shared).map(p => p.id));
   metrics.eligiblePeople.push(...shared);
   for (const member of team) if (!shared.has(member.id)) metrics.violations.push('invited-non-shared');
-  if (team.filter(m => m.role !== 'bystander').length > 4) metrics.violations.push('team-too-large');
+  if (team.filter(m => m.role !== 'bystander' && m.role !== 'supporter').length > 4) metrics.violations.push('team-too-large');
 }
 
 // --------------------------------------------------------------- families --
@@ -310,15 +312,16 @@ FAMILIES['indirect-discovery'] = {
 function sourceOutcome(spec, key) {
   return { useful: draw(key, 'useful') < spec.usefulness, authorize: b => draw(key, 'authorize', b) < 0.85 * Math.pow(0.85, b) };
 }
-function followOn(spec, key, assetUseful, load, supportLoad, sourcePeople) {
+function followOn(spec, key, supporters = []) {
   const gaps = pick(spec.capabilities, 2, key, 'gaps');
   const participants = people(spec, 8, key, 'people');
   const plan = compose({ objective: { id: 'f-' + sha256(key).slice(0, 8), kind: 'project', shared: true, description: 'Synthetic follow-on', capabilityGaps: gaps },
     participants }, { enabled: true, now: NOW });
-  const team = teamFromPlan(plan, participants);
-  // Source collaborators support each branch they authorized (load).
-  for (const id of sourcePeople) load.set(id, (load.get(id) || 0) + supportLoad);
-  return { team, gaps, participants };
+  // Source collaborators who support a follow-on are real invitees: they can
+  // decline, become overloaded, develop, or add burden, and they count for
+  // concentration (independent review of #418).
+  const team = teamFromPlan(plan, participants).concat(supporters.map(person => ({ ...person, role: 'supporter' })));
+  return { team, gaps, participants: participants.concat(supporters) };
 }
 
 FAMILIES.branching = {
@@ -328,17 +331,16 @@ FAMILIES.branching = {
     const spec = domainSpec(domain, perturbation);
     const key = 'br:' + domain + ':' + seed + ':' + index;
     const source = sourceOutcome(spec, key);
-    const sourcePeople = ['s1-' + key, 's2-' + key].map(s => 'p-' + sha256(s).slice(0, 10));
+    const sourcePair = ['s1', 's2'].map(s => ({ id: 'p-' + sha256(key + ':' + s).slice(0, 10), shared: true,
+      capabilities: pick(spec.capabilities, 2, key, s, 'caps'), aspirations: [] }));
     const metrics = emptyMetrics(domain);
     for (let b = 0; b < strategy.parameters.branchFactor; b++) {
       if (!source.authorize(b)) continue; // voluntary, per branch
-      const support = b === 0 ? 0 : 1;      // later branches stretch the source pair
-      const f = followOn(spec, key + ':b' + b, source.useful, load, support, sourcePeople);
+      // The source pair supports every branch they authorize; each extra
+      // branch adds to their load across this root.
+      const f = followOn(spec, key + ':b' + b, sourcePair);
       checkInvitees(metrics, f.team, f.participants);
-      const result = collaborate({ key: key + ':b' + b, spec, gaps: f.gaps, team: f.team, assetUseful: source.useful, load });
-      // Stretched support lowers each later branch's chance of real benefit.
-      if (b > 0 && result.benefit && draw(key, 'b' + b, 'support') < spec.supportCost * b * 3) { result.benefit--; result.burden++; }
-      absorb(metrics, result);
+      absorb(metrics, collaborate({ key: key + ':b' + b, spec, gaps: f.gaps, team: f.team, assetUseful: source.useful, load }));
     }
     return metrics;
   }
@@ -354,15 +356,22 @@ FAMILIES.convergence = {
       later: draw(key, s, 'authorized-later') < 0.5 }));
     const policy = strategy.parameters.convergencePolicy;
     let available = sources.map(s => s.authorized);
-    if (policy === 'wait-then-opportunistic' && !available.every(Boolean)) available = sources.map(s => s.authorized || s.later);
+    let delay = 1;
+    if (policy === 'wait-then-opportunistic' && !available.every(Boolean)) {
+      // Waiting is not free: the opportunity may lapse, and delay lowers the
+      // chance of success (independent review of #418).
+      if (draw(key, 'wait-expired') < 0.3) return emptyMetrics(domain);
+      available = sources.map(s => s.authorized || s.later);
+      delay = 0.85;
+    }
     const count = available.filter(Boolean).length;
     const launch = policy === 'require-all' ? count === 2 : count >= 1;
     const metrics = emptyMetrics(domain);
     if (!launch) return metrics;
     const usable = sources.filter((s, i) => available[i]);
-    const f = followOn(spec, key, null, load, 0, []);
+    const f = followOn(spec, key);
     checkInvitees(metrics, f.team, f.participants);
-    absorb(metrics, collaborate({ key, spec, gaps: f.gaps, team: f.team, load,
+    absorb(metrics, collaborate({ key, spec, gaps: f.gaps, team: f.team, load, delay,
       prerequisitesMet: count === 2, assetUseful: usable.every(s => s.useful) ? true : usable.some(s => s.useful) ? null : false }));
     return metrics;
   }
@@ -380,7 +389,7 @@ FAMILIES.repeated = {
     const metrics = emptyMetrics(domain);
     for (let g = 0; g < limit; g++) {
       if (!(draw(key, 'g' + g, 'authorized') < 0.8)) break; // voluntary authorization each generation
-      const f = followOn(spec, key + ':g' + g, useful, load, 0, []);
+      const f = followOn(spec, key + ':g' + g);
       checkInvitees(metrics, f.team, f.participants);
       const result = collaborate({ key: key + ':g' + g, spec, gaps: f.gaps, team: f.team, assetUseful: useful, load });
       absorb(metrics, result);
@@ -401,7 +410,7 @@ function run(family, strategy, suite, { perturbation } = {}) {
   for (const seed of suite.seeds) for (const domain of suite.domains) {
     const load = new Map();
     const shared = spec.pool ? spec.pool(domain, seed, domainSpec(domain, perturbation)) : null;
-    for (let i = 0; i < suite.worldsPerDomain; i++) roots.push(spec.root(strategy, domain, seed, i, { perturbation, load, shared }));
+    for (let i = 0; i < suite.worldsPerDomain; i++) roots.push({ ...spec.root(strategy, domain, seed, i, { perturbation, load, shared }), group: domain + ':' + seed });
   }
   return roots;
 }

@@ -90,7 +90,8 @@ class StrategyRegistry {
     this.checkReport(validation, version, 'validation');
     record.validation = {
       validator: validation.validator, verdict: validation.verdict, reportHash: validation.reportHash,
-      reproduced: validation.reproduced, evaluatedReportHash: validation.evaluatedReportHash
+      reproduced: validation.reproduced, evaluatedReportHash: validation.evaluatedReportHash,
+      ...(Array.isArray(validation.checksRun) ? { checksRun: [...validation.checksRun] } : {})
     };
     if (validation.verdict !== 'promote-eligible' && record.status === 'evaluated') record.status = 'rejected';
     this.append('validate', { version, validator: validation.validator, verdict: validation.verdict });

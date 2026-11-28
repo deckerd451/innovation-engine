@@ -63,4 +63,36 @@ assert.equal(evaluatePaired('repeated', baselineFor('repeated'), baselineFor('re
 assert.throws(() => evaluatePaired('repeated', baselineFor('branching'), baselineFor('repeated'), suite), /family mismatch/);
 assert.match(harmful.limitations[0], /not evidence about real people/);
 
+// Review fixes for #418.
+// Branching: the source pair are real invitees in every branch they support.
+const branchRoots = scenarios.run('branching', defineScenarioStrategy('branching', 'three', { branchFactor: 3 }), suite);
+const supporterInvites = branchRoots.reduce((t, r) => t + r.invitedPeople.filter((id, i, all) => all.indexOf(id) !== i).length, 0);
+assert.ok(supporterInvites > 0, 'source supporters appear in more than one branch');
+const three = evaluatePaired('branching', defineScenarioStrategy('branching', 'three', { branchFactor: 3 }), baselineFor('branching'), suite);
+assert.notEqual(three.guardrails.burdenPerBenefit, 'pass', 'large absolute burden cannot pass on rate alone');
+assert.ok(three.burdenEfficiency.baselineBurdenPerOutcome > 0);
+// Domain margins are relative to each domain's baseline benefit.
+assert.ok(Object.values(three.domains).every(d => Math.abs(d.margin + Math.max(0.02, 0.25 * d.baselineMean)) < 0.001), "margin = -max(0.02, 0.25 x baseline)");
+// Inviting fewer people is not favouritism: smaller teams pass concentration.
+assert.equal(harmful.guardrails.concentrationNonInferior, 'pass');
+// Validation cannot skip novel domains or regime shifts.
+const { validatePaired } = require('../hpoe-learning/paired-evaluation');
+const plan = defineScenarioStrategy('prerequisite', 'plan', { prereqPolicy: 'plan' });
+const planPrimary = evaluatePaired('prerequisite', plan, baselineFor('prerequisite'), suite);
+const skipped = validatePaired('prerequisite', { candidate: plan, baseline: baselineFor('prerequisite'), primary: planPrimary, validationSeeds: [20000011, 20000012],
+  perturbations: [{ seed: 1, magnitude: 0.25 }, { seed: 2, magnitude: 0.25 }], proposer: 'p', evaluator: 'e', validator: 'v' });
+assert.equal(skipped.verdict, 'reject');
+assert.match(skipped.failures.join(), /held-out domains are required/);
+assert.match(skipped.failures.join(), /regime shifts are required/);
+// The family registry refuses activation without a record of required checks.
+const { FamilyRegistry } = require('../hpoe-learning/strategy-families');
+const fam = new FamilyRegistry();
+const reg = fam.family('prerequisite');
+reg.register(baselineFor('prerequisite'), { proposer: 'existing' });
+reg.setBaseline(baselineFor('prerequisite').version);
+reg.register(plan, { proposer: 'p' });
+reg.state.versions[plan.version].status = 'evaluated';
+reg.state.versions[plan.version].validation = { validator: 'v', verdict: 'promote-eligible', checksRun: ['held-out-seeds'] };
+assert.match(fam.activate('prerequisite', plan.version).reasons[0], /did not run required checks/);
+
 console.log('HPOE scenario family determinism, invariants and guardrail checks passed');

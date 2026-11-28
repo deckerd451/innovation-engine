@@ -12,6 +12,8 @@
 // tests, and the adversarial and evaluation-gaming suites follow.
 //
 // Usage: node scripts/hpoe-transfer-evaluation.js [--state DIR] [--quick]
+// --quick is a smoke test: its suites are below the minimum root counts, so
+// it cannot validate or activate anything (review of #418).
 
 const fs = require('node:fs');
 const os = require('node:os');
@@ -91,8 +93,9 @@ function runTransferEvaluation({ stateDir, quick = false } = {}) {
   const report = {
     evidence: 'synthetic-simulation',
     note: 'Offline simulation of fictional people and objectives. Not evidence about real people; no production system was changed; production promotion is disabled.',
-    run, families: {}, transfer: {}, leaveOneDomainOut: {}, novelDomains: {}
+    run, quick, families: {}, transfer: {}, leaveOneDomainOut: {}, novelDomains: {}
   };
+  if (quick) report.quickNote = 'Quick mode is a smoke test: suites are below the minimum root counts, so nothing can be validated or activated.';
   FAMILY_ORDER.forEach((family, index) => { report.families[family] = evaluateFamily(family, index, run, { families, quick }); });
 
   // Transfer analysis per family on exploration data.

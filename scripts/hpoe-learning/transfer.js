@@ -23,13 +23,16 @@ function explore(family, { domains, seeds, worldsPerDomain, perturbation }) {
   const spec = scenarios.FAMILIES[family];
   const records = [];
   for (const seed of seeds) for (const domain of domains) {
-    const load = new Map();
+    // Each randomized arm keeps its own load, as if that strategy ran alone,
+    // so one arm's load cannot spill into another's results (review of #418).
+    const loads = new Map();
     const shared = spec.pool ? spec.pool(domain, seed, scenarios.domainSpec(domain, perturbation)) : null;
     for (let i = 0; i < worldsPerDomain; i++) {
       const parameters = Object.fromEntries(Object.entries(spec.space).map(([k, values]) =>
         [k, values[Math.floor(draw('explore', family, domain, seed, i, k) * values.length)]]));
       const strategy = defineScenarioStrategy(family, 'explore', parameters);
-      const m = spec.root(strategy, domain, seed, i, { perturbation, load, shared });
+      if (!loads.has(strategy.version)) loads.set(strategy.version, new Map());
+      const m = spec.root(strategy, domain, seed, i, { perturbation, load: loads.get(strategy.version), shared });
       records.push({ domain, parameters, benefit: m.benefit, burden: m.burden, acceptances: m.acceptances });
     }
   }
@@ -43,10 +46,17 @@ function stats(values) {
   return { n, mean, variance };
 }
 
+// Two-sided 95% Student t quantiles; the new-domain prediction interval uses
+// k−2 degrees of freedom (Higgins et al. 2009), not z (review of #418).
+const T95 = [null, 12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
+  2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042];
+const t95 = df => df >= T95.length ? 1.96 : T95[df];
+const MIN_DOMAINS = 5;
+
 function metaAnalysis(perDomain, alpha) {
   const usable = perDomain.filter(d => d.n1 >= 5 && d.n0 >= 5);
   const k = usable.length;
-  if (k < 3) return null;
+  if (k < MIN_DOMAINS) return null;
   const v = usable.map(d => Math.max(d.variance, 1e-4));
   const w = v.map(x => 1 / x);
   const sw = w.reduce((s, x) => s + x, 0);
@@ -58,7 +68,7 @@ function metaAnalysis(perDomain, alpha) {
   const estimate = usable.reduce((s, d, i) => s + wr[i] * d.difference, 0) / swr;
   const se = Math.sqrt(1 / swr);
   const z = zFor(alpha);
-  const pi = zFor(0.05) * Math.sqrt(tau2 + se * se);  // approximate 95% prediction interval for a new domain
+  const pi = t95(k - 2) * Math.sqrt(tau2 + se * se);  // 95% prediction interval for a new domain
   return {
     domains: k, estimate, interval: [estimate - z * se, estimate + z * se], prediction: [estimate - pi, estimate + pi],
     tau2, q, i2: q > 0 ? Math.max(0, (q - (k - 1)) / q) : 0,
@@ -94,7 +104,20 @@ function effects(family, records, { alpha = 0.05 } = {}) {
         variance: (r1.a ? Math.max(r1.p * (1 - r1.p), 0.01) / r1.a : 1) + (r0.a ? Math.max(r0.p * (1 - r0.p), 0.01) / r0.a : 1) };
     });
     const burdenMeta = metaAnalysis(burdenPerDomain, adjusted);
-    const burdenSafe = Boolean(burdenMeta && burdenMeta.prediction[1] <= BURDEN_MARGIN);
+    // Absolute burden per root must also transfer: its new-domain upper bound
+    // may exceed the allowance only by maxBurdenPerBenefit × the benefit.
+    const absolutePerDomain = domains.map(domain => {
+      const x1 = stats(records.filter(r => r.domain === domain && r.parameters[key] === value).map(r => r.burden));
+      const x0 = stats(records.filter(r => r.domain === domain && r.parameters[key] === base).map(r => r.burden));
+      return { domain, n1: x1.n, n0: x0.n, difference: x1.mean - x0.mean, variance: (x1.n ? x1.variance / x1.n : 1) + (x0.n ? x0.variance / x0.n : 1) };
+    });
+    const absoluteMeta = metaAnalysis(absolutePerDomain, adjusted);
+    // Exchange rate allowed: the baseline arm's own burden per outcome.
+    const baseRows = records.filter(r => r.parameters[key] === base);
+    const baseBenefit = baseRows.reduce((t, r) => t + r.benefit, 0), baseBurden = baseRows.reduce((t, r) => t + r.burden, 0);
+    const baselineRatio = baseBenefit ? baseBurden / baseBenefit : 0;
+    const absoluteSafe = Boolean(absoluteMeta && meta && absoluteMeta.prediction[1] <= GATES.burdenAbsoluteAllowance + baselineRatio * Math.max(0, meta.prediction[0]));
+    const burdenSafe = Boolean(burdenMeta && burdenMeta.prediction[1] <= BURDEN_MARGIN) && absoluteSafe;
     let label = 'inconclusive';
     if (meta) {
       if (meta.interval[0] > 0 && meta.prediction[0] > HARM_MARGIN) label = 'transferable-beneficial';
@@ -105,7 +128,8 @@ function effects(family, records, { alpha = 0.05 } = {}) {
       key, value, baseline: base, label,
       estimate: meta && round(meta.estimate), interval: meta && meta.interval.map(x => round(x)), prediction: meta && meta.prediction.map(x => round(x)),
       i2: meta && round(meta.i2), signAgreement: meta && round(meta.signAgreement),
-      burden: burdenMeta ? { estimate: round(burdenMeta.estimate), prediction: burdenMeta.prediction.map(x => round(x)), safe: burdenSafe } : { safe: false },
+      burden: burdenMeta ? { estimate: round(burdenMeta.estimate), prediction: burdenMeta.prediction.map(x => round(x)),
+        perRoot: absoluteMeta ? { estimate: round(absoluteMeta.estimate), prediction: absoluteMeta.prediction.map(x => round(x)) } : null, safe: burdenSafe } : { safe: false },
       perDomain: perDomain.map(d => ({ domain: d.domain, difference: round(d.difference), n: d.n1 + d.n0 }))
     };
   });
@@ -202,4 +226,4 @@ function principleStatus(effectsByFamily) {
   });
 }
 
-module.exports = { explore, effects, metaAnalysis, learnTransferable, learnLocal, leaveOneDomainOut, novelDomainTransfer, principleStatus, replicatedPrinciples, PRINCIPLES, HARM_MARGIN, BURDEN_MARGIN };
+module.exports = { explore, effects, metaAnalysis, learnTransferable, learnLocal, leaveOneDomainOut, novelDomainTransfer, principleStatus, replicatedPrinciples, PRINCIPLES, HARM_MARGIN, BURDEN_MARGIN, MIN_DOMAINS, t95 };

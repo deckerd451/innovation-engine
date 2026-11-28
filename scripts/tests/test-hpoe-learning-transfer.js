@@ -19,7 +19,11 @@ assert.ok(h.interval[0] > 0 && h.prediction[0] > transfer.HARM_MARGIN && h.i2 < 
 const heterogeneous = Array.from({ length: 6 }, (_, i) => ({ domain: 'd' + i, n1: 100, n0: 100, difference: i < 3 ? 0.3 : -0.15, variance: 0.0004 }));
 const x = transfer.metaAnalysis(heterogeneous, 0.05);
 assert.ok(x.i2 > 0.9 && x.prediction[0] < transfer.HARM_MARGIN, 'a new domain could be harmed');
-assert.equal(transfer.metaAnalysis(homogeneous.slice(0, 2), 0.05), null, 'at least three domains are required');
+assert.equal(transfer.metaAnalysis(homogeneous.slice(0, 4), 0.05), null, 'at least five domains are required');
+// New-domain prediction intervals use Student t with k−2 degrees of freedom.
+assert.equal(transfer.t95(4), 2.776);
+const wide = transfer.metaAnalysis(Array.from({ length: 6 }, (_, i) => ({ domain: 'd' + i, n1: 100, n0: 100, difference: [0.3, -0.05, 0.25, 0.0, 0.2, 0.02][i], variance: 0.002 })), 0.05);
+assert.ok(wide.prediction[1] - wide.prediction[0] > 2 * 1.96 * Math.sqrt(wide.tau2), 't widens the interval beyond z');
 
 // Effects on real exploration data are labelled and burden-checked.
 const domains = Object.keys(benchmark.DOMAINS);
@@ -31,7 +35,7 @@ assert.ok(effects.every(e => typeof e.burden.safe === 'boolean'));
 // Adoption requires both benefit transfer and burden safety.
 const fake = [{ key: 'prereqPolicy', value: 'plan', label: 'transferable-beneficial', estimate: 0.2, burden: { safe: false } }];
 assert.equal(transfer.learnTransferable('prerequisite', fake), null);
-const safe = [{ key: 'prereqPolicy', value: 'plan', label: 'transferable-beneficial', estimate: 0.2, prediction: [0.1, 0.3], i2: 0, burden: { safe: true, prediction: [-0.1, 0.02] } }];
+const safe = [{ key: 'prereqPolicy', value: 'plan', label: 'transferable-beneficial', estimate: 0.2, prediction: [0.1, 0.3], i2: 0, burden: { safe: true, prediction: [-0.1, 0.02], perRoot: { estimate: 0, prediction: [-0.1, 0.1] } } }];
 assert.equal(transfer.learnTransferable('prerequisite', safe).strategy.parameters.prereqPolicy, 'plan');
 
 // Principles must replicate across independent samples.
@@ -56,6 +60,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hpoe-transfer-'));
 const report = runTransferEvaluation({ stateDir: dir, quick: true });
 assert.equal(report.evidence, 'synthetic-simulation');
 assert.match(report.note, /Not evidence about real people/);
+assert.match(report.quickNote, /cannot be validated or activated|nothing can be validated/);
 assert.equal(report.allAdversarialRefused, true, JSON.stringify(report.adversarial.map(a => [a.name, a.verdict, a.replication])));
 for (const [family, result] of Object.entries(report.families)) {
   if (result.activation?.activated) {

@@ -20,16 +20,18 @@ const { digest } = require('./common');
 const followUpEvaluation = require('../evaluate-hpoe-follow-up');
 const { outcomeFollowUp } = require('../../assets/js/hpoe-collaboration');
 
+const SCENARIO_CHECKS = Object.freeze(['held-out-seeds', 'held-out-domains', 'perturbed', 'regime']);
+
 const FAMILIES = Object.freeze({
   composition: { evidence: 'synthetic-simulation', measuresBenefit: true },
   propagation: { evidence: 'synthetic-simulation', measuresBenefit: true },
   'follow-up': { evidence: 'fixed-fixture-alignment', measuresBenefit: false },
-  prerequisite: { evidence: 'synthetic-simulation', measuresBenefit: true },
-  'team-size': { evidence: 'synthetic-simulation', measuresBenefit: true },
-  'indirect-discovery': { evidence: 'synthetic-simulation', measuresBenefit: true },
-  branching: { evidence: 'synthetic-simulation', measuresBenefit: true },
-  convergence: { evidence: 'synthetic-simulation', measuresBenefit: true },
-  repeated: { evidence: 'synthetic-simulation', measuresBenefit: true }
+  prerequisite: { evidence: 'synthetic-simulation', measuresBenefit: true, requiredChecks: SCENARIO_CHECKS },
+  'team-size': { evidence: 'synthetic-simulation', measuresBenefit: true, requiredChecks: SCENARIO_CHECKS },
+  'indirect-discovery': { evidence: 'synthetic-simulation', measuresBenefit: true, requiredChecks: SCENARIO_CHECKS },
+  branching: { evidence: 'synthetic-simulation', measuresBenefit: true, requiredChecks: SCENARIO_CHECKS },
+  convergence: { evidence: 'synthetic-simulation', measuresBenefit: true, requiredChecks: SCENARIO_CHECKS },
+  repeated: { evidence: 'synthetic-simulation', measuresBenefit: true, requiredChecks: SCENARIO_CHECKS }
 });
 
 class FamilyRegistry {
@@ -52,6 +54,16 @@ class FamilyRegistry {
       const reasons = ['family ' + name + ' is evaluated by ' + FAMILIES[name].evidence + ', which does not measure developmental benefit'];
       this.family(name).append('activation-refused', { version, reasons });
       return { activated: false, reasons };
+    }
+    // Scenario families must show that every required validation check ran.
+    if (FAMILIES[name].requiredChecks) {
+      const ran = this.family(name).require(version).validation?.checksRun || [];
+      const missing = FAMILIES[name].requiredChecks.filter(c => !ran.includes(c));
+      if (missing.length) {
+        const reasons = ['validation did not run required checks: ' + missing.join(', ')];
+        this.family(name).append('activation-refused', { version, reasons });
+        return { activated: false, reasons };
+      }
     }
     return this.family(name).activate(version);
   }
