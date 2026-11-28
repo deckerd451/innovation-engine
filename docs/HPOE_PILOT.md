@@ -78,3 +78,13 @@ Verified interfaces are the existing Innovation Engine profile and connection sc
 ## Remaining objectives
 
 The connected workflow supports two members and three curated templates. The isolated compositional planner combines multiple structured inputs but does not yet feed production invitations or verify resource records itself. Long-term development and real-world outcomes remain unmeasured. Structured resource and organization consent, invitation discoverability beyond opening Home, accessibility of the downstream project form, comparison with external baselines and an approved evaluation are the next release milestones.
+
+## Reusable outcomes
+
+After both collaborators confirm the first action, either may propose one short description of a reusable asset or practiced capability. The other collaborator must confirm that exact proposal and agree to reuse it within the pair. The report is private to those two accounts. A new proposal receives a new identifier, so a confirmation from an old screen cannot approve a replacement. Either participant may withdraw the report, including after audience removal. Leaving the pilot or deleting the collaboration cascades to the outcome.
+
+A jointly confirmed outcome changes the suggested next action and its editable project draft. The private description is excluded from project drafts and external inference. This records the pair's attestation and reuse permission. Each participant can independently report that they reused the outcome in a follow-up action. The UI distinguishes a single report from two reports. These are attestations, and the release does not link them to a separate project or collaboration record. Cross-team reuse and third-party sharing are outside this release.
+
+Apply `20261201_hpoe_reusable_outcomes.sql` after the collaboration migration. The Home flag `HPOEReusableOutcomes` defaults to off. After database authorization checks and a designated-account browser smoke test, enable the flag in the site shell for the existing audience. Keep research off. To pause, remove the flag and redeploy. Preserve stored records during a pause. The matching rollback removes the new functions and outcome table and deletes its records, so use it only after agreeing how to handle those records.
+
+After both reuse reports, the next-step suggestion changes from trying the outcome to documenting what made it useful or recording a practice exercise. Missing reports and one-sided reports leave the trial suggestion in place. This is a reversible planning rule evaluated against fixed test cases, with no cross-account learning or automatic promotions. Its usefulness to real collaborators remains to be evaluated separately.
