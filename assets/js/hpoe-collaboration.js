@@ -288,6 +288,7 @@
     }
     let refreshDiscovery;
     let openDiscoveryScope;
+    let openDiscoveryPanel;
     const onFocus = () => {
       if (!current()) {
         root.removeEventListener('focus', onFocus);
@@ -796,9 +797,15 @@
       panel.addEventListener('toggle', () => {
         if (!open()) {
           editing = false;
-          if (panel.isConnected && openDiscoveryScope === row.id) openDiscoveryScope = undefined;
+          if (openDiscoveryPanel === panel) {
+            openDiscoveryPanel = undefined;
+            refreshDiscovery = undefined;
+            if (panel.isConnected) openDiscoveryScope = undefined;
+          }
           return;
         }
+        if (openDiscoveryPanel && openDiscoveryPanel !== panel) openDiscoveryPanel.open = false;
+        openDiscoveryPanel = panel;
         openDiscoveryScope = row.id;
         refreshDiscovery = () => load();
         load(true);

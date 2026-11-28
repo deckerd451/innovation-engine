@@ -122,6 +122,9 @@ try {
           const rows = window.__test.history ? Array.from({length:21}, (_, i) => ({
             id:'history-'+i, recipe:'workshop', phase:'declined'
           })) : [];
+          if (window.__test.extraSharedCase) rows.push({
+            id:'secondary-case',recipe:'workshop',phase:'accepted',peer_profile_id:'another-peer'
+          });
           if (invite) rows.push({
             id:invite.id, recipe:invite.recipe, phase:invite.phase,
             incoming:args.p_actor==='b', own_confirmed:invite.confirmed.has(args.p_actor),
@@ -375,6 +378,16 @@ try {
     assert.equal(await run(`${panel}.textContent.includes('Proposed sequence: Try checklist')`), false);
     await click('Withdraw the shared plan');
     await waitText('Write a shared plan');
+    await run(`window.__test.extraSharedCase=true;${panel}.open=false;true`);
+    await app.sleep(100);
+    await open();
+    const sharedPanels = `Array.from(${panel}.querySelectorAll('details')).filter(d=>d.firstChild.textContent==='Shared development plan')`;
+    await app.wait(`${sharedPanels}.length===2`, 'two available shared plans');
+    await run(`${sharedPanels}[0].open=true;true`);
+    await app.wait(`${sharedPanels}[0].open`, 'first shared plan open');
+    await run(`${sharedPanels}[1].open=true;true`);
+    await app.wait(`!${sharedPanels}[0].open&&${sharedPanels}[1].open`, 'only the current plan remains open');
+    await run("window.__test.extraSharedCase=false;true");
     await run("window.HPOESharedDiscovery=false;window.__test.switch('a');true");
     await open();
 
