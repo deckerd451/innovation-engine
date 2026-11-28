@@ -1,0 +1,42 @@
+name: AI coordination status
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, closed, ready_for_review]
+  schedule:
+    - cron: '17 */4 * * *'
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+concurrency:
+  group: ai-coordination-status
+  cancel-in-progress: true
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Summarize repository evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo '# Innovation Engine coordination'
+            echo "Snapshot: $(date -u +%FT%TZ)"
+            echo '## Open pull requests'
+            gh api "repos/$REPO/pulls?state=open&per_page=100" --paginate | jq -r '.[] | "- #\(.number) [PR](\(.html_url)) — \(if .draft then "draft" else "open" end) — \(.head.ref | @json)"'
+            echo '## Recently merged pull requests (latest 30 updated closed PRs)'
+            gh api "repos/$REPO/pulls?state=closed&sort=updated&direction=desc&per_page=30" | jq -r '.[] | select(.merged_at != null) | "- #\(.number) [PR](\(.html_url)) — merged \(.merged_at)"'
+            echo '## Recent main workflow runs'
+            gh api "repos/$REPO/actions/runs?branch=main&per_page=30" | jq -r '.workflow_runs[] | "- [Run \(.id)](\(.html_url)) — \(.name | @json) — \(.status)/\(.conclusion // "pending") — \(.head_sha[0:8])"'
+            echo '## Coordination sources'
+            echo "- [Backlog](https://github.com/$REPO/blob/main/docs/AI_BACKLOG.md)"
+            echo "- [Agent protocol](https://github.com/$REPO/blob/main/docs/AI_ORCHESTRATION.md)"
+            echo 'Repository activity is not proof of agent session state, deployment, or human outcomes. Review claims and release gates before assigning work. No agent dispatch or production changes are performed.'
+          } >> "$GITHUB_STEP_SUMMARY"
