@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "providers": {
+    "codex": { "slots": 0 },
+    "work": { "slots": 0 },
+    "claude": { "slots": 0 }
+  },
+  "tasks": [
+    {
+      "id": "p1-planner-follow-on",
+      "priority": 10,
+      "pr": 409,
+      "provider": "codex",
+      "dependsOn": [],
+      "paths": [],
+      "acceptance": "Merge the permission-filtered follow-on planner integration."
+    },
+    {
+      "id": "p1-validation-preparation",
+      "priority": 10,
+      "pr": 411,
+      "provider": "work",
+      "dependsOn": ["p1-planner-follow-on"],
+      "paths": [],
+      "acceptance": "Merge the production preflight, three-account smoke instructions and branching-reuse test."
+    },
+    {
+      "id": "p1-production-verification",
+      "priority": 10,
+      "dependsOn": ["p1-validation-preparation"],
+      "paths": [],
+      "humanGate": "An authorized operator must run the signed-in three-account smoke and record the privilege checks before production activation.",
+      "acceptance": "Record production privilege and smoke evidence without exposing participant data."
+    },
+    {
+      "id": "p2-offline-learning",
+      "priority": 20,
+      "pr": 407,
+      "provider": "claude",
+      "dependsOn": [],
+      "paths": [],
+      "acceptance": "Merge the offline experiential learning loop with deterministic evaluation."
+    },
+    {
+      "id": "p2-consented-outcome-evaluation",
+      "priority": 20,
+      "dependsOn": ["p2-offline-learning"],
+      "paths": [],
+      "humanGate": "Confirm consent and access to an approved real-outcome evaluation dataset.",
+      "acceptance": "Evaluate the strategy against independently verified developmental outcomes before considering promotion."
+    }
+  ]
+}

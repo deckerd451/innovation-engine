@@ -23,3 +23,8 @@ PR #398 merged with six passing checks; #395 superseded. PRs #399, #400, #401, #
 2. Develop explicit cross-objective outcome permissions, trusted production planner adapter and distinct follow-on collaboration provenance, in isolated branches.
 3. Once verified, enable Home control to existing allowlist; keep research off.
 4. Introduce Codex on disjoint assignments and automate status reporting before exploring programmatic agent dispatch.
+
+## Coordination reports
+The existing [AI coordination status workflow](https://github.com/deckerd451/innovation-engine/actions/workflows/ai-coordination-status.yml) reads the queue from main and publishes a job summary and a seven-day JSON artifact. A linked PR merged to main releases dependent tasks and supplies a handoff with the predecessor PR and merge timestamp. A closed unmerged PR or a PR merged to another base requires reconciliation. Human gates surface only after their dependencies merge.
+
+For an unassigned engineering task, record its path scopes, ordered provider candidates, priority, dependencies and acceptance criteria in the [machine-readable queue](ai-development-state.json). Lower priority numbers route first. Provider slots are explicitly configured simultaneous assignment limits and default to zero until capacity is confirmed. Open linked PRs consume provider slots. Candidates cannot overlap known open PR changes or an earlier proposal in the snapshot. Broad changes and pre-PR work still require coordination with active agents. A suggested provider is a proposal, and ownership still follows the claim protocol above.
