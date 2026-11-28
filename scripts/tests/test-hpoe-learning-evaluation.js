@@ -78,8 +78,11 @@ assert.throws(() => validate({ ...base, validationSeeds: ['501', '501'] }), /int
 assert.throws(() => validate({ ...base, validationSeeds: [601, 601] }), /repeat/);
 assert.throws(() => evaluate(hold, baseline, { ...suite, seeds: [501, 501] }), /repeat/);
 // Robustness cannot be skipped.
-assert.match(validate({ ...base, perturbations: [] }).failures.join(), /perturbations are required/);
-assert.match(validate({ ...base, perturbations: [{ seed: 1, magnitude: 0 }, { seed: 2, magnitude: 0 }] }).failures.join(), /perturbations are required/);
+assert.match(validate({ ...base, perturbations: [] }).failures.join(), /perturbations of magnitude/);
+assert.equal(validate({ ...base, perturbations: [] }).verdict, 'reject', 'skipping robustness is a rejection');
+assert.match(validate({ ...base, perturbations: [{ seed: 1, magnitude: 0 }, { seed: 2, magnitude: 0 }] }).failures.join(), /perturbations of magnitude/);
+assert.match(validate({ ...base, perturbations: [{ seed: 1, magnitude: 1e-9 }, { seed: 2, magnitude: 1e-9 }] }).failures.join(), /perturbations of magnitude/);
+assert.match(validate({ ...base, perturbations: [{ seed: 1, magnitude: 0.3 }, { seed: 1, magnitude: 0.3 }] }).failures.join(), /perturbations of magnitude/);
 assert.equal(validate({ ...base, conclusions: ['The strategy improved real developmental outcomes for members.'] }).verdict, 'reject');
 
 assert.deepEqual(lintConclusions([

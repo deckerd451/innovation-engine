@@ -34,6 +34,7 @@ function lintConclusions(statements, evidence) {
 }
 
 const MIN_PERTURBATIONS = 2;
+const MIN_PERTURBATION_MAGNITUDE = 0.2; // a near-zero perturbation is not a robustness test
 
 function validate({ candidate, baseline, primary, trainingSeeds, validationSeeds, validator, proposer, evaluator, perturbations = [], conclusions = [] }) {
   const failures = [];
@@ -41,8 +42,8 @@ function validate({ candidate, baseline, primary, trainingSeeds, validationSeeds
   checkSeeds(validationSeeds, 'validationSeeds');
   checkSeeds(primary.suite.seeds, 'primary seeds');
   if (primary.candidate?.version !== candidate.version || primary.baseline?.version !== baseline.version) failures.push('primary report is for different strategies');
-  const valid = perturbations.filter(p => Number.isSafeInteger(p?.seed) && p.magnitude > 0);
-  if (valid.length < MIN_PERTURBATIONS || new Set(valid.map(p => p.seed)).size !== valid.length) failures.push('at least ' + MIN_PERTURBATIONS + ' distinct non-zero perturbations are required');
+  const valid = perturbations.filter(p => Number.isSafeInteger(p?.seed) && p.magnitude >= MIN_PERTURBATION_MAGNITUDE);
+  if (valid.length < MIN_PERTURBATIONS || new Set(valid.map(p => p.seed)).size !== valid.length) failures.push('at least ' + MIN_PERTURBATIONS + ' distinct perturbations of magnitude >= ' + MIN_PERTURBATION_MAGNITUDE + ' are required');
   if (!validator || validator === proposer || validator === evaluator) failures.push('validator is not independent');
   const used = new Set([...trainingSeeds, ...primary.suite.seeds]);
   if (validationSeeds.some(seed => used.has(seed))) failures.push('validation seeds overlap training or primary seeds');
@@ -67,7 +68,7 @@ function validate({ candidate, baseline, primary, trainingSeeds, validationSeeds
   // Decide from the regenerated report, never from fields of the submitted one.
   if (reproduction.verdict !== 'promote-eligible') failures.push('reproduced primary verdict ' + reproduction.verdict);
   const verdict = failures.length === 0 ? 'promote-eligible'
-    : failures.some(f => /independent|overlap|reused|reproduce|unsupported|reject|different strategies|perturbations are required/.test(f)) ? 'reject' : 'insufficient-evidence';
+    : failures.some(f => /independent|overlap|reused|reproduce|unsupported|reject|different strategies|perturbations of magnitude/.test(f)) ? 'reject' : 'insufficient-evidence';
   const result = {
     validator, verdict, candidateVersion: candidate.version, baselineVersion: baseline.version, reproduced, evaluatedReportHash: primary.reportHash, failures,
     heldOut: { verdict: heldOut.verdict, benefit: heldOut.pairedDifferences.benefit, checks: heldOut.checks, reportHash: heldOut.reportHash },
@@ -78,4 +79,4 @@ function validate({ candidate, baseline, primary, trainingSeeds, validationSeeds
   return result;
 }
 
-module.exports = { validate, lintConclusions };
+module.exports = { validate, lintConclusions, MIN_PERTURBATION_MAGNITUDE };
