@@ -324,6 +324,10 @@ try {
     }).then(r=>r.violations.map(v=>v.id))`);
     assert.deepEqual(discoveryViolations, []);
 
+    // Exercise the disabled configuration even when the deployed pilot defaults to enabled.
+    await run(`window.HPOEOutcomeTransfer=false;${panel}.open=false;true`);
+    await app.sleep(100);
+    await open();
     assert.equal(await run(`${panel}.textContent.includes('Reuse across collaborations')`), false);
     await run(`window.HPOEOutcomeTransfer=true;${panel}.open=false;true`);
     await app.sleep(100);
