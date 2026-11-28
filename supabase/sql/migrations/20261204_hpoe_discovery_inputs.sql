@@ -50,6 +50,8 @@ BEGIN
         OR jsonb_typeof(step->'kind') IS DISTINCT FROM 'string'
         OR char_length(btrim(step->>'kind')) NOT BETWEEN 1 AND 100
         OR jsonb_typeof(step->'transferId') IS DISTINCT FROM 'string'
+        OR EXISTS (SELECT FROM jsonb_array_elements_text(p_input->'availableResources') AS declared(kind)
+          WHERE lower(btrim(declared.kind)) = lower(btrim(step->>'kind')))
         OR step->>'transferId' !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
       THEN RETURN false; END IF;
     END LOOP;
@@ -135,9 +137,9 @@ END;
 $$;
 
 CREATE FUNCTION public.hpoe_get_discovery_input(p_collaboration uuid)
-RETURNS TABLE (revision uuid, input jsonb, own_input boolean, approved_at timestamptz, expires_at timestamptz, scoped_outcomes jsonb, participant_capabilities jsonb)
+RETURNS TABLE (scope_id uuid, revision uuid, input jsonb, own_input boolean, approved_at timestamptz, expires_at timestamptz, scoped_outcomes jsonb, participant_capabilities jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT d.revision, d.input - 'outcomeResources', d.author = auth.uid(), d.approved_at, d.expires_at,
+  SELECT c.id, d.revision, d.input - 'outcomeResources', d.author = auth.uid(), d.approved_at, d.expires_at,
     COALESCE((SELECT jsonb_agg(jsonb_build_object(
       'kind', item.value->>'kind', 'transferId', t.transfer_id, 'outcomeKind', t.outcome_kind, 'expiresAt', t.expires_at))
       FROM jsonb_array_elements(COALESCE(d.input->'outcomeResources','[]'::jsonb)) item(value)
@@ -159,7 +161,17 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   WHERE c.id = p_collaboration AND c.phase IN ('accepted', 'started')
     AND auth.uid() IN (c.initiator, c.invitee) AND d.expires_at > statement_timestamp()
     AND EXISTS (SELECT FROM public.hpoe_audience WHERE user_id = c.initiator)
-    AND EXISTS (SELECT FROM public.hpoe_audience WHERE user_id = c.invitee);
+    AND EXISTS (SELECT FROM public.hpoe_audience WHERE user_id = c.invitee)
+  UNION ALL
+  -- Preserve targeted withdrawal without exposing expired or revoked content.
+  SELECT c.id, d.revision, NULL::jsonb, false, NULL::timestamptz, NULL::timestamptz,
+    '[]'::jsonb, '[]'::jsonb
+  FROM public.hpoe_discovery_input d
+  JOIN public.hpoe_collaboration c ON c.id = d.collaboration_id
+  WHERE c.id = p_collaboration AND auth.uid() IN (c.initiator, c.invitee)
+    AND (c.phase NOT IN ('accepted', 'started') OR d.expires_at <= statement_timestamp()
+      OR NOT EXISTS (SELECT FROM public.hpoe_audience WHERE user_id = c.initiator)
+      OR NOT EXISTS (SELECT FROM public.hpoe_audience WHERE user_id = c.invitee));
 $$;
 
 REVOKE ALL ON FUNCTION public.hpoe_valid_discovery_terms(jsonb,integer), public.hpoe_valid_discovery_input(jsonb),
