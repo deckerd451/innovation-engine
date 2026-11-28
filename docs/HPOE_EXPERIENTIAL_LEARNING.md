@@ -72,7 +72,22 @@ Trust boundary: without an `integrityKey`, the hash chains detect accidental cor
 - The round-3 → round-4 sequence involves repeated looks over rounds. Fresh seeds per round, held-out validation and a canary mitigate but do not eliminate this; real data would need a pre-registered sequential design.
 - Nothing here writes to Supabase, changes collaboration schemas, adapters or UI, or changes production planner behaviour. Activating a strategy in production requires a separate PR changing the planner, the existing release gate and human review.
 
+## Strategy families (#412)
+
+`scripts/hpoe-learning/strategy-families.js` gives each family its own offline registry (`registry-<family>.json`). Run `node scripts/hpoe-strategy-families.js [--state DIR]`.
+
+- **composition:** this document's loop.
+- **propagation** (`propagation.js`): whether to plan a distinct follow-on that reuses an authorized outcome (`never`, `after-confirmation`, `after-joint-reuse`), and whether the follow-on keeps a learner slot.
+  - A two-generation benchmark scores total independently confirmed outcomes across source and follow-on. Asset usefulness is hidden, and joint reuse is an imperfect signal of it.
+  - Source authorization and target acceptance are invariants, not parameters.
+  - The burden guardrail uses the unproductive-acceptance *rate*, so creating more collaborations is not penalized by itself.
+  - Current synthetic result: after-confirmation follow-on is promote-eligible against no follow-on (+0.010 benefit per source objective). It passes independent validation on held-out seeds and two usefulness-prior perturbations, and is activated in the offline propagation registry only. After-joint-reuse fires about 40% as often, and its effect is not distinguishable at this size.
+- **follow-up** (#404 fixtures): recorded as `fixture-aligned`. Activation is refused because fixture alignment does not measure developmental benefit.
+
 ## Path to consented real evidence (not implemented; needs coordination)
+
+See `docs/HPOE_EXPERIENCE_DATA_CONTRACT.md` (proposed, awaiting Work) and `docs/HPOE_REAL_OUTCOME_PROTOCOL.md` (draft, unfrozen).
+
 
 1. A reviewed migration and RLS-protected table for learning-consented, de-identified episodes, written only from the existing confirmation and reuse-report flows, with withdrawal cascading from existing consent withdrawal.
 2. A trusted read-only adapter emitting the `experience-memory` episode shape with `provenance: 'consented-real'`. The adapter needs schema agreement with the P1 propagation owner.
