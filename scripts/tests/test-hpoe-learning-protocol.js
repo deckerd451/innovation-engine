@@ -42,15 +42,16 @@ assert.ok(agreement > 0.46 && agreement < 0.54, 'unpredictable without the key')
 
 // Returns the consent-filtered snapshot (withdrawn units absent) and the
 // non-cascading assignment ledger, as the contract specifies.
-function simulate({ effect, n = Math.ceil(2.3 * P.requiredEnrolment().perArm), withdrawal = 0.03, seed = 3, clusters = 300, recipeEffect = {} }) {
+function simulate({ effect, n = Math.ceil(2.3 * P.requiredEnrolment().perArm), withdrawal = 0.03, seed = 3, clusters = 300, recipeEffect = {}, connectedShare = 0.2 }) {
   const next = rng(seed);
   const ledger = { candidate: { assigned: 0, withdrawn: 0 }, control: { assigned: 0, withdrawn: 0 } };
   const units = [];
   for (let i = 0; i < n; i++) {
     const arm = P.assignArm('sim-' + seed + '-' + i, key);
     const recipe = ['garden', 'workshop', 'resource-guide'][i % 3];
-    const unit = { arm, cluster: 'c' + (i % clusters), recipe,
-      primary: next() < 0.10 + (arm === 'candidate' ? effect + (recipeEffect[recipe] || 0) : 0), declined: next() < 0.3 };
+    const primary = next() < 0.10 + (arm === 'candidate' ? effect + (recipeEffect[recipe] || 0) : 0);
+    const unit = { arm, cluster: 'c' + (i % clusters), recipe, primary, declined: next() < 0.3,
+      confirmed: primary || next() < 0.1, previouslyConnected: next() < (arm === 'candidate' ? connectedShare : 0.2) };
     ledger[arm].assigned++;
     if (next() < withdrawal) ledger[arm].withdrawn++; else units.push(unit);
   }
@@ -97,12 +98,21 @@ const heavy = analyze(simulate({ effect: 0.10, withdrawal: 0.25, seed: 31 }));
 assert.ok(heavy.withdrawal.bounds[1] - heavy.withdrawal.bounds[0] > light.withdrawal.bounds[1] - light.withdrawal.bounds[0]);
 assert.notEqual(rule(heavy).decision, 'candidate-supported-for-release-review');
 
+// Proxy safeguards: a candidate that pairs previously connected members far
+// more often cannot be supported even if the proxy endpoint rises.
+const gamed = analyze(simulate({ effect: 0.10, connectedShare: 0.6, seed: 61 }));
+assert.ok(gamed.primary.interval[0] > 0);
+assert.match(rule(gamed).reasons.join(), /previously connected pair share/);
+const noSafeguardData = { ...positive, previouslyConnectedShare: null, confirmation: null };
+assert.match(rule(noSafeguardData).reasons.join(), /previously connected|confirmation/);
+assert.ok(P.PROTOCOL.proxySafeguards.length === 3);
+
 // Preregistered enrolment must be complete (Codex review on #412): an early
 // look with an extreme result is still inconclusive.
 const early = { units: [], ledger: { candidate: { assigned: 50, withdrawn: 0 }, control: { assigned: 50, withdrawn: 0 } } };
 for (let i = 0; i < 50; i++) {
-  early.units.push({ arm: 'candidate', cluster: 'e' + i, recipe: 'garden', primary: true, declined: false });
-  early.units.push({ arm: 'control', cluster: 'f' + i, recipe: 'garden', primary: false, declined: false });
+  early.units.push({ arm: 'candidate', cluster: 'e' + i, recipe: 'garden', primary: true, declined: false, confirmed: true, previouslyConnected: false });
+  early.units.push({ arm: 'control', cluster: 'f' + i, recipe: 'garden', primary: false, declined: false, confirmed: false, previouslyConnected: false });
 }
 const earlyDecision = rule(analyze(early));
 assert.equal(earlyDecision.decision, 'inconclusive');

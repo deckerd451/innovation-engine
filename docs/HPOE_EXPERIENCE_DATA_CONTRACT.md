@@ -70,6 +70,7 @@ Operator-only extraction (shape only): `hpoe_learning_snapshot(p_key_id uuid)` r
   "outcome": null | { "kind": "asset|capability", "confirmed": true, "proposerIsInitiator": true, "confirmedAt": "ISO",
                       "initiatorReportedReuse": true, "inviteeReportedReuse": false,
                       "initiatorReuseAt": "ISO|null", "inviteeReuseAt": "ISO|null" },
+  "previouslyConnected": true,
   "followOnOf": null | { "sourceIncluded": true, "sourceConfirmed": true,
                          "targetInitiatorReuse": false, "targetInviteeReuse": false, "expired": false },
   "consent": { "initiator": { "version": "v1", "grantedAt": "ISO", "expiresAt": "ISO" },
@@ -112,3 +113,4 @@ The participant `developmentalOutcome` ignores the outcome `kind`, so an asset a
 6. Who reviews consent wording, and is a direct developmental instrument in scope for the pilot?
 7. Can the candidate query be restricted to consenting members during an evaluation, and can the assignment ledger mark withdrawals through a trigger on collaboration deletion and consent deletion?
 8. References must already be pseudonymized in the database. The adapter rejects any UUID-shaped reference in any format.
+9. Can the snapshot include a boolean `previouslyConnected` (an accepted connection existed before the proposal) without exposing the connection itself? The protocol needs it as a proxy-gaming safeguard.

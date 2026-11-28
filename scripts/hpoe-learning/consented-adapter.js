@@ -14,7 +14,7 @@ const { sha256 } = require('./common');
 
 const RECIPES = { garden: 'community-garden', workshop: 'coding-workshop', 'resource-guide': 'resource-guide' };
 const ROW_KEYS = new Set(['collaborationRef', 'createdAt', 'acceptedAt', 'recipe', 'phase', 'initiatorRef', 'inviteeRef', 'initiatorConfirmed',
-  'inviteeConfirmed', 'strategyVersion', 'evaluationArm', 'outcome', 'followOnOf', 'consent']);
+  'inviteeConfirmed', 'strategyVersion', 'evaluationArm', 'outcome', 'followOnOf', 'consent', 'previouslyConnected']);
 // Any UUID-like value, however formatted (hyphens, braces, urn prefix, bare hex).
 const looksLikeRawId = ref => /^(?:urn:uuid:)?\{?[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}\}?$/i.test(String(ref).trim());
 
@@ -77,6 +77,7 @@ function episodesFromSnapshot(rows, { mode, key, consentVersion, now }) {
       ? row.strategyVersion : 'unattributed@legacy';
     const features = { followOn: Boolean(row.followOnOf), followOnSourceConfirmed: row.followOnOf?.sourceIncluded === true && row.followOnOf.sourceConfirmed === true };
     if (row.evaluationArm === 'control' || row.evaluationArm === 'candidate') features.evaluationArm = row.evaluationArm;
+    if (typeof row.previouslyConnected === 'boolean') features.previouslyConnected = row.previouslyConnected;
     // Primary endpoint timing: joint reuse within 30 days of acceptance. Only
     // computed when the contract's timestamps are present.
     const acceptedAt = Date.parse(row.acceptedAt);

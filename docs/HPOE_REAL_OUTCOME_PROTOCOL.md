@@ -26,6 +26,8 @@ Estimand: intention-to-treat risk difference (candidate − control) over all ra
 | Burden | Decline rate; confirmed-but-never-reused outcomes |
 | Excluded from all decisions | Invitations, acceptances, sessions, clicks, proposal counts |
 
+**Proxy safeguards.** In the #418 adversarial suite, choosing previously connected pairs inflated joint-reuse reports without improving development. So candidate strategies may not use prior-connection data to choose pairs unless preregistered. The share of previously connected pairs is reported per arm, and an arm difference above 0.10 makes the result inconclusive. Independent outcome confirmation is a sensitivity endpoint that must not move against the primary.
+
 The primary endpoint shows that something a pair produced was used again by both of them. It is **not** a direct measure of skill, confidence, opportunity or wellbeing. Any report must say so. A direct consented developmental instrument is an open question in the data contract.
 
 ## 4. Sample size and timing

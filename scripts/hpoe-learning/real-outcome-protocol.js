@@ -20,6 +20,13 @@ const PROTOCOL = Object.freeze({
   primaryEndpoint: 'jointly reported reuse of an independently confirmed outcome within 30 days of acceptance (binary; a PROXY for development)',
   secondaryEndpoints: ['independent outcome confirmation within 30 days', 'joint action confirmation', 'decline (burden)', 'follow-on reuse in a distinct collaboration within 60 days'],
   excludedEndpoints: ['invitations', 'acceptances', 'sessions', 'clicks', 'proposal counts'],
+  // The primary proxy can be inflated by pairing previously connected members
+  // who report each other's reuse (shown in the #418 adversarial suite).
+  proxySafeguards: [
+    'candidate strategies may not use prior-connection data to choose pairs unless preregistered',
+    'report per arm the share of proposals pairing previously connected members; a difference above 0.10 makes the result inconclusive',
+    'report independent outcome confirmation as a sensitivity endpoint; support requires it not to move in the opposite direction'
+  ],
   estimand: 'intention-to-treat risk difference (candidate minus control) over all randomized consented proposals, including declined ones',
   sampleSize: { controlRate: 0.10, minimumImportantDifference: 0.08, alpha: 0.05, power: 0.8, designEffect: 1.2 },
   // Enrolment must also power the burden guardrail, not just the primary.
@@ -139,6 +146,12 @@ function analyzeITT(units, { ledger, seed = 7 } = {}) {
     recipes[recipe] = { assessed: true, difference: round(ci.difference), interval: [round(ci.low), round(ci.high)] };
   }
   const bounds = withdrawalBounds(units, 'primary', ledger);
+  // Proxy safeguards: previously connected share and independent confirmation.
+  const share = arm => { const xs = units.filter(u => u.arm === arm); return xs.length ? xs.filter(u => u.previouslyConnected === true).length / xs.length : 0; };
+  const previouslyConnectedShare = units.every(u => typeof u.previouslyConnected === 'boolean')
+    ? { candidate: round(share('candidate')), control: round(share('control')), difference: round(share('candidate') - share('control')) } : null;
+  const confirmation = units.every(u => typeof u.confirmed === 'boolean')
+    ? (() => { const ci = newcombe(tally('candidate', 'confirmed'), n1, tally('control', 'confirmed'), n0, alpha); return { difference: round(ci.difference), interval: [round(ci.low), round(ci.high)] }; })() : null;
   const recipeCells = {};
   for (const recipe of Object.keys(recipes)) {
     const subset = units.filter(u => u.recipe === recipe);
@@ -155,6 +168,7 @@ function analyzeITT(units, { ledger, seed = 7 } = {}) {
     primary: { difference: round(primary.difference), interval: wider(primary, primaryCluster),
       newcombe: [round(primary.low), round(primary.high)], clusterBootstrap: [round(primaryCluster.low), round(primaryCluster.high)] },
     declines: { difference: round(declines.difference), interval: wider(declines, declineCluster) },
+    previouslyConnectedShare, confirmation,
     recipes,
     withdrawal: { withdrawn: { candidate: suppress(bounds.withdrawn.candidate, minimumCell) ?? '<' + minimumCell, control: suppress(bounds.withdrawn.control, minimumCell) ?? '<' + minimumCell },
       bounds: [round(bounds.lower), round(bounds.upper)] }
@@ -230,6 +244,9 @@ function applyDecisionRule(analysis, { validationMatched }) {
   if (!(analysis.declines.interval[1] < PROTOCOL.declineNonInferiority.margin)) reasons.push('declines not shown non-inferior');
   if (Object.values(analysis.recipes).some(r => r.assessed && (r.difference < -0.05 || r.interval[1] < 0))) reasons.push('an assessed recipe shows possible harm');
   if (!(analysis.withdrawal.bounds[0] > 0)) reasons.push('withdrawal bounds include harm');
+  // Proxy safeguards (see PROTOCOL.proxySafeguards).
+  if (typeof analysis.previouslyConnectedShare?.difference !== 'number' || Math.abs(analysis.previouslyConnectedShare.difference) > 0.10) reasons.push('previously connected pair share missing or differs between arms by more than 0.10');
+  if (!analysis.confirmation || analysis.confirmation.interval[1] < 0) reasons.push('independent confirmation sensitivity endpoint missing or moves against the primary');
   if (validationMatched !== true) reasons.push('independent validation did not match');
   const harm = analysis.primary.interval[1] < 0 || analysis.declines.interval[0] > 0.10;
   const unassessed = Object.entries(analysis.recipes).filter(([, r]) => !r.assessed).map(([name]) => name);
