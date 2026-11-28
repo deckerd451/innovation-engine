@@ -430,17 +430,17 @@
           ]);
           if (!current() || !body.isConnected || !disclosure.open || !feedback.isConnected) return;
           if (transfers.error || targets.error) throw Error('Reuse permissions unavailable');
-          const copy = text => {
+          const copy = (text, parent = body) => {
             const line = document.createElement('p');
             line.textContent = text;
-            body.append(line);
+            parent.append(line);
           };
           feedback.textContent = '';
           if (!transfers.data.length && !targets.data.length) copy('No authorized reuse is available for this collaboration.');
           const references = scopedTransferReferences(row.id, transfers.data);
           if (references.length) {
             const plan = composeFollowOn(row.recipe, getProfile()?.skills, [], root.HPOECompose?.compose, references, row.id);
-            copy('Consider the authorized prior outcome for this objective. Confirm practical availability before relying on it.');
+            copy('Review each authorized prior outcome for this objective. Confirm practical availability before relying on it.');
             if (plan?.authorizedReferences.length && plan.missing.capabilities.length) {
               copy('Capabilities still to check: ' + plan.missing.capabilities.join(', ') + '.');
             }
@@ -451,23 +451,29 @@
             const change = action => write(client.rpc('hpoe_change_outcome_transfer', {
               p_transfer: transfer.transfer_id, p_action: action
             }));
+            const title = outgoing ? 'Reuse in ' + scope(transfer.target_recipe, transfer.target_created_at)
+              : (transfer.outcome_kind === 'asset' ? 'Authorized asset: ' : 'Authorized capability: ') + transfer.description;
+            const grant = document.createElement('section');
+            grant.setAttribute('aria-label', title);
+            const heading = document.createElement('h4');
+            heading.textContent = title;
+            grant.append(heading);
+            body.append(grant);
             if (outgoing) {
-              copy('Reuse in ' + scope(transfer.target_recipe, transfer.target_created_at));
               const waitingForAcceptance = transfer.target_accepted === false;
               copy(!active ? 'Permission expired.' : transfer.source_confirmed
                 ? 'Both source collaborators authorized reuse.' : waitingForAcceptance
                   ? 'Waiting for the follow-on invitation to be accepted.'
-                  : 'Waiting for the other source collaborator to authorize reuse.');
+                  : 'Waiting for the other source collaborator to authorize reuse.', grant);
               if (eligible && active && !waitingForAcceptance && !transfer.source_confirmed && !transfer.own_proposal) {
-                button('Authorize reuse in this collaboration', () => change('confirm'), body, feedback);
+                button('Authorize reuse in this collaboration', () => change('confirm'), grant, feedback);
               }
             } else {
-              copy((transfer.outcome_kind === 'asset' ? 'Authorized asset: ' : 'Authorized capability: ') + transfer.description);
-              if (transfer.joint_reuse) copy('Both members reported using this outcome here.');
-              else if (transfer.own_reuse) copy('You reported using this outcome here.');
-              else if (eligible && row.jointly_confirmed) button('Report reuse in this collaboration', () => change('report_reuse'), body, feedback);
+              if (transfer.joint_reuse) copy('Both members reported using this outcome here.', grant);
+              else if (transfer.own_reuse) copy('You reported using this outcome here.', grant);
+              else if (eligible && row.jointly_confirmed) button('Report reuse in this collaboration', () => change('report_reuse'), grant, feedback);
             }
-            button('Withdraw this reuse permission', () => change('withdraw'), body, feedback);
+            button('Withdraw this reuse permission', () => change('withdraw'), grant, feedback);
           }
           if (targets.data.length) {
             copy('Choose an accepted follow-on collaboration. Both source collaborators must authorize sharing with its members. Permission expires after 30 days and can be withdrawn.');
@@ -555,6 +561,74 @@
       disclosure.append(feedback);
     }
 
+    function renderAspirationPlanner() {
+      const disclosure = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = 'Plan a new idea';
+      disclosure.append(summary);
+      content.append(disclosure);
+      const field = (labelText, maxLength) => {
+        const label = document.createElement('label');
+        label.textContent = labelText + ' ';
+        const input = document.createElement('input');
+        input.maxLength = maxLength;
+        label.append(input);
+        disclosure.append(label);
+        return input;
+      };
+      const goal = field('What would you like to do?', 180);
+      const capabilities = field('Capabilities you think it needs, separated by commas', 240);
+      const resources = field('Resources to check, separated by commas (optional)', 240);
+      const output = document.createElement('div');
+      output.setAttribute('role', 'status');
+      const list = value => [...new Set(value.toLowerCase().split(',').map(term => term.trim()).filter(Boolean))].slice(0, 12);
+      button('Find a first step', async () => {
+        const description = goal.value.trim();
+        const gaps = list(capabilities.value);
+        const resourceNeeds = list(resources.value);
+        output.replaceChildren();
+        if (!description || !gaps.length) {
+          output.textContent = 'Enter an idea and at least one capability to check.';
+          (description ? capabilities : goal).focus();
+          return;
+        }
+        if (!await updateAvailability() || !eligible || !enrolled || !current()) return;
+        const result = await client.rpc('hpoe_candidates', { p_actor: accountId });
+        if (!current() || !output.isConnected) return;
+        if (result.error) throw Error('Planning candidates unavailable');
+        if (description !== goal.value.trim() || gaps.join(',') !== list(capabilities.value).join(',') ||
+            resourceNeeds.join(',') !== list(resources.value).join(',')) return;
+        const candidates = result.data || [];
+        const plan = root.HPOECompose.compose({
+          objective: { id: 'local-aspiration', kind: 'aspiration', shared: true, description,
+            capabilityGaps: gaps, resources: resourceNeeds },
+          participants: [
+            { id: 'self', shared: true, capabilities: [...skills(getProfile()?.skills)] },
+            ...candidates.map(peer => ({ id: peer.profile_id, shared: true, capabilities: [...skills(peer.skills)] }))
+          ]
+        }, { enabled: true });
+        const line = text => {
+          const p = document.createElement('p');
+          p.textContent = text;
+          output.append(p);
+        };
+        line(plan.firstAction.action + ': ' + plan.firstAction.item);
+        if (plan.team.length) {
+          for (const member of plan.team) {
+            const name = member.id === 'self' ? 'You' : candidates.find(peer => peer.profile_id === member.id)?.name || 'An eligible connection';
+            line(name + ' lists ' + member.capabilities.join(', ') + '.');
+          }
+          line('Check interest and availability before making plans.');
+        }
+        if (plan.missing.capabilities.length) line('Capabilities to find: ' + plan.missing.capabilities.join(', ') + '.');
+        if (plan.missing.resources.length) line('Resources to verify: ' + plan.missing.resources.join(', ') + '.');
+      }, disclosure, output);
+      disclosure.append(output);
+      for (const input of [goal, capabilities, resources]) {
+        input.addEventListener('input', () => output.replaceChildren());
+      }
+    }
+
     async function refresh(offset = pageOffset) {
       if (!current()) return;
       status.textContent = 'Checking collaboration options…';
@@ -616,6 +690,9 @@
         paragraph('New collaboration actions are paused for this account.');
         button('Leave collaboration pilot and delete my records', leave);
         return;
+      }
+      if (root.HPOEStructuredDiscovery === true && enrolled && root.HPOECompose?.compose) {
+        renderAspirationPlanner();
       }
       paragraph('Use the prompt above to explore a community garden, coding workshop, or local resource guide.');
       if (enrolled && root.HPOESyntheticPilot === true) {

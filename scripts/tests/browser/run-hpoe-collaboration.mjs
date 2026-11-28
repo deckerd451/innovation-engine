@@ -57,15 +57,21 @@ try {
           transfer_id:'transfer-1', direction:'incoming', outcome_kind:'asset', target_scope:'test-invite', source_confirmed:true,
           description:'<b>Fictional prior checklist</b>', expires_at:new Date(Date.now()+60000).toISOString(),
           own_reuse:window.__test.transferUsed
-        }] : []};
+        }, ...(window.__test.converged ? [{
+          transfer_id:'transfer-2', direction:'incoming', outcome_kind:'capability',
+          target_scope:'test-invite', source_confirmed:true,
+          description:'Fictional facilitation', expires_at:new Date(Date.now()+60000).toISOString(),
+          own_reuse:window.__test.secondTransferUsed
+        }] : [])] : []};
         if (name === 'hpoe_invite_follow_on') {
           window.__test.followOn = args;
           return {data:'synthetic-target'};
         }
         if (name === 'hpoe_outcome_transfer_targets') return { data: [] };
         if (name === 'hpoe_change_outcome_transfer') {
-          if(args.p_transfer!=='transfer-1' || args.p_action!=='report_reuse') return {error:Error('Unexpected transfer action')};
-          window.__test.transferUsed = true;
+          if(!['transfer-1','transfer-2'].includes(args.p_transfer) || args.p_action!=='report_reuse') return {error:Error('Unexpected transfer action')};
+          if (args.p_transfer === 'transfer-1') window.__test.transferUsed = true;
+          else window.__test.secondTransferUsed = true;
           return {};
         }
         if (name === 'hpoe_my_reusable_outcomes') return {data:outcome && args.p_collaborations.includes(invite.id) ?
@@ -297,6 +303,27 @@ try {
     await click('Report that we reused this outcome');
     await waitText('Both members reported using this outcome');
     await waitText('write down what made the asset useful');
+    assert.equal(await run(`${panel}.textContent.includes('Plan a new idea')`), false);
+    await run(`window.HPOEStructuredDiscovery=true;${panel}.open=false;true`);
+    await app.sleep(100);
+    await open();
+    await waitText('Plan a new idea');
+    await run(`const planner=Array.from(${panel}.querySelectorAll('details')).find(node=>node.firstChild.textContent==='Plan a new idea');
+      planner.open=true;
+      const [goal, skills, resources]=planner.querySelectorAll('input');
+      goal.value='Plan a neighborhood oral history walk';
+      skills.value='Project management, Gardening, Editing';
+      resources.value='Route permissions';
+      true`);
+    await click('Find a first step');
+    await waitText('Capabilities to find: editing');
+    await waitText('Resources to verify: route permissions');
+    await waitText('Synthetic B lists gardening');
+    const discoveryViolations = await run(`axe.run(${panel}, {
+      runOnly:['wcag2a','wcag2aa','wcag21aa','wcag22aa']
+    }).then(r=>r.violations.map(v=>v.id))`);
+    assert.deepEqual(discoveryViolations, []);
+
     assert.equal(await run(`${panel}.textContent.includes('Reuse across collaborations')`), false);
     await run(`window.HPOEOutcomeTransfer=true;${panel}.open=false;true`);
     await app.sleep(100);
@@ -315,6 +342,22 @@ try {
     await app.wait(`!${panel}.textContent.includes('Report reuse in this collaboration')`, 'transfer report refresh');
     await openTransfer();
     await waitText('You reported using this outcome here.');
+    await run(`window.__test.converged=true;${panel}.open=false;true`);
+    await app.sleep(100);
+    await open();
+    await openTransfer();
+    await waitText('Authorized capability: Fictional facilitation');
+    const incomingSections = `Array.from(${panel}.querySelectorAll('section')).filter(node=>node.getAttribute('aria-label')?.startsWith('Authorized'))`;
+    assert.equal(await run(`${incomingSections}.length`), 2);
+    assert.equal(await run(`${incomingSections}[0].textContent.includes('You reported using')`), true);
+    assert.equal(await run(`${incomingSections}[1].textContent.includes('You reported using')`), false);
+    const convergedViolations = await run(`axe.run(${panel}, {
+      runOnly:['wcag2a','wcag2aa','wcag21aa','wcag22aa']
+    }).then(r=>r.violations.map(v=>v.id))`);
+    assert.deepEqual(convergedViolations, []);
+    await run(`Array.from(${incomingSections}[1].querySelectorAll('button')).find(b=>b.textContent==='Report reuse in this collaboration').click();true`);
+    await app.wait('window.__test.secondTransferUsed === true', 'the second grant receives its own reuse report');
+
     await run(`window.__test.pendingTarget=true;${panel}.open=false;true`);
     await app.sleep(100);
     await open();
@@ -342,6 +385,7 @@ try {
     await waitText('Propose for shared reuse');
     await click('Leave collaboration pilot and delete my records');
     await waitText('Opt in to collaboration');
+    assert.equal(await run(`${panel}.textContent.includes('Plan a new idea')`), false);
     assert.equal(await run("localStorage.getItem('hpoe-starter:a')"), null, 'withdrawal clears the saved topic');
     console.log(`HPOE collaboration, opt-out and accessibility passed at ${width}px`);
   }

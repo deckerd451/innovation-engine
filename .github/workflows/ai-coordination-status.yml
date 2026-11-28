@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, reopened, closed, ready_for_review]
+    types: [opened, reopened, synchronize, closed, ready_for_review]
   schedule:
     - cron: '17 */4 * * *'
 permissions:
@@ -35,6 +35,9 @@ jobs:
             gh api "repos/$REPO/pulls?state=closed&sort=updated&direction=desc&per_page=30" | jq -r '.[] | select(.merged_at != null) | "- #\(.number) [PR](\(.html_url)) — merged \(.merged_at)"'
             echo '## Recent main workflow runs'
             gh api "repos/$REPO/actions/runs?branch=main&per_page=30" | jq -r '.workflow_runs[] | "- [Run \(.id)](\(.html_url)) — \(.name | @json) — \(.status)/\(.conclusion // "pending") — \(.head_sha[0:8])"'
+            echo '## Tracked release gates and assignments'
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$REPO/contents/docs/AI_BACKLOG.md?ref=main" |
+              jq -Rr 'select(test("^## P[0-9]+ — |^[*][*]Status:[*][*] ")) | @html'
             echo '## Coordination sources'
             echo "- [Backlog](https://github.com/$REPO/blob/main/docs/AI_BACKLOG.md)"
             echo "- [Agent protocol](https://github.com/$REPO/blob/main/docs/AI_ORCHESTRATION.md)"
