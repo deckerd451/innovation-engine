@@ -411,9 +411,11 @@
       const relevant = relevantRecipes(idea);
       if (relevant.length !== 1 || !current()) return false;
       const recipe = relevant[0][1];
-      if (!await updateAvailability() || !stillCurrent() || !eligible) return false;
+      const available = await updateAvailability();
+      if (!stillCurrent() || !current()) return false;
+      const canCollaborate = available && eligible;
       const [result, externalRows] = await Promise.all([
-        enrolled ? client.rpc('hpoe_candidates', { p_actor: accountId }) : Promise.resolve({}),
+        canCollaborate && enrolled ? client.rpc('hpoe_candidates', { p_actor: accountId }) : Promise.resolve({}),
         loadExternalResources()
       ]);
       if (!current() || !stillCurrent()) return true;
@@ -459,19 +461,19 @@
         card.append(feedback);
         invite.className = 'home-action';
       } else {
-        const compose = enrolled && root.HPOECompositionalPilot === true
+        const compose = canCollaborate && enrolled && root.HPOECompositionalPilot === true
           ? root.HPOECompose?.compose : undefined;
         const plan = starterPlan(idea, getProfile()?.skills, candidates, compose);
         const feedback = copy('p', '', 'home-muted');
         feedback.setAttribute('role', 'status');
-        renderStarter(card, copy, plan, stillCurrent, searchInstead, feedback, externalResources(recipe, externalRows));
+        renderStarter(card, copy, plan, stillCurrent, searchInstead, feedback, externalResources(recipe, externalRows), canCollaborate);
       }
       if (match) addSearchAlternative(card, searchInstead);
       slot.replaceChildren(card);
       return true;
     }
 
-    function renderStarter(card, copy, plan, stillCurrent, searchInstead, feedback, external) {
+    function renderStarter(card, copy, plan, stillCurrent, searchInstead, feedback, external, canCollaborate) {
       const { recipe, coverage, unresolved, resources, first } = plan;
       copy('p', 'Starter plan', 'home-possibility-label');
       copy('h3', recipe.title);
@@ -518,7 +520,7 @@
         noExternal.textContent = 'No recently reviewed external listing matched this idea. Check the provider directly before making plans.';
         planDetails.append(noExternal);
       }
-      if (!enrolled) button('Open collaboration settings', async () => {
+      if (canCollaborate && !enrolled) button('Open collaboration settings', async () => {
         details.open = true;
         await refresh();
         if (current()) label.focus();
@@ -539,7 +541,7 @@
         });
       }, card, feedback);
       draft.className = 'home-action';
-      button('Save idea for later', async () => {
+      if (canCollaborate) button('Save idea for later', async () => {
         if (!stillCurrent()) return;
         saveIdea(plan.key);
         feedback.textContent = 'Saved in this browser. Revisit it under Collaboration settings.';

@@ -98,6 +98,10 @@ try {
       return true;
     })()`);
     assert.equal(await run(`${panel}.hidden`), true, 'account outside audience cannot see invitation controls');
+    await run("const input=document.querySelector('#home-idea-input');input.value='community garden';input.form.requestSubmit();true");
+    await app.wait("document.querySelector('.home-possibility')?.textContent.includes('Starter plan')", 'starter plan outside the pilot audience');
+    assert.equal(await run("document.querySelector('.home-possibility').textContent.includes('Open editable project draft')"), true);
+    assert.equal(await run("document.querySelector('.home-possibility').textContent.includes('Open collaboration settings')"), false);
     await run("window.__test.switch('a');true");
     await open();
     await waitText('Opt in to collaboration');
