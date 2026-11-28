@@ -58,7 +58,7 @@
       id: person.id,
       contribution: person.capabilities,
       learningPossibilities: person.aspirations.filter(skill =>
-        team.some(peer => peer.id !== person.id && peer.capabilities.includes(skill)))
+        team.some(peer => peer.id !== person.id && byId.get(peer.id).covers.includes(skill)))
     }));
     const requiredResources = terms([...(Array.isArray(objective.resources) ? objective.resources : []),
       ...needs.flatMap(need => Array.isArray(need.resources) ? need.resources : [])]);
