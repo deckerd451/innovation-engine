@@ -102,9 +102,11 @@ try {
     await open();
     await waitText('Opt in to collaboration');
     assert.equal(await run(`${panel}.querySelector('a').href`), 'https://www.tuw.org/211');
+    assert.equal(await run(`${panel}.textContent.includes('Generate a fictional development chain')`), false,
+      'eligible accounts must opt in before seeing fictional generation');
     await click('Opt in to collaboration');
     await waitText('Use the prompt above');
-    assert.equal(await run(`${panel}.textContent.includes('Generate a fictional development chain')`), false);
+    await waitText('Generate a fictional development chain');
     await run(`window.HPOESyntheticPilot=true;Object.defineProperty(window.supabase,'functions',{configurable:true,value:{
       invoke: async (name, options) => {
         if(name!=='hpoe-synthesize'||JSON.stringify(options.body)!=='{"operation":"synthetic"}') throw Error('Unexpected synthetic input');

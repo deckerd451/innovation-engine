@@ -1,6 +1,6 @@
 # Synthetic Gemini pilot validation
 
-Draft backend and disabled-by-default synthetic UI. Production has received controlled backend deployments; do not enable the UI or broaden access before successful inference and review. No personal data may be sent to Gemini. Confirm the configured Google project is unpaid and the selected model supports free inference and structured output using current official documentation and account settings.
+The fictional generation pilot is approved for the two existing allowlisted accounts. Access requires collaboration opt-in and an enabled server switch. No personal data may be sent to Gemini. Confirm the configured Google project is unpaid and the selected model supports free inference and structured output using current official documentation and account settings.
 
 ## Deployment sequence
 1. Review the migration and run it against a disposable PostgreSQL/Supabase environment with the existing HPOE schema. Verify service-role-only RPC access, ineligible denial, two requests per account, twenty total, concurrent reservations, and UTC rollover.
@@ -25,8 +25,8 @@ This removes only the new quota objects. Do not remove existing HPOE consent or 
 As of 2026-11-28:
 - Earlier revisions passed CI database authorization, migration hygiene, unit and security checks. Latest revision must pass independently.
 - Operator reported successful production migration and Edge Function deployment. Screenshots confirmed disabled 503, unauthenticated rejection, browser OPTIONS 204, and generation POST 502.
-- Supabase diagnostic logs showed upstream Gemini HTTP 503 on two attempts on November 28. No valid generated proposal has been observed. The cause of upstream unavailability is not independently established.
-- Operator was instructed to disable HPOE_SYNTHETIC_ENABLED after testing; current secret value has not been independently verified.
+- Supabase diagnostic logs showed upstream Gemini HTTP 503 on two attempts on November 28. Subsequent controlled tests generated a schema-valid fictional proposal through the production endpoint and rendered a fictional pantry example on Home. The cause of upstream unavailability is not independently established.
+- The operator reported disabling HPOE_SYNTHETIC_ENABLED after the endpoint test. Confirm the switch before the rollout.
 - The UI stays gated by HPOESyntheticPilot and collaboration consent. Local Chromium verifies fictional success and provider-error rendering at phone and desktop widths. This uses a fixture response and does not establish live inference.
 - Disposable PostgreSQL tests now check 33 reservation attempts from 11 accounts, the 20 total and two-per-account limits, prior UTC day cleanup with a different session time zone, and rollback. Real developmental outcomes remain unverified.
 - No paid fallback, personal data submission or quota bypass is authorized.
@@ -45,3 +45,9 @@ Confirm the existing key belongs to a Free Tier project in Google AI Studio. Use
 ## Evidence for a second real opportunity
 
 Use the fictional result only to assess whether the proposed chain is coherent. For a real collaboration, use the existing private invitation and independent confirmation workflow. Agree beforehand on the first action, the artifact that can be shared and how participants will demonstrate the capability. Confirm that the artifact exists, the capability was exercised and the intended recipient has agreed to its reuse. Check whether the next collaboration actually used either. Record only voluntarily confirmed evidence under the applicable consent and retention rules. Research stays off.
+
+## Limited production rollout
+
+Keep the two existing allowlist entries and collaboration opt-in. Confirm that both Edge Function files are deployed and that the quota migration is recorded in the repository and applied in production. After GitHub Pages deploys the Home flag, set `HPOE_SYNTHETIC_ENABLED=true` and verify access from a normal signed-in tab. Research remains disabled.
+
+To pause generation, set `HPOE_SYNTHETIC_ENABLED=false`. To remove the Home control, revert the `HPOESyntheticPilot` flag and redeploy Pages. Both actions preserve the quota ledger and existing consent.
