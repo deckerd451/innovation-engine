@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// Consumer side of the PROPOSED consented experience contract, on fixtures.
+// Consumer side of the AGREED v1 (target-only) consented experience contract, on fixtures.
 
 const assert = require('node:assert/strict');
 const { episodesFromSnapshot } = require('../hpoe-learning/consented-adapter');
@@ -13,9 +13,9 @@ const consent = { version: 'v1', grantedAt: '2026-10-01T00:00:00Z', expiresAt: '
 const row = (id, overrides = {}) => ({
   collaborationRef: 'fixture-collab-' + id, createdAt: '2026-11-01T00:00:00Z', recipe: 'garden', phase: 'started',
   initiatorRef: 'fixture-member-a' + id, inviteeRef: 'fixture-member-b' + id, initiatorConfirmed: true, inviteeConfirmed: true,
-  strategyVersion: 'compose-baseline@b1b17e39968f', evaluationArm: 'control',
+  strategyVersion: 'compose-baseline@b1b17e39968f', plannerVersion: 'abc123def456',
   outcome: { kind: 'asset', confirmed: true, proposerIsInitiator: true, initiatorReportedReuse: true, inviteeReportedReuse: true },
-  followOnOf: null, consent: { initiator: consent, invitee: consent }, ...overrides
+  authorizedPredecessor: false, consent: { initiator: consent, invitee: consent }, ...overrides
 });
 const options = { mode: 'synthetic-fixture', consentVersion: 'v1', now };
 
@@ -25,7 +25,7 @@ const { episodes, excluded } = episodesFromSnapshot([
   row(2, { outcome: { kind: 'capability', confirmed: true, proposerIsInitiator: false, initiatorReportedReuse: true, inviteeReportedReuse: false } }),
   row(3, { outcome: null }),
   row(4, { phase: 'declined', initiatorConfirmed: false, inviteeConfirmed: false, outcome: null }),
-  row(5, { strategyVersion: null, evaluationArm: null })
+  row(5, { strategyVersion: null, plannerVersion: null, authorizedPredecessor: true })
 ], options);
 assert.deepEqual(excluded, { missingConsent: 0, invalidRow: 0, forbiddenContent: 0 });
 assert.equal(episodes.length, 5);
@@ -35,7 +35,17 @@ assert.equal(episodes[2].stages.outcomeConfirmed, false);
 assert.equal(episodes[3].stages.accepted, false);
 assert.equal(episodes[3].participants[1].accepted, false);
 assert.equal(episodes[4].strategyVersion, 'unattributed@legacy');
-assert.equal(episodes[0].features.evaluationArm, 'control');
+assert.equal(episodes[0].features.authorizedPredecessor, false);
+assert.equal(episodes[4].features.authorizedPredecessor, true);
+// Target-only and no arms in v1: source facts and evaluation arms are refused.
+assert.equal(episodesFromSnapshot([row(8, { followOnOf: { sourceConfirmed: true } })], options).excluded.invalidRow + episodesFromSnapshot([row(8, { followOnOf: { sourceConfirmed: true } })], options).excluded.forbiddenContent, 1);
+assert.equal(episodesFromSnapshot([row(9, { evaluationArm: 'control' })], options).excluded.invalidRow, 1);
+// Unknown or nested content inside allowed objects is refused.
+assert.equal(episodesFromSnapshot([row(10, { outcome: { kind: 'asset', confirmed: true, extra: 1 } })], options).excluded.invalidRow, 1);
+assert.equal(episodesFromSnapshot([row(11, { outcome: { kind: 'asset', confirmed: { nested: true } } })], options).excluded.invalidRow, 1);
+assert.equal(episodesFromSnapshot([row(12, { consent: { initiator: { ...consent, note: 'x' }, invitee: consent } })], options).excluded.invalidRow, 1);
+assert.equal(episodesFromSnapshot([row(13, { authorizedPredecessor: 'yes' })], options).excluded.invalidRow, 1);
+assert.equal(episodesFromSnapshot([{ ...row(14), designatedSynthetic: true }], options).excluded.forbiddenContent, 1);
 assert.ok(episodes.every(e => e.provenance === 'synthetic'));
 for (const e of episodes) for (const p of e.participants) assert.match(p.ref, /^u-[a-f0-9]{24}$/);
 assert.ok(!JSON.stringify(episodes).includes('member-a1'), 'raw refs never emitted');
@@ -74,20 +84,30 @@ const bad = episodesFromSnapshot([
 ], options);
 assert.deepEqual(bad.excluded, { missingConsent: 0, invalidRow: 2, forbiddenContent: 2 });
 
-// Real mode needs an operator key and refuses raw UUIDs (export must be pseudonymized).
-assert.throws(() => episodesFromSnapshot([row(30)], { ...options, mode: 'consented-real' }), /HMAC key/);
-const key = 'operator-key-'.padEnd(40, 'x');
-for (const rawId of ['123e4567-e89b-12d3-a456-426614174000', '123e4567e89b12d3a456426614174000', '{123e4567-e89b-12d3-a456-426614174000}', 'urn:uuid:123e4567-e89b-12d3-a456-426614174000']) {
-  assert.equal(episodesFromSnapshot([row(31, { initiatorRef: rawId })], { ...options, mode: 'consented-real', key }).excluded.invalidRow, 1, rawId);
+// Real mode: agreed snapshot object with one snapshotAt, strict versioned
+// pseudonyms produced in the database, and a separate study key.
+const hex = c => c.repeat(64);
+const realRow = (id, overrides = {}) => row(id, { collaborationRef: 'hpv1_collab_' + hex(String(id % 10)), initiatorRef: 'hpv1_person_' + hex('a'),
+  inviteeRef: 'hpv1_person_' + hex('b'), ...overrides });
+const key = 'study-key-'.padEnd(40, 'x');
+const snapshot = rows => ({ snapshotAt: now, rows });
+assert.throws(() => episodesFromSnapshot(snapshot([realRow(30)]), { ...options, mode: 'consented-real' }), /HMAC key/);
+assert.throws(() => episodesFromSnapshot([realRow(30)], { ...options, mode: 'consented-real', key }), /snapshotAt/);
+for (const bad of ['123e4567-e89b-12d3-a456-426614174000', '123e4567e89b12d3a456426614174000', '{123e4567-e89b-12d3-a456-426614174000}',
+  'urn:uuid:123e4567-e89b-12d3-a456-426614174000', 'fixture-member', 'hpv2_person_' + hex('a'), 'hpv1_collab_' + hex('a'), 'hpv1_person_' + hex('A')]) {
+  assert.equal(episodesFromSnapshot(snapshot([realRow(31, { initiatorRef: bad })]), { ...options, mode: 'consented-real', key }).excluded.invalidRow, 1, bad);
 }
-const real = episodesFromSnapshot([row(32)], { ...options, mode: 'consented-real', key }).episodes[0];
+const real = episodesFromSnapshot(snapshot([realRow(32)]), { ...options, mode: 'consented-real', key }).episodes[0];
 assert.equal(real.provenance, 'consented-real');
 assert.match(real.consent.recordRef, /^consent-v1$/);
 // The default memory refuses real experience; only an explicitly enabled store accepts it.
 assert.throws(() => new ExperienceMemory().record(real), /reviewed production adapter/);
 assert.equal(new ExperienceMemory({ allowConsentedReal: true }).record(real).accepted, 1);
-// Different keys give unlinkable pseudonyms.
-const other = episodesFromSnapshot([row(32)], { ...options, mode: 'consented-real', key: key.replace('x', 'y') }).episodes[0];
+// Different study keys give unlinkable second-level pseudonyms.
+const other = episodesFromSnapshot(snapshot([realRow(32)]), { ...options, mode: 'consented-real', key: key.replace('x', 'y') }).episodes[0];
 assert.notEqual(other.participants[0].ref, real.participants[0].ref);
+// The snapshot time, not the caller's clock, decides consent validity.
+const expired = episodesFromSnapshot({ snapshotAt: '2027-12-01T00:00:00Z', rows: [realRow(33)] }, { ...options, mode: 'consented-real', key, now: '2026-01-01T00:00:00Z' });
+assert.equal(expired.excluded.missingConsent, 1);
 
 console.log('HPOE consented adapter pair-consent, content, pseudonym and provenance checks passed');

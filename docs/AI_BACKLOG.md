@@ -36,7 +36,7 @@ GitHub Issues are disabled. This backlog and the related pull requests are the c
 - **Real-outcome protocol.** `docs/HPOE_REAL_OUTCOME_PROTOCOL.md` is **draft, unfrozen**. It has concealed assignment and 619 proposals per arm, sized for decline non-inferiority. It uses cluster-robust intervals, withdrawal bounds, and IPW with E-values for observational data. Its decision rule never promotes to production.
 
 No `supabase/**`, `assets/**` or UI edits.
-**Blocked on Work:** contract agreement ([request](https://github.com/deckerd451/innovation-engine/pull/412#issuecomment-7243400233)), then a reviewed migration by the schema owner, before the protocol can be frozen.
+**Contract agreed (2026-11-28):** rows 1–3 (learning consent, server-assigned strategy and planner provenance, first-transition timestamps) form the initial additive migration, **owned by Work**. Rows 4–5 (withdrawal accounting, snapshot export) are deferred until their semantics and the Vault key lifecycle are verified. Follow-ons are target-only. See `docs/HPOE_EXPERIENCE_DATA_CONTRACT.md`. Open with Work: pseudonym format confirmation and a `previouslyConnected` boolean for the proxy safeguard. The protocol stays unfrozen until rows 4–5 exist.
 
 ## Agent claim format
 Record agent/session identifier, UTC timestamp, branch, task, paths to be edited, dependencies, acceptance criteria and current status in the relevant PR, or propose a short backlog change PR. Claims are advisory, not mutual exclusion. Keep agent sessions from editing overlapping files. After merge, update backlog and remove stale claims. 

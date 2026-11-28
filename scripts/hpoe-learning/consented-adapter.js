@@ -1,6 +1,6 @@
 'use strict';
 
-// Consumer side of the PROPOSED consented experience contract
+// Consumer side of the AGREED v1 (target-only) consented experience contract
 // (docs/HPOE_EXPERIENCE_DATA_CONTRACT.md). Pure function: no network, no
 // database. It converts consent-filtered snapshot rows into learning
 // episodes and refuses anything outside the contract.
@@ -13,14 +13,35 @@ const { createHmac } = require('node:crypto');
 const { sha256 } = require('./common');
 
 const RECIPES = { garden: 'community-garden', workshop: 'coding-workshop', 'resource-guide': 'resource-guide' };
+// Target-only v1: no source facts (followOnOf removed), no evaluation arm
+// until withdrawal accounting is agreed and implemented.
 const ROW_KEYS = new Set(['collaborationRef', 'createdAt', 'acceptedAt', 'recipe', 'phase', 'initiatorRef', 'inviteeRef', 'initiatorConfirmed',
-  'inviteeConfirmed', 'strategyVersion', 'evaluationArm', 'outcome', 'followOnOf', 'consent', 'previouslyConnected']);
+  'inviteeConfirmed', 'strategyVersion', 'plannerVersion', 'outcome', 'authorizedPredecessor', 'consent', 'previouslyConnected']);
+const OUTCOME_KEYS = new Set(['kind', 'confirmed', 'proposerIsInitiator', 'confirmedAt', 'initiatorReportedReuse', 'inviteeReportedReuse', 'initiatorReuseAt', 'inviteeReuseAt']);
+const CONSENT_KEYS = new Set(['version', 'grantedAt', 'expiresAt']);
+// Strict versioned pseudonyms produced in the database (agreed with Work).
+const PSEUDONYM = { person: /^hpv1_person_[0-9a-f]{64}$/, collab: /^hpv1_collab_[0-9a-f]{64}$/ };
 // Any UUID-like value, however formatted (hyphens, braces, urn prefix, bare hex).
 const looksLikeRawId = ref => /^(?:urn:uuid:)?\{?[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}\}?$/i.test(String(ref).trim());
 
 function hasForbiddenKey(value) {
   if (!value || typeof value !== 'object') return false;
-  return Object.entries(value).some(([key, child]) => /description|name|email|message|text|profile/i.test(key) || hasForbiddenKey(child));
+  return Object.entries(value).some(([key, child]) => /description|name|email|message|text|profile|source|synthetic|designated/i.test(key) || hasForbiddenKey(child));
+}
+
+// Unknown or nested content is refused, not ignored.
+function strictShape(row) {
+  if (row.outcome !== null && row.outcome !== undefined) {
+    if (typeof row.outcome !== 'object' || Object.keys(row.outcome).some(k => !OUTCOME_KEYS.has(k))) return false;
+    if (Object.values(row.outcome).some(v => v && typeof v === 'object')) return false;
+  }
+  if (!row.consent || typeof row.consent !== 'object' || Object.keys(row.consent).some(k => k !== 'initiator' && k !== 'invitee')) return false;
+  for (const side of ['initiator', 'invitee']) {
+    const c = row.consent[side];
+    if (c && (typeof c !== 'object' || Object.keys(c).some(k => !CONSENT_KEYS.has(k)))) return false;
+  }
+  if (row.authorizedPredecessor !== undefined && typeof row.authorizedPredecessor !== 'boolean') return false;
+  return true;
 }
 
 function consentValid(record, { at, now, version }) {
@@ -29,7 +50,14 @@ function consentValid(record, { at, now, version }) {
   return record.version === version && granted <= at && expires > now && expires > at;
 }
 
-function episodesFromSnapshot(rows, { mode, key, consentVersion, now }) {
+// Accepts either an array of rows (fixtures) or { snapshotAt, rows }. Real
+// mode requires the agreed snapshot object: one snapshot time per extract.
+function episodesFromSnapshot(input, { mode, key, consentVersion, now }) {
+  const rows = Array.isArray(input) ? input : input?.rows;
+  if (mode === 'consented-real') {
+    if (Array.isArray(input) || !Number.isFinite(Date.parse(input?.snapshotAt))) throw new TypeError('consented-real requires a snapshot object with one snapshotAt');
+    now = input.snapshotAt;
+  }
   if (mode !== 'synthetic-fixture' && mode !== 'consented-real') throw new TypeError('Unknown adapter mode');
   if (mode === 'consented-real' && (typeof key !== 'string' || key.length < 32)) throw new TypeError('consented-real requires an operator HMAC key of at least 32 characters');
   if (!consentVersion) throw new TypeError('consentVersion required');
@@ -43,7 +71,7 @@ function episodesFromSnapshot(rows, { mode, key, consentVersion, now }) {
   const report = { episodes: [], excluded: { missingConsent: 0, invalidRow: 0, forbiddenContent: 0 } };
   for (const row of Array.isArray(rows) ? rows : []) {
     if (hasForbiddenKey(row)) { report.excluded.forbiddenContent++; continue; }
-    if (!row || Object.keys(row).some(name => !ROW_KEYS.has(name)) || !RECIPES[row.recipe] ||
+    if (!row || Object.keys(row).some(name => !ROW_KEYS.has(name)) || !strictShape(row) || !RECIPES[row.recipe] ||
         !['invited', 'accepted', 'started', 'declined'].includes(row.phase) || !Number.isFinite(Date.parse(row.createdAt))) {
       report.excluded.invalidRow++; continue;
     }
@@ -52,7 +80,8 @@ function episodesFromSnapshot(rows, { mode, key, consentVersion, now }) {
     // indicates a misconfigured export. Fixture mode accepts only explicit
     // fixture references, so real IDs can never be labelled synthetic.
     if (refs.some(ref => typeof ref !== 'string' || looksLikeRawId(ref)) ||
-        (mode === 'synthetic-fixture' && refs.some(ref => !/^fixture-[a-z0-9-]{1,60}$/.test(ref)))) {
+        (mode === 'synthetic-fixture' && refs.some(ref => !/^fixture-[a-z0-9-]{1,60}$/.test(ref))) ||
+        (mode === 'consented-real' && !(PSEUDONYM.person.test(row.initiatorRef) && PSEUDONYM.person.test(row.inviteeRef) && PSEUDONYM.collab.test(row.collaborationRef)))) {
       report.excluded.invalidRow++; continue;
     }
     const created = Date.parse(row.createdAt);
@@ -75,8 +104,7 @@ function episodesFromSnapshot(rows, { mode, key, consentVersion, now }) {
     const earliestExpiry = Math.min(Date.parse(row.consent.initiator.expiresAt), Date.parse(row.consent.invitee.expiresAt));
     const strategyVersion = typeof row.strategyVersion === 'string' && /^[a-z0-9][a-z0-9.@-]{2,95}$/.test(row.strategyVersion)
       ? row.strategyVersion : 'unattributed@legacy';
-    const features = { followOn: Boolean(row.followOnOf), followOnSourceConfirmed: row.followOnOf?.sourceIncluded === true && row.followOnOf.sourceConfirmed === true };
-    if (row.evaluationArm === 'control' || row.evaluationArm === 'candidate') features.evaluationArm = row.evaluationArm;
+    const features = { authorizedPredecessor: row.authorizedPredecessor === true };
     if (typeof row.previouslyConnected === 'boolean') features.previouslyConnected = row.previouslyConnected;
     // Primary endpoint timing: joint reuse within 30 days of acceptance. Only
     // computed when the contract's timestamps are present.
@@ -100,4 +128,4 @@ function episodesFromSnapshot(rows, { mode, key, consentVersion, now }) {
   return report;
 }
 
-module.exports = { episodesFromSnapshot, RECIPES };
+module.exports = { episodesFromSnapshot, RECIPES, PSEUDONYM };
