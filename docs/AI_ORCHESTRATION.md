@@ -16,10 +16,10 @@ Close the generic developmental loop, then outcome-informed retrieval/evaluation
 Report merged changes, active claims, failed checks, deployment evidence, blockers and next priorities. Distinguish proposed, implemented, tested, deployed and empirically demonstrated. Never publish credentials or private data.
 
 ## Current baseline (2026-11-28)
-PR #398 merged with six passing checks; #395 superseded. PRs #399, #400, #401, #402 merged, adding private reusable outcomes and independent reuse reports, evidence-guided follow-up, scoped planner support and bounded local solver. The operator reported applying the reusable-outcomes migration and passing the designated-account production functional smoke. Production privileges were verified by the operator. The Home `HPOEReusableOutcomes` flag is enabled on main for the existing pilot audience, with live deployment verification pending. No demonstrated real cross-collaboration reuse or compounding human development.
+PR #398 merged with six passing checks; #395 superseded. PRs #399, #400, #401, #402 merged, adding private reusable outcomes and independent reuse reports, evidence-guided follow-up, scoped planner support and bounded local solver. The operator reported applying the reusable-outcomes migration and passing the designated-account production functional smoke. Production privileges were verified by the operator. The Home `HPOEReusableOutcomes` flag is enabled on main for the existing pilot audience, and was verified by the operator through authenticated Home without a console override. The withdrawn synthetic outcome remained absent. No demonstrated real cross-collaboration reuse or compounding human development.
 
 ## Next steps
-1. Verify the Home deployment of reusable outcomes without a console override. The migration, functional smoke and privilege checks have been reported by the operator.
+1. Private reusable outcomes are live for the existing pilot audience. The migration, functional smoke, privilege checks and deployment verification were reported by the operator. No quota migration needs reapplying.
 2. Develop explicit cross-objective outcome permissions, trusted production planner adapter and distinct follow-on collaboration provenance, in isolated branches.
 3. Once verified, enable Home control to existing allowlist; keep research off.
 4. Introduce Codex on disjoint assignments and automate status reporting before exploring programmatic agent dispatch.
