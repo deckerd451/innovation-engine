@@ -49,6 +49,16 @@ No `supabase/**`, `assets/**` or UI edits.
 - **Reviews:** two independent reviews, all findings fixed.
 
 No production promotion.
+**Active extension of #419 (2026-11-28T20:35Z, same session and branch, consolidated to avoid a new PR):** capability-generating intelligence, offline and synthetic only. The work:
+- strategies that target constraining capability gaps, using observable frequency or same-generation leverage
+- personalised voluntary learning pathways combining instruction, practice, mentorship, real-world application and spaced reinforcement
+- retention and consolidation against decay
+- apprentice placement, so new capabilities feed later opportunities
+- learner selection that broadens benefit without forcing outcomes
+- an invest-versus-match horizon analysis
+
+These are compared against the plan-and-hold baseline at equal evaluation budgets, on held-out populations and under changed assumptions, with adversarial controls (agency violation, cream-skimming, credential mills). Paths: `scripts/hpoe-learning/{population,capability-generation}.js`, `scripts/hpoe-capability-evaluation.js`, `scripts/tests/test-hpoe-learning-capability.js`, `docs/HPOE_CAPABILITY_GENERATION.md`, this entry.
+
 **Next eligible P2 work:**
 - an instrument-protocol design for different verifiers and practical tasks, for ethics review (coordinate with Work)
 - a larger screen to bring the detectable interaction size below 1.0
