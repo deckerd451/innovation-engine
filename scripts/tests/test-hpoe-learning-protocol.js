@@ -42,7 +42,7 @@ assert.ok(agreement > 0.46 && agreement < 0.54, 'unpredictable without the key')
 
 // Returns the consent-filtered snapshot (withdrawn units absent) and the
 // non-cascading assignment ledger, as the contract specifies.
-function simulate({ effect, n = 2 * P.requiredEnrolment().perArm, withdrawal = 0.03, seed = 3, clusters = 300, recipeEffect = {} }) {
+function simulate({ effect, n = Math.ceil(2.3 * P.requiredEnrolment().perArm), withdrawal = 0.03, seed = 3, clusters = 300, recipeEffect = {} }) {
   const next = rng(seed);
   const ledger = { candidate: { assigned: 0, withdrawn: 0 }, control: { assigned: 0, withdrawn: 0 } };
   const units = [];
@@ -96,6 +96,37 @@ const light = analyze(simulate({ effect: 0.10, withdrawal: 0.02, seed: 31 }));
 const heavy = analyze(simulate({ effect: 0.10, withdrawal: 0.25, seed: 31 }));
 assert.ok(heavy.withdrawal.bounds[1] - heavy.withdrawal.bounds[0] > light.withdrawal.bounds[1] - light.withdrawal.bounds[0]);
 assert.notEqual(rule(heavy).decision, 'candidate-supported-for-release-review');
+
+// Preregistered enrolment must be complete (Codex review on #412): an early
+// look with an extreme result is still inconclusive.
+const early = { units: [], ledger: { candidate: { assigned: 50, withdrawn: 0 }, control: { assigned: 50, withdrawn: 0 } } };
+for (let i = 0; i < 50; i++) {
+  early.units.push({ arm: 'candidate', cluster: 'e' + i, recipe: 'garden', primary: true, declined: false });
+  early.units.push({ arm: 'control', cluster: 'f' + i, recipe: 'garden', primary: false, declined: false });
+}
+const earlyDecision = rule(analyze(early));
+assert.equal(earlyDecision.decision, 'inconclusive');
+assert.match(earlyDecision.reasons.join(), /enrolment of \d+ per arm is incomplete/);
+
+// Exported reports cannot reveal suppressed cells (Codex review on #412).
+const reveal = { units: [], ledger: { candidate: { assigned: 10, withdrawn: 0 }, control: { assigned: 10, withdrawn: 0 } } };
+for (let i = 0; i < 10; i++) {
+  reveal.units.push({ arm: 'candidate', cluster: 'r' + i, recipe: 'garden', primary: i === 0, declined: false });
+  reveal.units.push({ arm: 'control', cluster: 's' + i, recipe: 'garden', primary: true, declined: false });
+}
+const full = analyze(reveal);
+assert.equal(full.operatorOnly, true);
+const exported = P.exportableReport(full);
+assert.equal(exported.primary, 'suppressed');
+assert.equal(exported.armSizes, 'suppressed');
+assert.equal(exported.declines, 'suppressed', 'zero declines is itself a small cell');
+assert.equal(exported.withdrawal.bounds, 'suppressed');
+assert.ok(!JSON.stringify(exported).includes('-0.9'), 'the revealing difference is absent');
+assert.ok(!('_cells' in exported) && !('counts' in exported));
+// A large, safe analysis exports its decision statistics.
+const safeExport = P.exportableReport(positive);
+assert.notEqual(safeExport.primary, 'suppressed');
+assert.equal(safeExport.decisionInputsComplete, true);
 
 // Small cells are suppressed.
 const tiny = analyze(simulate({ effect: 0.1, n: 14, clusters: 14 }));

@@ -78,6 +78,16 @@ if (prop.activation?.activated) {
   assert.equal(prop.validation.reproduced, true);
 }
 assert.deepEqual(prop.unsupportedConclusions || [], []);
+// Resuming in the same directory compares against the persisted active
+// strategy and uses fresh seeds (Codex review on #412).
+const { familySeeds } = require('../hpoe-strategy-families');
+const resumed = runFamilies({ stateDir: dir });
+assert.equal(resumed.families.propagation.run, 2);
+assert.equal(resumed.families.propagation.baseline, result.registries.propagation.active);
+assert.ok(!resumed.families.propagation.candidates.some(c => c.version === resumed.families.propagation.baseline));
+const s1 = Object.values(familySeeds(1)).flat(), s2 = Object.values(familySeeds(2)).flat();
+assert.ok(!s1.some(seed => s2.includes(seed)));
+assert.ok(Object.values(resumed.registries).every(r => r.logIntact));
 fs.rmSync(dir, { recursive: true, force: true });
 
 console.log('HPOE strategy family, propagation benchmark and evidence-limit checks passed');

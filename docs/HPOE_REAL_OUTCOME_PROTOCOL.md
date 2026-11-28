@@ -54,14 +54,15 @@ There is one interim look at 50% enrolment, **for harm only**. Enrolment stops i
 
 ## 6. Privacy
 
-Data stays in the operator environment as an ephemeral, consent-filtered, pseudonymous snapshot with no descriptions or free text. Only aggregates leave, and every cell below 10 is suppressed (`analyzeITT` does this). Nothing is sent to external inference. No paid infrastructure is needed.
+Data stays in the operator environment as an ephemeral, consent-filtered, pseudonymous snapshot with no descriptions or free text. `analyzeITT` output is **operator-only**. Only `exportableReport` output may leave that environment. It publishes a statistic only when every cell it depends on (successes and non-successes in both arms, per recipe, and withdrawn counts) is at least 10. Otherwise a published difference plus arm sizes could reconstruct a suppressed count. Nothing is sent to external inference. No paid infrastructure is needed.
 
 ## 7. Independent validation and decision
 
 1. The operator records the snapshot hash and runs the frozen analysis code (by commit) to produce the report.
 2. An independent validator, distinct from the proposer, operator and author, reruns the same commit on the same snapshot. The report hash must match.
-3. `decide()` checks that the module's own `PROTOCOL` is frozen and matches the recorded hash. It then returns `harm`, `inconclusive` or `candidate-supported-for-release-review`, never "promote". `applyDecisionRule()` exists only for method validation on simulated data.
-4. Even a supported result goes into a separate, human-reviewed release PR under the existing release gate. Production strategy promotion remains disabled in code (the strategy registry refuses any production environment).
+3. No positive decision is possible before the preregistered enrolment is complete. Early looks can only stop for harm.
+4. `decide()` checks that the module's own `PROTOCOL` is frozen and matches the recorded hash. It then returns `harm`, `inconclusive` or `candidate-supported-for-release-review`, never "promote". `applyDecisionRule()` exists only for method validation on simulated data.
+5. Even a supported result goes into a separate, human-reviewed release PR under the existing release gate. Production strategy promotion remains disabled in code (the strategy registry refuses any production environment).
 
 ## 8. Method validation (simulated, not evidence)
 

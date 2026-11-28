@@ -18,6 +18,13 @@ const propagation = require('./hpoe-learning/propagation');
 const { FamilyRegistry, followUpStrategies, evaluateFollowUp } = require('./hpoe-learning/strategy-families');
 const { lintConclusions } = require('./hpoe-learning/validation');
 
+// Phase blocks 5,000,000 and 6,000,000 keep family runs disjoint from the
+// composition loop's partitions and from each other.
+function familySeeds(run) {
+  if (!Number.isSafeInteger(run) || run < 1 || run > 99999) throw new RangeError('run out of range');
+  return { primarySeeds: [1, 2].map(i => 5000000 + run * 10 + i), validationSeeds: [1, 2].map(i => 6000000 + run * 10 + i) };
+}
+
 const ROLES = { proposer: 'family-proposer', evaluator: 'evaluation-agent', validator: 'independent-validator' };
 
 function runFamilies({ stateDir } = {}) {
@@ -25,18 +32,25 @@ function runFamilies({ stateDir } = {}) {
   const domains = Object.keys(benchmark.DOMAINS);
   const report = { evidence: 'synthetic-simulation', note: 'Offline only. Not evidence about real people; no production change.', families: {} };
 
-  // Propagation family.
+  // Propagation family. Resuming uses the persisted active strategy as the
+  // comparison baseline and a fresh, globally disjoint seed partition per run
+  // (Codex review on #412), so no run re-evaluates on consumed worlds.
   const prop = families.family('propagation');
-  const baseline = propagation.definePropagationStrategy('no-follow-on', propagation.BASELINE_PARAMETERS);
-  prop.register(baseline, { proposer: 'existing-production-behaviour' });
-  if (!prop.state.active) prop.setBaseline(baseline.version);
+  const existing = propagation.definePropagationStrategy('no-follow-on', propagation.BASELINE_PARAMETERS);
+  prop.register(existing, { proposer: 'existing-production-behaviour' });
+  if (!prop.state.active) prop.setBaseline(existing.version);
+  const activeRecord = prop.require(prop.state.active);
+  const baseline = propagation.definePropagationStrategy(activeRecord.name, activeRecord.parameters);
+  if (baseline.version !== activeRecord.version) throw new Error('Active propagation strategy cannot be reconstructed from its parameters');
+  const run = 1 + prop.state.log.filter(entry => entry.action === 'family-run').length;
+  const { primarySeeds, validationSeeds } = familySeeds(run);
   const candidates = [];
   for (const followOnPolicy of propagation.PARAMETER_SPACE.followOnPolicy) for (const followOnLearnerSlot of propagation.PARAMETER_SPACE.followOnLearnerSlot) {
     const parameters = { followOnPolicy, followOnLearnerSlot };
-    if (followOnPolicy === 'never') continue;
-    candidates.push(propagation.definePropagationStrategy('follow-on', parameters));
+    const candidate = propagation.definePropagationStrategy(followOnPolicy === 'never' ? 'no-follow-on' : 'follow-on', parameters);
+    if (candidate.version !== baseline.version) candidates.push(candidate);
   }
-  const suite = { domains, seeds: [401, 402], worldsPerDomain: 60 };
+  const suite = { domains, seeds: primarySeeds, worldsPerDomain: 60 };
   const alpha = 0.05 / candidates.length;
   const evaluated = candidates.map(candidate => {
     prop.register(candidate, { proposer: ROLES.proposer });
@@ -56,7 +70,7 @@ function runFamilies({ stateDir } = {}) {
     const { candidate, primary } = eligible[0];
     const conclusions = ['In the two-generation synthetic benchmark, ' + candidate.version + ' changed benefit per source objective by ' + primary.pairedDifferences.benefit.mean + '.',
       'This is not evidence about real people and is not a production change.'];
-    const validation = propagation.validatePropagation({ candidate, baseline, primary, validationSeeds: [451, 452], conclusions, ...ROLES,
+    const validation = propagation.validatePropagation({ candidate, baseline, primary, validationSeeds, conclusions, ...ROLES,
       perturbations: [{ seed: 1, magnitude: 0.3 }, { seed: 2, magnitude: 0.3 }] });
     prop.recordValidation(candidate.version, validation);
     propReport.validation = { version: candidate.version, verdict: validation.verdict, reproduced: validation.reproduced, failures: validation.failures, heldOut: validation.heldOut, robustness: validation.robustness };
@@ -64,6 +78,8 @@ function runFamilies({ stateDir } = {}) {
     propReport.conclusions = conclusions;
     propReport.unsupportedConclusions = lintConclusions(conclusions, primary.evidence);
   }
+  propReport.run = run;
+  prop.append('family-run', { run, seeds: [...primarySeeds, ...validationSeeds], active: prop.state.active });
   report.families.propagation = propReport;
 
   // Follow-up family.
@@ -87,4 +103,4 @@ if (require.main === module) {
   process.stdout.write(JSON.stringify(runFamilies({ stateDir }), null, 2) + '\n');
 }
 
-module.exports = { runFamilies };
+module.exports = { runFamilies, familySeeds };

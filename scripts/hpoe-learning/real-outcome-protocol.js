@@ -25,12 +25,12 @@ const PROTOCOL = Object.freeze({
   // Enrolment must also power the burden guardrail, not just the primary.
   declineNonInferiority: { assumedDeclineRate: 0.30, margin: 0.08, alpha: 0.05, power: 0.8, designEffect: 1.2 },
   interim: { at: 0.5, harmOnly: true, harmRule: 'stop if decline-rate difference lower bound > 0.10 or primary difference upper bound < 0 at alpha 0.001' },
-  privacy: { minimumCell: 10, aggregatesOnly: true, snapshot: 'ephemeral, consent-filtered, pseudonymous', content: 'none' },
+  privacy: { minimumCell: 10, aggregatesOnly: true, export: 'exportableReport only; full analysis is operator-only', snapshot: 'ephemeral, consent-filtered, pseudonymous', content: 'none' },
   withdrawal: 'withdrawn units leave the snapshot; per-arm withdrawn counts come from the assignment ledger and must reconcile with the snapshot; Manski bounds treat withdrawn units as worst and best case',
   confounding: 'randomization for the primary analysis; legacy unattributed episodes only in hypothesis-generating IPW analyses with E-values',
   validation: 'operator runs the frozen analysis on a snapshot with a recorded hash; an independent validator reruns the same code on the same snapshot and must match the report hash',
   decisionRule: 'candidate-supported-for-release-review only if the protocol is frozen and matches, primary lower bound > 0, decline upper bound < 0.08 (wider of Newcombe and cluster bootstrap), no assessed recipe with point estimate < -0.05 or interval entirely below 0, withdrawal bounds exclude harm, ledger reconciles, and independent validation matches; suppressed recipes are reported as unassessed; production promotion remains a separate human-reviewed release',
-  analysisFunctions: ['assignArm', 'sampleSizeTwoProportions', 'sampleSizeNonInferiority', 'requiredEnrolment', 'analyzeITT', 'withdrawalBounds', 'ipwRiskDifference', 'eValue', 'decide']
+  analysisFunctions: ['exportableReport', 'assignArm', 'sampleSizeTwoProportions', 'sampleSizeNonInferiority', 'requiredEnrolment', 'analyzeITT', 'withdrawalBounds', 'ipwRiskDifference', 'eValue', 'decide']
 });
 
 const protocolHash = (protocol = PROTOCOL) => digest(protocol);
@@ -139,8 +139,19 @@ function analyzeITT(units, { ledger, seed = 7 } = {}) {
     recipes[recipe] = { assessed: true, difference: round(ci.difference), interval: [round(ci.low), round(ci.high)] };
   }
   const bounds = withdrawalBounds(units, 'primary', ledger);
+  const recipeCells = {};
+  for (const recipe of Object.keys(recipes)) {
+    const subset = units.filter(u => u.recipe === recipe);
+    recipeCells[recipe] = { successes: ['candidate', 'control'].map(arm => subset.filter(u => u.arm === arm && u.primary).length),
+      totals: ['candidate', 'control'].map(arm => subset.filter(u => u.arm === arm).length) };
+  }
+  const _cells = { units: [n1, n0], primary: [tally('candidate', 'primary'), tally('control', 'primary')],
+    declined: [tally('candidate', 'declined'), tally('control', 'declined')], recipes: recipeCells,
+    withdrawn: { candidate: ledger.candidate.withdrawn, control: ledger.control.withdrawn } };
   return {
-    ...base, suppressed: false, reconciled, counts,
+    _cells,
+    ...base, suppressed: false, reconciled, counts, operatorOnly: true,
+    assigned: { candidate: ledger.candidate.assigned, control: ledger.control.assigned },
     primary: { difference: round(primary.difference), interval: wider(primary, primaryCluster),
       newcombe: [round(primary.low), round(primary.high)], clusterBootstrap: [round(primaryCluster.low), round(primaryCluster.high)] },
     declines: { difference: round(declines.difference), interval: wider(declines, declineCluster) },
@@ -148,6 +159,31 @@ function analyzeITT(units, { ledger, seed = 7 } = {}) {
     withdrawal: { withdrawn: { candidate: suppress(bounds.withdrawn.candidate, minimumCell) ?? '<' + minimumCell, control: suppress(bounds.withdrawn.control, minimumCell) ?? '<' + minimumCell },
       bounds: [round(bounds.lower), round(bounds.upper)] }
   };
+}
+
+// Exportable aggregate report (Codex review on #412). The full analysis is
+// operator-only: a published risk difference plus arm sizes can reconstruct a
+// suppressed count. A statistic is exported only when every cell it depends
+// on (successes and non-successes in both arms) is at least the minimum cell.
+function exportableReport(analysis) {
+  const minimumCell = PROTOCOL.privacy.minimumCell;
+  const base = { protocolHash: analysis.protocolHash, alpha: analysis.alpha, minimumCell, evidence: 'aggregate, cell-suppressed' };
+  if (analysis.suppressed) return { ...base, suppressed: true, reason: analysis.reason };
+  const safe = (successes, totals) => successes.every((count, i) => count !== null && count >= minimumCell && totals[i] - count >= minimumCell);
+  const n = [analysis.counts.candidate.units, analysis.counts.control.units];
+  const raw = analysis._cells;
+  const out = { ...base, suppressed: false, reconciled: analysis.reconciled, decisionInputsComplete: true };
+  if (safe(raw.primary, raw.units)) out.primary = { difference: analysis.primary.difference, interval: analysis.primary.interval };
+  else { out.primary = 'suppressed'; out.decisionInputsComplete = false; }
+  if (safe(raw.declined, raw.units)) out.declines = { difference: analysis.declines.difference, interval: analysis.declines.interval };
+  else { out.declines = 'suppressed'; out.decisionInputsComplete = false; }
+  out.armSizes = n.every(v => v !== null) && out.primary !== 'suppressed' && out.declines !== 'suppressed' ? { candidate: n[0], control: n[1] } : 'suppressed';
+  out.recipes = Object.fromEntries(Object.entries(analysis.recipes).map(([name, r]) =>
+    [name, r.assessed && raw.recipes[name] && safe(raw.recipes[name].successes, raw.recipes[name].totals) ? { difference: r.difference, interval: r.interval } : 'suppressed']));
+  const withdrawn = [raw.withdrawn.candidate, raw.withdrawn.control];
+  out.withdrawal = withdrawn.every(v => v >= minimumCell) ? { withdrawn: { candidate: withdrawn[0], control: withdrawn[1] }, bounds: analysis.withdrawal.bounds }
+    : { withdrawn: 'suppressed', bounds: 'suppressed' };
+  return out;
 }
 
 // Hypothesis-generating only: inverse probability weighting within strata of
@@ -186,6 +222,10 @@ function applyDecisionRule(analysis, { validationMatched }) {
     reasons.push('analysis was not produced under this protocol');
   }
   if (analysis.reconciled !== true) reasons.push('assignment ledger does not reconcile with the snapshot');
+  // Preregistered enrolment must be complete before any positive decision
+  // (Codex review on #412). Harm can still stop enrolment early.
+  const required = requiredEnrolment().perArm;
+  if (!(analysis.assigned?.candidate >= required && analysis.assigned?.control >= required)) reasons.push('preregistered enrolment of ' + required + ' per arm is incomplete');
   if (!(analysis.primary.interval[0] > 0)) reasons.push('primary interval includes or is below zero');
   if (!(analysis.declines.interval[1] < PROTOCOL.declineNonInferiority.margin)) reasons.push('declines not shown non-inferior');
   if (Object.values(analysis.recipes).some(r => r.assessed && (r.difference < -0.05 || r.interval[1] < 0))) reasons.push('an assessed recipe shows possible harm');
@@ -204,4 +244,4 @@ function decide(analysis, { recordedHash, validationMatched }) {
   return applyDecisionRule(analysis, { validationMatched });
 }
 
-module.exports = { PROTOCOL, protocolHash, assertFrozen, assignArm, sampleSizeTwoProportions, sampleSizeNonInferiority, requiredEnrolment, newcombe, clusterBootstrapRD, withdrawalBounds, analyzeITT, ipwRiskDifference, eValue, applyDecisionRule, decide };
+module.exports = { PROTOCOL, protocolHash, assertFrozen, assignArm, sampleSizeTwoProportions, sampleSizeNonInferiority, requiredEnrolment, newcombe, clusterBootstrapRD, withdrawalBounds, analyzeITT, exportableReport, ipwRiskDifference, eValue, applyDecisionRule, decide };
