@@ -40,10 +40,12 @@ function analyze(episodes, { hypotheses = HYPOTHESES, minSupport = 30, alpha = 0
       if (exposed) { stratum.n1++; stratum.s1 += success; } else { stratum.n0++; stratum.s0 += success; }
       strata.set(episode.domain, stratum);
     }
-    let weight = 0, weighted = 0, variance = 0, n1 = 0, n0 = 0, s1 = 0, s0 = 0;
+    let weight = 0, weighted = 0, variance = 0, n1 = 0, n0 = 0, s1 = 0, s0 = 0, excluded = 0;
     for (const s of strata.values()) {
+      // Only strata with both arms contribute to the estimate, so only they
+      // count as support.
+      if (!s.n1 || !s.n0) { excluded += s.n1 + s.n0; continue; }
       n1 += s.n1; n0 += s.n0; s1 += s.s1; s0 += s.s0;
-      if (!s.n1 || !s.n0) continue;
       const w = s.n1 * s.n0 / (s.n1 + s.n0);
       // Add-half smoothing keeps variance positive for 0% or 100% strata.
       const p1 = (s.s1 + 0.5) / (s.n1 + 1), p0 = (s.s0 + 0.5) / (s.n0 + 1);
@@ -52,7 +54,7 @@ function analyze(episodes, { hypotheses = HYPOTHESES, minSupport = 30, alpha = 0
       variance += w * w * (p1 * (1 - p1) / s.n1 + p0 * (1 - p0) / s.n0);
     }
     const pooled = n1 && n0 ? s1 / n1 - s0 / n0 : null;
-    const base = { id: hypothesis.id, support: { exposed: n1, unexposed: n0 }, pooledDifference: pooled === null ? null : round(pooled) };
+    const base = { id: hypothesis.id, support: { exposed: n1, unexposed: n0, excludedSingleArm: excluded }, pooledDifference: pooled === null ? null : round(pooled) };
     if (n1 < minSupport || n0 < minSupport || !weight) return { ...base, label: 'inconclusive', reason: 'insufficient support' };
     const difference = weighted / weight;
     const half = z * Math.sqrt(variance) / weight;

@@ -12,7 +12,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { sha256, canonical } = require('./common');
+const { sha256, canonical, digest } = require('./common');
 
 const SCHEMA = 'hpoe-strategy-registry/v1';
 
@@ -27,6 +27,7 @@ class StrategyRegistry {
       const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
       if (data.schema !== SCHEMA || data.environment !== 'offline-evaluation') throw new Error('Unsupported registry');
       this.state = data;
+      if (!this.verifyLog()) throw new Error('Strategy registry log is broken or does not match its state');
     }
   }
 
@@ -40,10 +41,24 @@ class StrategyRegistry {
 
   append(action, detail) {
     const previous = this.state.log.length ? this.state.log[this.state.log.length - 1].hash : 'genesis';
-    const entry = { sequence: this.state.log.length + 1, action, detail, previous };
+    const entry = { sequence: this.state.log.length + 1, action, detail, previous, stateDigest: this.stateDigest() };
     entry.hash = sha256(canonical(entry));
     this.state.log.push(entry);
     this.save();
+  }
+
+  stateDigest() { return digest({ versions: this.state.versions, active: this.state.active, history: this.state.history }); }
+
+  // Integrity checks only: anyone with the code can build a consistent forged
+  // report, so this registry is not an authentication boundary. Production
+  // promotion still requires the human release gate.
+  checkReport(report, version, kind) {
+    const { reportHash, ...body } = report || {};
+    if (!reportHash || digest(body) !== reportHash) throw new Error(kind + ' report hash does not match its contents');
+    const reported = kind === 'evaluation' ? report.candidate?.version : report.candidateVersion;
+    if (reported !== version) throw new Error(kind + ' report is for a different strategy');
+    const parent = kind === 'evaluation' ? report.baseline?.version : report.baselineVersion;
+    if (parent !== this.state.active) throw new Error(kind + ' report was not compared with the active strategy');
   }
 
   register(strategy, { proposer }) {
@@ -63,6 +78,7 @@ class StrategyRegistry {
   recordEvaluation(version, report, { evaluator }) {
     const record = this.require(version);
     if (evaluator === record.proposer) throw new Error('Evaluator must differ from the proposer');
+    this.checkReport(report, version, 'evaluation');
     record.evaluation = { evaluator, verdict: report.verdict, reportHash: report.reportHash, suite: report.suite };
     record.status = report.verdict === 'promote-eligible' ? 'evaluated' : 'rejected';
     this.append('evaluate', { version, evaluator, verdict: report.verdict, reportHash: report.reportHash });
@@ -71,6 +87,7 @@ class StrategyRegistry {
 
   recordValidation(version, validation) {
     const record = this.require(version);
+    this.checkReport(validation, version, 'validation');
     record.validation = {
       validator: validation.validator, verdict: validation.verdict, reportHash: validation.reportHash,
       reproduced: validation.reproduced, evaluatedReportHash: validation.evaluatedReportHash
@@ -90,6 +107,7 @@ class StrategyRegistry {
     if (validation && validation.reproduced !== true) reasons.push('primary evaluation was not reproduced');
     if (validation && evaluation && validation.evaluatedReportHash !== evaluation.reportHash) reasons.push('validation refers to a different evaluation');
     if (validation && [record.proposer, evaluation?.evaluator].includes(validation.validator)) reasons.push('validator is not independent');
+    if (record.parent && record.parent !== this.state.active) reasons.push('candidate was derived from a strategy that is no longer active');
     if (reasons.length) {
       this.append('activation-refused', { version, reasons });
       return { activated: false, reasons };
@@ -136,7 +154,8 @@ class StrategyRegistry {
       if (rest.previous !== previous || sha256(canonical(rest)) !== hash) return false;
       previous = hash;
     }
-    return true;
+    const last = this.state.log[this.state.log.length - 1];
+    return !last || last.stateDigest === this.stateDigest();
   }
 }
 

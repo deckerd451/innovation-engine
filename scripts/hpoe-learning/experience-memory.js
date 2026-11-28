@@ -18,7 +18,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, createHmac } = require('node:crypto');
 const { sha256, digest, canonical } = require('./common');
 
 const SCHEMA = 'hpoe-experience-memory/v1';
@@ -27,6 +27,7 @@ const ROLES = new Set(['contributor', 'learner']);
 const CONFIRMATION = new Set(['independent', 'self', 'none']);
 const STAGES = ['proposed', 'invited', 'accepted', 'jointActionConfirmed', 'outcomeConfirmed', 'reuseReported'];
 const EPISODE_KEYS = new Set(['id', 'recordedAt', 'provenance', 'domain', 'strategyVersion', 'features', 'stages', 'participants', 'consent']);
+const CONSENT_KEYS = new Set(['learning', 'expiresAt', 'recordRef']);
 const PARTICIPANT_KEYS = new Set(['ref', 'role', 'invited', 'accepted', 'developmentalOutcome', 'confirmation']);
 const TOKEN = /^[a-z0-9][a-z0-9-]{2,63}$/;
 const VERSION = /^[a-z0-9][a-z0-9.@-]{2,95}$/;
@@ -67,6 +68,7 @@ function validateEpisode(episode, { allowConsentedReal }) {
   }
   const consent = episode.consent;
   if (!consent || consent.learning !== true) fail('learning consent is required');
+  for (const key of Object.keys(consent)) if (!CONSENT_KEYS.has(key)) fail('unknown consent field ' + key);
   if (!Number.isFinite(Date.parse(consent.expiresAt))) fail('consent.expiresAt required');
   if (episode.provenance === 'consented-real' && !TOKEN.test(consent.recordRef || '')) fail('consent.recordRef required for real data');
   if (!Array.isArray(episode.participants) || episode.participants.length > 50) fail('participants must be an array of at most 50');
@@ -82,13 +84,22 @@ function validateEpisode(episode, { allowConsentedReal }) {
 }
 
 class ExperienceMemory {
-  constructor({ file, allowConsentedReal = false, minCohort = 10 } = {}) {
+  // integrityKey (optional, kept outside the repository) turns the log into an
+  // HMAC chain, detecting deliberate tampering rather than only corruption.
+  constructor({ file, allowConsentedReal = false, minCohort = 10, integrityKey } = {}) {
     this.file = file || null;
+    this.integrityKey = integrityKey || null;
     this.allowConsentedReal = allowConsentedReal === true;
     this.minCohort = minCohort;
     this.state = { schema: SCHEMA, salt: randomBytes(16).toString('hex'), episodes: [], tombstones: [], log: [] };
     if (this.file && fs.existsSync(this.file)) this.load();
+    else this.append('create', {});
   }
+
+  seal(text) { return this.integrityKey ? createHmac('sha256', this.integrityKey).update(text).digest('hex') : sha256(text); }
+
+  // The salt is covered: changing it would silently undo withdrawals.
+  contentDigest(state = this.state) { return digest({ salt: state.salt, episodes: state.episodes, tombstones: state.tombstones }); }
 
   pseudonym(ref) { return sha256(this.state.salt + ':' + ref).slice(0, 24); }
 
@@ -99,10 +110,11 @@ class ExperienceMemory {
     let previous = 'genesis';
     for (const entry of data.log) {
       const { hash, ...rest } = entry;
-      if (rest.previous !== previous || sha256(canonical(rest)) !== hash) throw new Error('Experience memory log chain is broken');
+      if (rest.previous !== previous || this.seal(canonical(rest)) !== hash) throw new Error('Experience memory log chain is broken');
       previous = hash;
     }
-    if (data.log.length && data.log[data.log.length - 1].stateDigest !== digest({ episodes: data.episodes, tombstones: data.tombstones })) {
+    if (!data.log.length) throw new Error('Experience memory has no log');
+    if (data.log[data.log.length - 1].stateDigest !== this.contentDigest(data)) {
       throw new Error('Experience memory contents do not match the log');
     }
     this.state = data;
@@ -118,9 +130,9 @@ class ExperienceMemory {
 
   append(action, detail) {
     const previous = this.state.log.length ? this.state.log[this.state.log.length - 1].hash : 'genesis';
-    const stateDigest = digest({ episodes: this.state.episodes, tombstones: this.state.tombstones });
+    const stateDigest = this.contentDigest();
     const entry = { action, detail, previous, stateDigest };
-    entry.hash = sha256(canonical(entry));
+    entry.hash = this.seal(canonical(entry));
     this.state.log.push(entry);
   }
 
@@ -186,7 +198,7 @@ class ExperienceMemory {
     return { suppressed: false, episodes: episodes.length, funnel };
   }
 
-  digest() { return digest({ episodes: this.state.episodes, tombstones: this.state.tombstones }); }
+  digest() { return this.contentDigest(); }
 }
 
 module.exports = { ExperienceMemory, validateEpisode, STAGES, SCHEMA };

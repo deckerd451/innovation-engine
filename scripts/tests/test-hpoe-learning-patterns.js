@@ -36,6 +36,11 @@ const [sparse] = analyze([...episodes('easy', 10, true, 10), ...episodes('easy',
 assert.equal(sparse.label, 'inconclusive');
 assert.equal(sparse.reason, 'insufficient support');
 
+// Strata with only one arm do not count towards support.
+const [lopsided] = analyze([...episodes('solo', 28, true, 28), ...episodes('pair', 2, true, 2), ...episodes('pair', 30, false, 0)], { hypotheses: hypothesis });
+assert.equal(lopsided.label, 'inconclusive');
+assert.deepEqual(lopsided.support, { exposed: 2, unexposed: 30, excludedSingleArm: 28 });
+
 // No real difference: inconclusive.
 const [null_] = analyze([...episodes('easy', 200, true, 100), ...episodes('easy', 200, false, 100)], { hypotheses: hypothesis });
 assert.equal(null_.label, 'inconclusive');

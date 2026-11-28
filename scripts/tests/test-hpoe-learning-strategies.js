@@ -11,6 +11,7 @@ const path = require('node:path');
 const strategies = require('../hpoe-learning/strategies');
 const { StrategyRegistry } = require('../hpoe-learning/strategy-registry');
 const { proposeCandidates } = require('../hpoe-learning/strategy-learner');
+const { digest } = require('../hpoe-learning/common');
 
 const now = Date.parse('2026-11-26T00:00:00Z');
 const baseline = strategies.baselineStrategy();
@@ -81,27 +82,38 @@ registry.register(baseline, { proposer: 'existing' });
 registry.setBaseline(baseline.version);
 const [candidate] = candidates;
 registry.register(candidate, { proposer: 'learner' });
-const eligible = { verdict: 'promote-eligible', reportHash: 'h1', suite: {} };
+const seal = body => ({ ...body, reportHash: digest(body) });
+const evaluation = (version, verdict, parent = baseline.version) => seal({ candidate: { version }, baseline: { version: parent }, verdict, suite: {} });
+const validation = (version, overrides = {}, evaluated = eligible) => seal({ candidateVersion: version, baselineVersion: baseline.version,
+  validator: 'validator', verdict: 'promote-eligible', reproduced: true, evaluatedReportHash: evaluated.reportHash, ...overrides });
+const eligible = evaluation(candidate.version, 'promote-eligible');
 assert.throws(() => registry.recordEvaluation(candidate.version, eligible, { evaluator: 'learner' }), /differ from the proposer/);
 assert.equal(registry.activate(candidate.version).activated, false, 'no evaluation');
+// Forged or mismatched reports are refused before they are stored.
+assert.throws(() => registry.recordEvaluation(candidate.version, { ...eligible, verdict: 'reject' }, { evaluator: 'evaluator' }), /hash does not match/);
+assert.throws(() => registry.recordEvaluation(candidate.version, { verdict: 'promote-eligible', reportHash: 'h' }, { evaluator: 'evaluator' }), /hash does not match/);
+assert.throws(() => registry.recordEvaluation(candidate.version, evaluation(baseline.version, 'promote-eligible'), { evaluator: 'evaluator' }), /different strategy/);
+assert.throws(() => registry.recordEvaluation(candidate.version, evaluation(candidate.version, 'promote-eligible', 'other@123'), { evaluator: 'evaluator' }), /active strategy/);
 registry.recordEvaluation(candidate.version, eligible, { evaluator: 'evaluator' });
 assert.deepEqual(registry.activate(candidate.version).reasons, ['independent validation not promote-eligible']);
-registry.recordValidation(candidate.version, { validator: 'evaluator', verdict: 'promote-eligible', reproduced: true, evaluatedReportHash: 'h1', reportHash: 'v1' });
+assert.throws(() => registry.recordValidation(candidate.version, validation(candidates[1].version)), /different strategy/);
+registry.recordValidation(candidate.version, validation(candidate.version, { validator: 'evaluator' }));
 assert.deepEqual(registry.activate(candidate.version).reasons, ['validator is not independent']);
-registry.recordValidation(candidate.version, { validator: 'validator', verdict: 'promote-eligible', reproduced: true, evaluatedReportHash: 'other', reportHash: 'v2' });
+registry.recordValidation(candidate.version, validation(candidate.version, { evaluatedReportHash: 'other' }));
 assert.deepEqual(registry.activate(candidate.version).reasons, ['validation refers to a different evaluation']);
-registry.recordValidation(candidate.version, { validator: 'validator', verdict: 'promote-eligible', reproduced: false, evaluatedReportHash: 'h1', reportHash: 'v3' });
+registry.recordValidation(candidate.version, validation(candidate.version, { reproduced: false }));
 assert.deepEqual(registry.activate(candidate.version).reasons, ['primary evaluation was not reproduced']);
-registry.recordValidation(candidate.version, { validator: 'validator', verdict: 'promote-eligible', reproduced: true, evaluatedReportHash: 'h1', reportHash: 'v4' });
+registry.recordValidation(candidate.version, validation(candidate.version));
 assert.deepEqual(registry.activate(candidate.version), { activated: true, previous: baseline.version });
 assert.equal(registry.state.active, candidate.version);
 
-// Rejected candidates can never be activated.
+// Rejected candidates can never be activated, and candidates derived from a
+// strategy that is no longer active are stale.
 const rejected = candidates[1];
 registry.register(rejected, { proposer: 'learner' });
-registry.recordEvaluation(rejected.version, { verdict: 'reject', reportHash: 'h2', suite: {} }, { evaluator: 'evaluator' });
-registry.recordValidation(rejected.version, { validator: 'validator', verdict: 'promote-eligible', reproduced: true, evaluatedReportHash: 'h2', reportHash: 'v5' });
+assert.throws(() => registry.recordEvaluation(rejected.version, evaluation(rejected.version, 'reject'), { evaluator: 'evaluator' }), /active strategy/);
 assert.equal(registry.activate(rejected.version).activated, false);
+assert.ok(registry.activate(rejected.version).reasons.includes('candidate was derived from a strategy that is no longer active'));
 
 // Reversible: rollback restores the previous version, persists, and is logged.
 assert.throws(() => registry.rollback({}), /reason required/);
@@ -113,6 +125,11 @@ assert.equal(reloaded.verifyLog(), true);
 assert.throws(() => reloaded.rollback({ reason: 'again' }), /Nothing to roll back/);
 reloaded.state.log[2].detail.proposer = 'someone-else';
 assert.equal(reloaded.verifyLog(), false, 'tampered log detected');
+// Editing state on disk without a matching log is refused on load.
+const disk = JSON.parse(fs.readFileSync(file, 'utf8'));
+disk.active = candidate.version;
+fs.writeFileSync(file, JSON.stringify(disk));
+assert.throws(() => new StrategyRegistry({ file }), /log is broken/);
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('HPOE versioned strategy, learner and gated reversible registry checks passed');

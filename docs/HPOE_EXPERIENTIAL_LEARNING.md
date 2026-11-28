@@ -49,6 +49,21 @@ Two safeguards were exercised by real loop behaviour, not only by unit tests:
 1. "Low-coverage invitations usually fail" is a true association, but refusing them loses net benefit. Evaluation rejected it in every round.
 2. "Holding until prerequisites are verified" was measured only where capability coverage was full. The first, unscoped version of the change also held proposals with missing capabilities, which waiting cannot fix. Evaluation rejected it, and the strategy space now has a scoped `holdPolicy` (`never` / `verifiable-resources` / `any-missing`) so the learner can apply only the change its evidence supports.
 
+## Independent review (2026-11-28)
+
+A separate reviewer agent audited the branch without seeing the author's reasoning. It confirmed eight safeguard bypasses with reproductions and found no leak of simulator parameters into strategies or the learner. All eight are fixed, each with a regression test:
+
+1. The registry stored the reports it was handed. It now checks that each report's hash matches its contents, that the report names this strategy, and that it was compared with the active strategy. It verifies its log and state on load, and refuses stale candidates.
+2. Validation took the verdict from the submitted report. It now decides from the regenerated report and requires the submitted report to hash consistently.
+3. Seeds given as strings or repeated seeds could slip past the overlap check and inflate world counts. Seeds must now be distinct integers.
+4. The robustness check could be skipped. It now needs at least two distinct non-zero perturbations, each promote-eligible.
+5. Pattern support counted strata that the estimate dropped. Support now counts only strata that have both arms.
+6. Free text could be stored inside `consent`. Consent fields are now allowlisted.
+7. Changing the salt undid withdrawals, and an empty log skipped the integrity check. The salt is now covered by the digest, an empty log is refused, and an optional operator-held `integrityKey` turns the log into an HMAC chain.
+8. Any negation earlier in a sentence cleared it in the claims lint. Only a negation in the few words directly before the claim, in the same clause, now counts.
+
+Trust boundary: without an `integrityKey`, the hash chains detect accidental corruption and casual edits, not a forger who runs this code. The registry is therefore not an authentication boundary, and production promotion stays with the human release gate.
+
 ## Limitations and what this does not establish
 
 - All numbers come from a fictional simulator. They show that the loop's machinery learns, rejects and validates correctly under stated assumptions, not that any strategy helps real people.

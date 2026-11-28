@@ -42,7 +42,16 @@ function summarize(runs) {
   };
 }
 
+// Seeds must be distinct integers: '101' and 101 generate the same worlds.
+function checkSeeds(seeds, label = 'seeds') {
+  if (!Array.isArray(seeds) || !seeds.length || !seeds.every(Number.isSafeInteger)) throw new TypeError(label + ' must be integers');
+  if (new Set(seeds).size !== seeds.length) throw new TypeError(label + ' must not repeat');
+  return seeds;
+}
+
 function evaluate(candidate, baseline, suite, { gates = DEFAULT_GATES, perturbation, label = 'primary', alpha = 0.05 } = {}) {
+  checkSeeds(suite.seeds);
+  if (new Set(suite.domains).size !== suite.domains.length) throw new TypeError('domains must not repeat');
   const preregistration = { ...plan(suite, gates), alpha };
   const planHash = digest(preregistration);
   const a = benchmark.run(candidate, suite, { perturbation });
@@ -96,4 +105,4 @@ function evaluate(candidate, baseline, suite, { gates = DEFAULT_GATES, perturbat
   return report;
 }
 
-module.exports = { evaluate, plan, summarize, DEFAULT_GATES, mean };
+module.exports = { evaluate, plan, summarize, checkSeeds, DEFAULT_GATES, mean };

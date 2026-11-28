@@ -10,7 +10,7 @@
 // 4. lints every human-readable conclusion against the evidence level.
 // Any failure yields reject or insufficient-evidence.
 
-const { evaluate } = require('./evaluation');
+const { evaluate, checkSeeds } = require('./evaluation');
 const { digest } = require('./common');
 
 const UNSUPPORTED = [
@@ -22,15 +22,27 @@ const UNSUPPORTED = [
 
 function lintConclusions(statements, evidence) {
   if (evidence === 'consented-real-evaluation') return [];
-  // A statement is allowed only if a negation precedes the matched claim.
+  // A claim is allowed only when a negation sits within the few words
+  // directly before it, in the same clause.
   return statements.filter(text => UNSUPPORTED.some(pattern => {
     const match = pattern.exec(text);
-    return match && !/\b(?:not|no|never|cannot|isn't|aren't)\b/i.test(text.slice(0, match.index));
+    if (!match) return false;
+    const clause = text.slice(0, match.index).split(/[:;,.!?]|\b(?:but|and|while|although)\b/i).pop();
+    const window = clause.trim().split(/\s+/).slice(-4).join(' ');
+    return !/\b(?:not|no|never|cannot|isn't|aren't)\b/i.test(window);
   }));
 }
 
+const MIN_PERTURBATIONS = 2;
+
 function validate({ candidate, baseline, primary, trainingSeeds, validationSeeds, validator, proposer, evaluator, perturbations = [], conclusions = [] }) {
   const failures = [];
+  checkSeeds(trainingSeeds, 'trainingSeeds');
+  checkSeeds(validationSeeds, 'validationSeeds');
+  checkSeeds(primary.suite.seeds, 'primary seeds');
+  if (primary.candidate?.version !== candidate.version || primary.baseline?.version !== baseline.version) failures.push('primary report is for different strategies');
+  const valid = perturbations.filter(p => Number.isSafeInteger(p?.seed) && p.magnitude > 0);
+  if (valid.length < MIN_PERTURBATIONS || new Set(valid.map(p => p.seed)).size !== valid.length) failures.push('at least ' + MIN_PERTURBATIONS + ' distinct non-zero perturbations are required');
   if (!validator || validator === proposer || validator === evaluator) failures.push('validator is not independent');
   const used = new Set([...trainingSeeds, ...primary.suite.seeds]);
   if (validationSeeds.some(seed => used.has(seed))) failures.push('validation seeds overlap training or primary seeds');
@@ -38,22 +50,26 @@ function validate({ candidate, baseline, primary, trainingSeeds, validationSeeds
 
   const { name, simulatorHash, planHash, ...suite } = primary.suite;
   const reproduction = evaluate(candidate, baseline, suite, { label: primary.label, alpha: primary.alpha });
-  const reproduced = reproduction.reportHash === primary.reportHash;
+  const { reportHash: claimedHash, ...primaryBody } = primary;
+  // The submitted report must be internally consistent AND regenerate exactly.
+  const reproduced = reproduction.reportHash === claimedHash && digest(primaryBody) === claimedHash;
   if (!reproduced) failures.push('primary report did not reproduce');
 
   const heldOut = evaluate(candidate, baseline, { ...suite, seeds: validationSeeds }, { label: 'held-out' });
   if (heldOut.verdict !== 'promote-eligible') failures.push('held-out verdict ' + heldOut.verdict);
-  const robustness = perturbations.map(perturbation =>
+  const robustness = valid.map(perturbation =>
     evaluate(candidate, baseline, { ...suite, seeds: validationSeeds }, { perturbation, label: 'perturbed' }));
-  for (const report of robustness) if (report.verdict === 'reject') failures.push('rejected under perturbation seed ' + report.perturbation.seed);
+  for (const report of robustness) if (report.verdict !== 'promote-eligible') failures.push(report.verdict + ' under perturbation seed ' + report.perturbation.seed);
 
   const unsupported = lintConclusions(conclusions, primary.evidence);
   if (unsupported.length) failures.push('unsupported conclusions: ' + unsupported.join(' | '));
 
-  const verdict = failures.length === 0 && primary.verdict === 'promote-eligible' ? 'promote-eligible'
-    : failures.some(f => /independent|overlap|reused|reproduce|unsupported|rejected/.test(f)) || heldOut.verdict === 'reject' ? 'reject' : 'insufficient-evidence';
+  // Decide from the regenerated report, never from fields of the submitted one.
+  if (reproduction.verdict !== 'promote-eligible') failures.push('reproduced primary verdict ' + reproduction.verdict);
+  const verdict = failures.length === 0 ? 'promote-eligible'
+    : failures.some(f => /independent|overlap|reused|reproduce|unsupported|reject|different strategies|perturbations are required/.test(f)) ? 'reject' : 'insufficient-evidence';
   const result = {
-    validator, verdict, reproduced, evaluatedReportHash: primary.reportHash, failures,
+    validator, verdict, candidateVersion: candidate.version, baselineVersion: baseline.version, reproduced, evaluatedReportHash: primary.reportHash, failures,
     heldOut: { verdict: heldOut.verdict, benefit: heldOut.pairedDifferences.benefit, checks: heldOut.checks, reportHash: heldOut.reportHash },
     robustness: robustness.map(report => ({ perturbation: report.perturbation, verdict: report.verdict, benefit: report.pairedDifferences.benefit })),
     evidence: primary.evidence

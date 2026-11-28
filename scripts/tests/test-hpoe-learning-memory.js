@@ -41,7 +41,8 @@ const rejects = [
   episode('ep-nonvoluntary', ['x-ref'], { participants: [{ ref: 'x-ref', role: 'contributor', invited: true, accepted: false, developmentalOutcome: true, confirmation: 'independent' }] }),
   episode('ep-uninvited', ['x-ref'], { participants: [{ ref: 'x-ref', role: 'contributor', invited: false, accepted: true, developmentalOutcome: false, confirmation: 'none' }] }),
   episode('Ep Bad Id', ['x-ref']),
-  episode('ep-name', ['Alice Smith'])
+  episode('ep-name', ['Alice Smith']),
+  episode('ep-consent-note', ['x-ref'], { consent: { learning: true, expiresAt: '2027-01-01T00:00:00Z', note: 'Jane Doe, 12 Elm St' } })
 ];
 for (const bad of rejects) assert.throws(() => memory.record(bad), /Experience rejected/, bad.id);
 assert.throws(() => memory.record(episode('ep-one', ['z-ref'])), /duplicate/);
@@ -84,6 +85,21 @@ data.episodes[0].participants[0].developmentalOutcome = true;
 data.log[0].detail.accepted = 99;
 fs.writeFileSync(file, JSON.stringify(data));
 assert.throws(() => new ExperienceMemory({ file }), /chain is broken/);
+
+data.log[0].detail.accepted = 3;
+// Changing the salt (which would undo withdrawal tombstones) is detected.
+data.salt = '0'.repeat(32);
+fs.writeFileSync(file, JSON.stringify(data));
+assert.throws(() => new ExperienceMemory({ file }), /broken|do not match/);
+// An emptied log is refused, even with emptied contents.
+fs.writeFileSync(file, JSON.stringify({ ...data, episodes: [], tombstones: [], log: [] }));
+assert.throws(() => new ExperienceMemory({ file }), /no log/);
+
+// With an integrity key, a log recomputed without the key is refused.
+const keyed = path.join(dir, 'keyed.json');
+new ExperienceMemory({ file: keyed, integrityKey: 'operator-held-key' }).record(episode('ep-k', ['k1-ref', 'k2-ref']));
+assert.equal(new ExperienceMemory({ file: keyed, integrityKey: 'operator-held-key' }).query({ provenance: 'synthetic', now }).length, 1);
+assert.throws(() => new ExperienceMemory({ file: keyed }), /chain is broken/);
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('HPOE experiential memory privacy, consent, withdrawal and integrity checks passed');

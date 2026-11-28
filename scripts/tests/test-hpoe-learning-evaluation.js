@@ -67,6 +67,19 @@ const forged = { ...report, reportHash: 'f'.repeat(64) };
 const forgedResult = validate({ ...base, primary: forged });
 assert.equal(forgedResult.reproduced, false);
 assert.equal(forgedResult.verdict, 'reject');
+// Changing a verdict while keeping the old hash is not "reproduced".
+const relabelled = validate({ ...base, primary: { ...self, verdict: 'promote-eligible' }, candidate: baseline });
+assert.equal(relabelled.reproduced, false);
+assert.equal(relabelled.verdict, 'reject');
+// A primary report for different strategies is refused.
+assert.match(validate({ ...base, primary: trap }).failures.join(), /different strategies/);
+// Seeds must be distinct integers ('601' would rebuild world 601).
+assert.throws(() => validate({ ...base, validationSeeds: ['501', '501'] }), /integers/);
+assert.throws(() => validate({ ...base, validationSeeds: [601, 601] }), /repeat/);
+assert.throws(() => evaluate(hold, baseline, { ...suite, seeds: [501, 501] }), /repeat/);
+// Robustness cannot be skipped.
+assert.match(validate({ ...base, perturbations: [] }).failures.join(), /perturbations are required/);
+assert.match(validate({ ...base, perturbations: [{ seed: 1, magnitude: 0 }, { seed: 2, magnitude: 0 }] }).failures.join(), /perturbations are required/);
 assert.equal(validate({ ...base, conclusions: ['The strategy improved real developmental outcomes for members.'] }).verdict, 'reject');
 
 assert.deepEqual(lintConclusions([
@@ -75,6 +88,8 @@ assert.deepEqual(lintConclusions([
 ], 'synthetic-simulation'), []);
 assert.equal(lintConclusions(['Real people benefited, not just engagement.'], 'synthetic-simulation').length, 1);
 assert.equal(lintConclusions(['The hold policy causes better outcomes.'], 'synthetic-simulation').length, 1);
+assert.equal(lintConclusions(['This is not a toy result: it proves real people benefit and is production-ready.'], 'synthetic-simulation').length, 1);
+assert.equal(lintConclusions(['No one should read this as evidence that it proves benefits for people, and it is in production.'], 'synthetic-simulation').length, 1);
 assert.equal(lintConclusions(['Ready for deployment: deployed to members.'], 'synthetic-simulation').length, 1);
 
 // End-to-end loop with persistent state across invocations.
