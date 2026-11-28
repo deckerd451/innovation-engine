@@ -35,9 +35,21 @@
     return best;
   }
 
+  function sharedPeople(participants) {
+    const people = new Map();
+    const seen = new Set();
+    for (const person of (Array.isArray(participants) ? participants : []).slice(0, 50)) {
+      if (person?.shared !== true || person.available === false || !clean(person.id)) continue;
+      if (seen.has(person.id)) people.delete(person.id);
+      else people.set(person.id, { capabilities: terms(person.capabilities), aspirations: [...terms(person.aspirations)] });
+      seen.add(person.id);
+    }
+    return people;
+  }
+
   // Only explicit, objective-scoped steps are eligible. The planner explores
   // their combinations locally and treats every new output as proposed.
-  function develop(input, objective, resources, now) {
+  function develop(input, objective, resources, requiredCapabilities, people, teamLimit, now) {
     const goals = [...terms(objective.outputs)].slice(0, 4);
     if (!goals.length) return null;
     const steps = (Array.isArray(input.developmentSteps) ? input.developmentSteps : []).slice(0, 24);
@@ -51,8 +63,21 @@
       clean(resource.id) && clean(resource.evidenceRef) && clean(resource.kind) &&
       Date.parse(resource.verifiedAt) <= now && Date.parse(resource.availableUntil) > now)
       .map(resource => [resource.kind, resource.id]));
-    const offered = new Set((Array.isArray(input.participants) ? input.participants : []).slice(0, 50)
-      .filter(person => person?.shared === true && person.available !== false && clean(person.id)).flatMap(person => [...terms(person.capabilities)]));
+    const offered = new Set([...people.values()].flatMap(person => [...person.capabilities]));
+    const teamFits = new Map();
+    function fitsTeam(capabilities) {
+      const gaps = [...new Set([...requiredCapabilities, ...capabilities])].sort();
+      if (!gaps.length) return true;
+      const key = JSON.stringify(gaps);
+      if (!teamFits.has(key)) {
+        const options = [...people].map(([id, person]) => ({
+          id, covers: gaps.filter(gap => person.capabilities.has(gap))
+        }));
+        const team = gaps.length <= 12 ? improveCoverage(options, gaps, 0, teamLimit) : null;
+        teamFits.set(key, Boolean(team && new Set(team.flatMap(person => person.covers)).size === gaps.length));
+      }
+      return teamFits.get(key);
+    }
     const constraints = objective.constraints || {};
     const within = (limit, estimate, total) => !Number.isFinite(limit) || (estimate !== null && total + estimate <= limit);
 
@@ -68,6 +93,7 @@
     const origin = { sequence: [], supplies: new Set(available.keys()), minutes: 0, cost: 0 };
     const queue = [origin];
     let best = origin;
+    let bestFits = fitsTeam([]);
     const seenStates = new Set();
     const coverage = state => goals.filter(goal => state.supplies.has(goal)).length;
     for (let cursor = 0; cursor < queue.length && queue.length < 256; cursor++) {
@@ -86,8 +112,15 @@
         if (seenStates.has(stateKey)) continue;
         seenStates.add(stateKey);
         queue.push(next);
-        if (coverage(next) > coverage(best) || (coverage(next) === coverage(best) &&
-            coverage(next) < goals.length && next.sequence.length > best.sequence.length)) best = next;
+        const nextCoverage = coverage(next);
+        const bestCoverage = coverage(best);
+        if (nextCoverage < bestCoverage) continue;
+        const nextFits = fitsTeam(neededCapabilities);
+        if (nextCoverage > bestCoverage || (nextFits && !bestFits) ||
+            (nextFits === bestFits && nextCoverage < goals.length && next.sequence.length > best.sequence.length)) {
+          best = next;
+          bestFits = nextFits;
+        }
       }
     }
     const missingOutputs = goals.filter(goal => !best.supplies.has(goal));
@@ -114,34 +147,26 @@
         outcome.type === 'asset' && Array.isArray(outcome.authorizedObjectives) &&
         outcome.authorizedObjectives.includes(objective.id));
     const resources = (Array.isArray(input.resources) ? input.resources : []).slice(0, 100);
-    const development = develop(input, objective, [...reusableAssets, ...resources], now);
-
     const needs = (Array.isArray(input.needs) ? input.needs : []).filter(need =>
       need?.shared === true && need.objectiveId === objective.id && clean(need.description));
-    const gaps = [...terms([...(Array.isArray(objective.capabilityGaps) ? objective.capabilityGaps : []),
-      ...needs.flatMap(need => Array.isArray(need.capabilities) ? need.capabilities : []),
+    const requiredCapabilities = [...terms([...(Array.isArray(objective.capabilityGaps) ? objective.capabilityGaps : []),
+      ...needs.flatMap(need => Array.isArray(need.capabilities) ? need.capabilities : [])])];
+    const maxPeople = objective.constraints?.maxParticipants;
+    const teamLimit = Number.isInteger(maxPeople) && maxPeople > 0 ? Math.min(maxPeople, 4) : 4;
+    const people = sharedPeople(input.participants);
+    const development = develop(input, objective, [...reusableAssets, ...resources], requiredCapabilities, people, teamLimit, now);
+    const gaps = [...new Set([...requiredCapabilities,
       ...(development?.steps.flatMap(step => step.capabilities) || [])])].sort();
     if ((!gaps.length && !development) || gaps.length > 12) return null;
 
-    const maxPeople = objective.constraints?.maxParticipants;
-    const teamLimit = Number.isInteger(maxPeople) && maxPeople > 0 ? Math.min(maxPeople, 4) : 4;
-    const byId = new Map();
-    const seen = new Set();
-    for (const person of (Array.isArray(input.participants) ? input.participants : []).slice(0, 50)) {
-      if (person?.shared !== true || person.available === false || !clean(person.id)) continue;
-      if (seen.has(person.id)) { byId.delete(person.id); continue; }
-      seen.add(person.id);
-      const capabilities = terms(person.capabilities);
-      const aspirations = [...terms(person.aspirations)];
-      const covers = gaps.filter(skill => capabilities.has(skill));
-      if (covers.length || aspirations.length) byId.set(person.id, { id: person.id, covers, capabilities, aspirations });
-    }
+    const options = [...people].map(([id, person]) => ({
+      id, ...person, covers: gaps.filter(skill => person.capabilities.has(skill))
+    })).filter(person => person.covers.length || person.aspirations.length);
 
     // Prefer coverage and smaller teams. Aspirations affect the explanation,
     // never eligibility or a score about the person.
     const team = [];
     const remaining = new Set(gaps);
-    const options = [...byId.values()];
     while (team.length < teamLimit && remaining.size) {
       const ranked = options.map(person => ({
         person, added: person.covers.filter(skill => remaining.has(skill))
@@ -179,7 +204,7 @@
       id: person.id,
       contribution: person.capabilities,
       learningPossibilities: person.aspirations.filter(skill =>
-        team.some(peer => peer.id !== person.id && byId.get(peer.id).capabilities.has(skill)))
+        team.some(peer => peer.id !== person.id && people.get(peer.id).capabilities.has(skill)))
     }));
     const requiredResources = terms([...(Array.isArray(objective.resources) ? objective.resources : []),
       ...needs.flatMap(need => Array.isArray(need.resources) ? need.resources : [])]);

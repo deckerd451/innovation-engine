@@ -90,3 +90,17 @@ for (const [id, description, priorA, priorB, skillA, skillB, skillC, intermediat
 }
 assert.deepEqual([directCovered, fixedOrderCovered, discovered], [0, 5, 10]);
 console.log('Synthetic output reachability: direct matching 0/5, fixed-order planning 5/10, bounded discovery 10/10 across both input orders');
+
+const alternative = compose({
+  objective: { id: 'alternative', kind: 'aspiration', shared: true, description: 'Try a demo',
+    outputs: ['demo'], constraints: { maxParticipants: 2 } },
+  participants: ['draft', 'review', 'present'].map(skill => ({
+    id: skill, shared: true, capabilities: [skill]
+  })),
+  developmentSteps: [
+    { id: 'large', action: 'Use a larger team', capabilities: ['draft', 'review', 'present'] },
+    { id: 'small', action: 'Try a small demo', capabilities: ['draft', 'review'] }
+  ].map(step => ({ ...step, objectiveId: 'alternative', shared: true, produces: 'demo' }))
+}, { enabled: true, now });
+assert.deepEqual(alternative.development.steps.map(step => step.id), ['small']);
+assert.equal(alternative.feasibility, 'ready_to_discuss');
