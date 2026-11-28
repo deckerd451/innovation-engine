@@ -49,6 +49,17 @@ try {
       } : from(table);
       client.rpc = async (name, args) => {
         if (!name.startsWith('hpoe_')) return rpc(name, args);
+        if (name === 'hpoe_my_outcome_transfers') return {data:window.__test.transfer ? [{
+          transfer_id:'transfer-1', direction:'incoming', outcome_kind:'asset',
+          description:'<b>Fictional prior checklist</b>', expires_at:new Date(Date.now()+60000).toISOString(),
+          own_reuse:window.__test.transferUsed
+        }] : []};
+        if (name === 'hpoe_outcome_transfer_targets') return { data: [] };
+        if (name === 'hpoe_change_outcome_transfer') {
+          if(args.p_transfer!=='transfer-1' || args.p_action!=='report_reuse') return {error:Error('Unexpected transfer action')};
+          window.__test.transferUsed = true;
+          return {};
+        }
         if (name === 'hpoe_my_reusable_outcomes') return {data:outcome && args.p_collaborations.includes(invite.id) ?
           [{...outcome, own_proposal:outcome.proposer === window.__test.actor,
             own_reuse:outcome.reusers.has(window.__test.actor), joint_reuse:outcome.reusers.size===2}] : []};
@@ -276,6 +287,25 @@ try {
     await click('Report that we reused this outcome');
     await waitText('Both members reported using this outcome');
     await waitText('write down what made the asset useful');
+    assert.equal(await run(`${panel}.textContent.includes('Reuse across collaborations')`), false);
+    await run(`window.HPOEOutcomeTransfer=true;${panel}.open=false;true`);
+    await app.sleep(100);
+    await open();
+    await waitText('Reuse across collaborations');
+    const openTransfer = () => run(`Array.from(${panel}.querySelectorAll('details')).find(d=>d.firstChild.textContent==='Reuse across collaborations').open=true;true`);
+    await openTransfer();
+    await waitText('No authorized reuse is available');
+    await run(`window.__test.transfer=true;${panel}.open=false;true`);
+    await app.sleep(100);
+    await open();
+    await openTransfer();
+    await waitText('<b>Fictional prior checklist</b>');
+    assert.equal(await run(`${panel}.querySelector('b') !== null`), false, 'transfer description is plain text');
+    await click('Report reuse in this collaboration');
+    await app.wait(`!${panel}.textContent.includes('Report reuse in this collaboration')`, 'transfer report refresh');
+    await openTransfer();
+    await waitText('You reported using this outcome here.');
+
     await run(`${panel}.querySelector('details').open=true;true`);
     await click('Withdraw this outcome');
     await waitText('Propose for shared reuse');

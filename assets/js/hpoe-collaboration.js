@@ -309,6 +309,7 @@
         else if (eligible && row.phase === 'started' && !settled && !ownConfirmed) button('Confirm we completed the first action', () => advance('confirm'));
         else if (ownConfirmed) paragraph(settled ? 'Both members confirmed the first action.' : 'You confirmed the first action.');
         if (settled && canRecordOutcome) renderOutcome(row, outcome);
+        if (root.HPOEOutcomeTransfer === true) renderOutcomeTransfer(row, outcome);
         const followUp = outcomeFollowUp(recipe.followUp, outcome);
         if (eligible && settled) paragraph('Possible next step: ' + followUp);
         if (eligible && row.peer_profile_id && row.phase === 'started') {
@@ -326,6 +327,86 @@
       }
       if (row.phase === 'declined') paragraph('The invitation was declined.');
       button('Remove for both members', () => advance('remove'));
+    }
+
+    function renderOutcomeTransfer(row, outcome) {
+      const disclosure = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = 'Reuse across collaborations';
+      const body = document.createElement('div');
+      disclosure.append(summary, body);
+      content.append(disclosure);
+
+      const scope = (recipe, date) => {
+        const title = recipes[recipe]?.title || 'Follow-on collaboration';
+        const created = new Date(date);
+        return Number.isFinite(created.getTime()) ? title + ' · ' + created.toLocaleString() : title;
+      };
+      disclosure.addEventListener('toggle', async () => {
+        if (!disclosure.open || !current()) return;
+        const feedback = document.createElement('p');
+        feedback.setAttribute('role', 'status');
+        feedback.textContent = 'Checking reuse permissions…';
+        body.replaceChildren(feedback);
+        try {
+          const [transfers, targets] = await Promise.all([
+            client.rpc('hpoe_my_outcome_transfers', { p_collaboration: row.id }),
+            eligible && outcome?.confirmed
+              ? client.rpc('hpoe_outcome_transfer_targets', { p_source: row.id }) : { data: [] }
+          ]);
+          if (!current() || !body.isConnected || !disclosure.open || !feedback.isConnected) return;
+          if (transfers.error || targets.error) throw Error('Reuse permissions unavailable');
+          const copy = text => {
+            const line = document.createElement('p');
+            line.textContent = text;
+            body.append(line);
+          };
+          feedback.textContent = '';
+          if (!transfers.data.length && !targets.data.length) copy('No authorized reuse is available for this collaboration.');
+          for (const transfer of transfers.data) {
+            const outgoing = transfer.direction === 'outgoing';
+            const active = Date.parse(transfer.expires_at) > Date.now();
+            const change = action => write(client.rpc('hpoe_change_outcome_transfer', {
+              p_transfer: transfer.transfer_id, p_action: action
+            }));
+            if (outgoing) {
+              copy('Reuse in ' + scope(transfer.target_recipe, transfer.target_created_at));
+              copy(!active ? 'Permission expired.' : transfer.source_confirmed ? 'Both source collaborators authorized reuse.' : 'Waiting for the other source collaborator to authorize reuse.');
+              if (eligible && active && !transfer.source_confirmed && !transfer.own_proposal) {
+                button('Authorize reuse in this collaboration', () => change('confirm'), body, feedback);
+              }
+            } else {
+              copy((transfer.outcome_kind === 'asset' ? 'Authorized asset: ' : 'Authorized capability: ') + transfer.description);
+              if (transfer.joint_reuse) copy('Both members reported using this outcome here.');
+              else if (transfer.own_reuse) copy('You reported using this outcome here.');
+              else if (eligible && row.jointly_confirmed) button('Report reuse in this collaboration', () => change('report_reuse'), body, feedback);
+            }
+            button('Withdraw this reuse permission', () => change('withdraw'), body, feedback);
+          }
+          if (targets.data.length) {
+            copy('Choose an accepted follow-on collaboration. Both source collaborators must authorize sharing with its members. Permission expires after 30 days and can be withdrawn.');
+            const label = document.createElement('label');
+            label.textContent = 'Follow-on collaboration ';
+            const select = document.createElement('select');
+            select.add(new Option('Choose a collaboration', ''));
+            for (const target of targets.data) select.add(new Option(scope(target.recipe, target.created_at), target.target_id));
+            label.append(select);
+            body.append(label);
+            button('Propose reuse for the selected collaboration', () => {
+              if (!select.value) {
+                feedback.textContent = 'Choose a follow-on collaboration.';
+                select.focus();
+                return;
+              }
+              return write(client.rpc('hpoe_propose_outcome_transfer', {
+                p_source: row.id, p_proposal: outcome.proposal_id, p_target: select.value
+              }));
+            }, body, feedback);
+          }
+        } catch {
+          if (current() && feedback.isConnected) feedback.textContent = 'Reuse permissions are unavailable.';
+        }
+      });
     }
 
     function renderOutcome(row, outcome) {
