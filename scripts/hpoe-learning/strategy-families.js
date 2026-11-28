@@ -23,7 +23,13 @@ const { outcomeFollowUp } = require('../../assets/js/hpoe-collaboration');
 const FAMILIES = Object.freeze({
   composition: { evidence: 'synthetic-simulation', measuresBenefit: true },
   propagation: { evidence: 'synthetic-simulation', measuresBenefit: true },
-  'follow-up': { evidence: 'fixed-fixture-alignment', measuresBenefit: false }
+  'follow-up': { evidence: 'fixed-fixture-alignment', measuresBenefit: false },
+  prerequisite: { evidence: 'synthetic-simulation', measuresBenefit: true },
+  'team-size': { evidence: 'synthetic-simulation', measuresBenefit: true },
+  'indirect-discovery': { evidence: 'synthetic-simulation', measuresBenefit: true },
+  branching: { evidence: 'synthetic-simulation', measuresBenefit: true },
+  convergence: { evidence: 'synthetic-simulation', measuresBenefit: true },
+  repeated: { evidence: 'synthetic-simulation', measuresBenefit: true }
 });
 
 class FamilyRegistry {

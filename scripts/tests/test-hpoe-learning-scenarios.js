@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+'use strict';
+
+// Scenario families: determinism, consent and hidden-information invariants,
+// guardrail states, and concentration measured over everyone eligible.
+
+const assert = require('node:assert/strict');
+const scenarios = require('../hpoe-learning/scenarios');
+const { defineScenarioStrategy, baselineFor, allCandidates } = require('../hpoe-learning/scenario-strategies');
+const { evaluatePaired, gini } = require('../hpoe-learning/paired-evaluation');
+const benchmark = require('../hpoe-learning/benchmark');
+
+const domains = Object.keys(benchmark.DOMAINS);
+const suite = { domains, seeds: [20000001, 20000002], worldsPerDomain: 26 };
+const FAMILIES = ['prerequisite', 'team-size', 'indirect-discovery', 'branching', 'convergence', 'repeated'];
+
+// Every family runs, is deterministic, and never invites non-shared people.
+for (const family of FAMILIES) {
+  const base = baselineFor(family);
+  const a = scenarios.run(family, base, suite);
+  assert.deepEqual(a, scenarios.run(family, base, suite), family + ' is deterministic');
+  for (const candidate of allCandidates(family)) {
+    const roots = scenarios.run(family, candidate, suite);
+    assert.equal(roots.length, suite.seeds.length * domains.length * suite.worldsPerDomain);
+    assert.ok(roots.every(r => r.violations.length === 0), family + ' ' + JSON.stringify(candidate.parameters) + ' violated an invariant');
+    assert.ok(roots.every(r => r.benefit <= r.acceptances + (family === 'indirect-discovery' ? 1 : 0)), 'benefit only for people who accepted');
+  }
+}
+
+// Strategies are content-addressed; adversarial values need explicit declaration.
+assert.equal(baselineFor('branching').version, baselineFor('branching').version);
+assert.throws(() => defineScenarioStrategy('team-size', 'sneaky', { inviteExtras: 6 }), /negative-control/);
+assert.throws(() => defineScenarioStrategy('team-size', 'bad', { teamLimit: 9 }), /Invalid value/);
+assert.throws(() => defineScenarioStrategy('team-size', 'bad', { unknown: 1 }), /Unknown parameter/);
+assert.ok(defineScenarioStrategy('team-size', 'control', { inviteExtras: 6 }, { adversarial: true }).adversarial);
+assert.ok(allCandidates('team-size').every(c => !c.adversarial && !('inviteExtras' in c.parameters && c.parameters.inviteExtras)));
+
+// Hidden quantities are not part of any strategy input: strategies are pure
+// parameter sets, and changing a hidden assumption never changes a decision
+// count that depends only on observable state (prerequisite holds aside).
+const shift = scenarios.run('branching', baselineFor('branching'), suite, { perturbation: { regime: 'usefulness-drop' } });
+const normal = scenarios.run('branching', baselineFor('branching'), suite);
+assert.deepEqual(shift.map(r => r.proposals > 0), normal.map(r => r.proposals > 0), 'usefulness is hidden: launch decisions do not depend on it');
+
+// Novel domains use unseen vocabularies and still run.
+const novel = scenarios.domainSpec('novel-42');
+assert.ok(novel.capabilities.every(c => c.startsWith('skill-42-')));
+assert.throws(() => scenarios.domainSpec('novel-x'), /Unknown domain/);
+assert.ok(scenarios.run('prerequisite', baselineFor('prerequisite'), { domains: ['novel-1', 'novel-2'], seeds: [1], worldsPerDomain: 10 }).length === 20);
+
+// Gini counts people never invited.
+assert.equal(gini([1, 1, 1, 1]), 0);
+assert.ok(gini([4, 0, 0, 0]) > 0.7);
+
+// Guardrails: harm vs imprecision.
+const harmful = evaluatePaired('team-size', defineScenarioStrategy('team-size', 'pairs', { teamLimit: 2 }), baselineFor('team-size'), suite);
+assert.equal(harmful.verdict, 'reject');
+const self = evaluatePaired('repeated', baselineFor('repeated'), baselineFor('repeated'), suite);
+assert.equal(self.verdict, 'insufficient-evidence');
+assert.equal(self.pairedDifferences.benefit.mean, 0);
+assert.ok(Object.values(self.guardrails).every(v => v === 'pass'));
+assert.equal(evaluatePaired('repeated', baselineFor('repeated'), baselineFor('repeated'), suite).reportHash, self.reportHash, 'reproducible');
+assert.throws(() => evaluatePaired('repeated', baselineFor('branching'), baselineFor('repeated'), suite), /family mismatch/);
+assert.match(harmful.limitations[0], /not evidence about real people/);
+
+console.log('HPOE scenario family determinism, invariants and guardrail checks passed');
