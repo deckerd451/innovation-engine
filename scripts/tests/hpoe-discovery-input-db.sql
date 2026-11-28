@@ -2,6 +2,13 @@ BEGIN;
 INSERT INTO auth.users SELECT ('00000000-0000-4000-8000-00000000000' || n)::uuid FROM generate_series(1,4) n;
 INSERT INTO public.hpoe_audience SELECT id FROM auth.users;
 INSERT INTO public.hpoe_opt_in SELECT id FROM auth.users;
+INSERT INTO public.community (id,user_id,name,skills)
+SELECT ('10000000-0000-4000-8000-00000000000' || n)::uuid,
+  ('00000000-0000-4000-8000-00000000000' || n)::uuid,'Synthetic member',
+  CASE WHEN n=1 THEN ARRAY['teaching'] ELSE ARRAY['planning'] END
+FROM generate_series(1,4) n;
+INSERT INTO public.connections VALUES
+ ('10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002','accepted');
 INSERT INTO public.hpoe_collaboration (id, initiator, invitee, recipe, phase, initiator_confirmed, invitee_confirmed, created_at) VALUES
  ('20000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000003','garden','started',true,true,now()-interval '1 day'),
  ('20000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','workshop','accepted',false,false,now());
@@ -57,10 +64,11 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   PERFORM set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
   IF NOT EXISTS (SELECT FROM public.hpoe_get_discovery_input(target) d WHERE NOT own_input AND approved_at IS NULL
-    AND scoped_outcomes->0->>'kind' = 'worksheet' AND NOT (d.input ? 'outcomeResources')) THEN
+    AND scoped_outcomes->0->>'kind' = 'worksheet' AND NOT (d.input ? 'outcomeResources')
+    AND participant_capabilities @> '[{"own":false,"skills":["teaching"]}]') THEN
     RAISE EXCEPTION 'Safe review projection missing';
   END IF;
-  IF EXISTS (SELECT FROM public.hpoe_get_discovery_input(target) d WHERE row_to_json(d)::text LIKE '%Sensitive description%') THEN
+  IF EXISTS (SELECT FROM public.hpoe_get_discovery_input(target) d WHERE row_to_json(d)::text LIKE '%Sensitive description%' OR row_to_json(d)::text LIKE '%Synthetic member%') THEN
     RAISE EXCEPTION 'Source description leaked to discovery snapshot';
   END IF;
   PERFORM public.hpoe_change_discovery_input(target,'approve',NULL,first);

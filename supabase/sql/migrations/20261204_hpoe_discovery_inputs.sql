@@ -106,7 +106,7 @@ BEGIN
       SELECT FROM jsonb_array_elements(COALESCE(p_input->'outcomeResources','[]'::jsonb)) AS item(value)
       WHERE NOT EXISTS (SELECT FROM public.hpoe_my_outcome_transfers(p_collaboration) t
         WHERE t.transfer_id = (item.value->>'transferId')::uuid
-          AND t.direction = 'incoming' AND t.source_confirmed AND t.outcome_kind = 'asset')
+          AND t.direction = 'incoming' AND t.source_confirmed)
     ) THEN RAISE EXCEPTION 'Discovery input references unavailable evidence' USING ERRCODE = '42501'; END IF;
     IF p_revision IS NULL THEN
       INSERT INTO public.hpoe_discovery_input AS existing (collaboration_id, author, input, expires_at)
@@ -135,15 +135,25 @@ END;
 $$;
 
 CREATE FUNCTION public.hpoe_get_discovery_input(p_collaboration uuid)
-RETURNS TABLE (revision uuid, input jsonb, own_input boolean, approved_at timestamptz, expires_at timestamptz, scoped_outcomes jsonb)
+RETURNS TABLE (revision uuid, input jsonb, own_input boolean, approved_at timestamptz, expires_at timestamptz, scoped_outcomes jsonb, participant_capabilities jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT d.revision, d.input - 'outcomeResources', d.author = auth.uid(), d.approved_at, d.expires_at,
     COALESCE((SELECT jsonb_agg(jsonb_build_object(
-      'kind', item.value->>'kind', 'transferId', t.transfer_id, 'expiresAt', t.expires_at))
+      'kind', item.value->>'kind', 'transferId', t.transfer_id, 'outcomeKind', t.outcome_kind, 'expiresAt', t.expires_at))
       FROM jsonb_array_elements(COALESCE(d.input->'outcomeResources','[]'::jsonb)) item(value)
       JOIN public.hpoe_my_outcome_transfers(p_collaboration) t
         ON t.transfer_id = (item.value->>'transferId')::uuid
-        AND t.direction = 'incoming' AND t.source_confirmed AND t.outcome_kind = 'asset'), '[]'::jsonb)
+        AND t.direction = 'incoming' AND t.source_confirmed), '[]'::jsonb),
+    COALESCE((SELECT jsonb_agg(jsonb_build_object('own', member.user_id = auth.uid(), 'skills', to_jsonb(member.skills)))
+      FROM public.community member
+      WHERE member.user_id IN (c.initiator, c.invitee)
+        AND member.is_hidden IS NOT TRUE AND member.is_disabled IS NOT TRUE
+        AND (member.user_id = auth.uid() OR EXISTS (
+          SELECT FROM public.community viewer JOIN public.connections edge ON edge.status = 'accepted'
+            AND ((edge.from_user_id = viewer.id AND edge.to_user_id = member.id)
+              OR (edge.to_user_id = viewer.id AND edge.from_user_id = member.id))
+          WHERE viewer.user_id = auth.uid() AND viewer.is_hidden IS NOT TRUE AND viewer.is_disabled IS NOT TRUE
+        ))), '[]'::jsonb)
   FROM public.hpoe_discovery_input d
   JOIN public.hpoe_collaboration c ON c.id = d.collaboration_id
   WHERE c.id = p_collaboration AND c.phase IN ('accepted', 'started')
