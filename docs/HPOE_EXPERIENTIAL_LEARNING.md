@@ -84,6 +84,18 @@ Trust boundary: without an `integrityKey`, the hash chains detect accidental cor
   - Current synthetic result: after-confirmation follow-on is promote-eligible against no follow-on (+0.010 benefit per source objective). It passes independent validation on held-out seeds and two usefulness-prior perturbations, and is activated in the offline propagation registry only. After-joint-reuse fires about 40% as often, and its effect is not distinguishable at this size.
 - **follow-up** (#404 fixtures): recorded as `fixture-aligned`. Activation is refused because fixture alignment does not measure developmental benefit.
 
+## Independent review of #412 (2026-11-28)
+
+A second reviewer agent confirmed seven defects. It also verified that propagation strategies never see hidden usefulness, that the Newcombe, Wilson and sample-size formulas are correct, and that the contract's schema semantics are accurate. All seven are fixed, with tests:
+
+1. An analyst could pass a looser α or minimum cell, and a caller could supply its own "frozen" protocol. Parameters now come only from the plan, and `decide()` checks the module's own frozen plan.
+2. Withdrawals cascade-delete, so Manski bounds were degenerate. A non-cascading assignment ledger now supplies per-arm withdrawal counts, and they must reconcile with the snapshot.
+3. The 30-day endpoint was unmeasurable. The contract now adds outcome and reuse timestamps, and the adapter computes the window.
+4. Fixture mode accepted real UUIDs with unkeyed hashes. All modes now reject UUID-shaped references in any format, and fixture mode requires `fixture-` references.
+5. Arm-dependent eligibility. Randomization now happens before composition, with consent-restricted candidate pools in both arms.
+6. Robustness checks could be gamed with near-zero or duplicate perturbations, here and in the #407 validator. Each perturbation now needs magnitude ≥ 0.2 and a distinct seed.
+7. Lenient harm rules. A recipe point estimate below −0.05 now blocks support, and declines use the wider of the Newcombe and cluster-bootstrap intervals.
+
 ## Path to consented real evidence (not implemented; needs coordination)
 
 See `docs/HPOE_EXPERIENCE_DATA_CONTRACT.md` (proposed, awaiting Work) and `docs/HPOE_REAL_OUTCOME_PROTOCOL.md` (draft, unfrozen).

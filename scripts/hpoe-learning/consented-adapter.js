@@ -13,9 +13,10 @@ const { createHmac } = require('node:crypto');
 const { sha256 } = require('./common');
 
 const RECIPES = { garden: 'community-garden', workshop: 'coding-workshop', 'resource-guide': 'resource-guide' };
-const ROW_KEYS = new Set(['collaborationRef', 'createdAt', 'recipe', 'phase', 'initiatorRef', 'inviteeRef', 'initiatorConfirmed',
+const ROW_KEYS = new Set(['collaborationRef', 'createdAt', 'acceptedAt', 'recipe', 'phase', 'initiatorRef', 'inviteeRef', 'initiatorConfirmed',
   'inviteeConfirmed', 'strategyVersion', 'evaluationArm', 'outcome', 'followOnOf', 'consent']);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Any UUID-like value, however formatted (hyphens, braces, urn prefix, bare hex).
+const looksLikeRawId = ref => /^(?:urn:uuid:)?\{?[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}\}?$/i.test(String(ref).trim());
 
 function hasForbiddenKey(value) {
   if (!value || typeof value !== 'object') return false;
@@ -46,9 +47,12 @@ function episodesFromSnapshot(rows, { mode, key, consentVersion, now }) {
         !['invited', 'accepted', 'started', 'declined'].includes(row.phase) || !Number.isFinite(Date.parse(row.createdAt))) {
       report.excluded.invalidRow++; continue;
     }
-    if (mode === 'consented-real' && [row.initiatorRef, row.inviteeRef, row.collaborationRef].some(ref => UUID.test(ref || ''))) {
-      // Real snapshots must already be pseudonymized in the database; raw
-      // UUIDs indicate a misconfigured export.
+    const refs = [row.initiatorRef, row.inviteeRef, row.collaborationRef];
+    // Real snapshots must already be pseudonymized in the database; a raw ID
+    // indicates a misconfigured export. Fixture mode accepts only explicit
+    // fixture references, so real IDs can never be labelled synthetic.
+    if (refs.some(ref => typeof ref !== 'string' || looksLikeRawId(ref)) ||
+        (mode === 'synthetic-fixture' && refs.some(ref => !/^fixture-[a-z0-9-]{1,60}$/.test(ref)))) {
       report.excluded.invalidRow++; continue;
     }
     const created = Date.parse(row.createdAt);
@@ -73,6 +77,13 @@ function episodesFromSnapshot(rows, { mode, key, consentVersion, now }) {
       ? row.strategyVersion : 'unattributed@legacy';
     const features = { followOn: Boolean(row.followOnOf), followOnSourceConfirmed: row.followOnOf?.sourceIncluded === true && row.followOnOf.sourceConfirmed === true };
     if (row.evaluationArm === 'control' || row.evaluationArm === 'candidate') features.evaluationArm = row.evaluationArm;
+    // Primary endpoint timing: joint reuse within 30 days of acceptance. Only
+    // computed when the contract's timestamps are present.
+    const acceptedAt = Date.parse(row.acceptedAt);
+    const reuseTimes = [Date.parse(outcome?.initiatorReuseAt), Date.parse(outcome?.inviteeReuseAt)];
+    if (Number.isFinite(acceptedAt)) {
+      features.jointReuseWithin30Days = confirmed && reuseTimes.every(t => Number.isFinite(t) && t >= acceptedAt && t - acceptedAt <= 30 * 86400000);
+    }
     report.episodes.push({
       id: 'ep-' + pseudonym(row.collaborationRef).slice(2),
       recordedAt: new Date(created).toISOString(),

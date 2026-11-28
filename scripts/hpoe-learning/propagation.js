@@ -23,7 +23,7 @@ const benchmark = require('./benchmark');
 const strategies = require('./strategies');
 const { draw, digest, bootstrapMean, rng, round, hashSeed } = require('./common');
 const { checkSeeds } = require('./evaluation');
-const { lintConclusions } = require('./validation');
+const { lintConclusions, MIN_PERTURBATION_MAGNITUDE } = require('./validation');
 
 const PARAMETER_SPACE = {
   followOnPolicy: ['never', 'after-confirmation', 'after-joint-reuse'],
@@ -194,8 +194,8 @@ function validatePropagation({ candidate, baseline, primary, validationSeeds, va
   if (reproduction.verdict !== 'promote-eligible') failures.push('reproduced primary verdict ' + reproduction.verdict);
   const heldOut = evaluatePropagation(candidate, baseline, { ...suite, seeds: validationSeeds }, { label: 'held-out' });
   if (heldOut.verdict !== 'promote-eligible') failures.push('held-out verdict ' + heldOut.verdict);
-  const valid = perturbations.filter(p => Number.isSafeInteger(p?.seed) && p.magnitude > 0);
-  if (valid.length < 2) failures.push('at least 2 distinct non-zero perturbations are required');
+  const valid = perturbations.filter(p => Number.isSafeInteger(p?.seed) && p.magnitude >= MIN_PERTURBATION_MAGNITUDE);
+  if (valid.length < 2 || new Set(valid.map(p => p.seed)).size !== valid.length) failures.push('at least 2 distinct perturbations of magnitude >= ' + MIN_PERTURBATION_MAGNITUDE + ' are required');
   const robustness = valid.map(perturbation => evaluatePropagation(candidate, baseline, { ...suite, seeds: validationSeeds }, { perturbation, label: 'perturbed' }));
   for (const report of robustness) if (report.verdict !== 'promote-eligible') failures.push(report.verdict + ' under perturbation seed ' + report.perturbation.seed);
   const unsupported = lintConclusions(conclusions, primary.evidence);

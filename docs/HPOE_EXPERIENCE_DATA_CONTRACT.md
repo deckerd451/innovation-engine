@@ -33,21 +33,43 @@ ALTER TABLE public.hpoe_collaboration
 -- Transition times, so consent can be checked at event time and outcomes timed.
 ALTER TABLE public.hpoe_collaboration
   ADD COLUMN accepted_at timestamptz, ADD COLUMN started_at timestamptz, ADD COLUMN jointly_confirmed_at timestamptz;
+
+-- Outcome and reuse times: the primary endpoint is "within 30 days of acceptance".
+ALTER TABLE public.hpoe_reusable_outcome
+  ADD COLUMN confirmed_at timestamptz, ADD COLUMN initiator_reuse_at timestamptz, ADD COLUMN invitee_reuse_at timestamptz;
+ALTER TABLE public.hpoe_outcome_transfer
+  ADD COLUMN target_initiator_reuse_at timestamptz, ADD COLUMN target_invitee_reuse_at timestamptz;
+
+-- Assignment ledger. Collaborations cascade-delete on opt-out, so withdrawals
+-- would otherwise vanish and could not be counted per arm. The ledger holds
+-- no person: arm, recipe and time only; the link is nulled on deletion.
+CREATE TABLE public.hpoe_evaluation_assignment (
+  request_ref text PRIMARY KEY,                -- keyed HMAC of the suggestion request
+  protocol_hash text NOT NULL,
+  arm text NOT NULL CHECK (arm IN ('control', 'candidate')),
+  recipe text NOT NULL,
+  assigned_at timestamptz NOT NULL DEFAULT now(),
+  collaboration_id uuid REFERENCES public.hpoe_collaboration(id) ON DELETE SET NULL,
+  withdrawn boolean NOT NULL DEFAULT false     -- set when the linked collaboration or a member's consent is removed
+);
 ```
 
-Operator-only extraction (shape only): `hpoe_learning_snapshot(p_key_id uuid)` returns the rows below for collaborations whose participants both hold unexpired consent with `granted_at <= created_at`. It returns nothing else.
+**Randomization happens before composition (from the #412 review).** If arms were assigned after a strategy chose an invitee, a strategy that tends to pick consenting members would change who is analysed. So, during an evaluation, the candidate query used by *both* arms (`hpoe_candidates` or its successor) must be restricted to members holding valid learning consent. The arm is drawn per suggestion request, before composition. Requests where a strategy proposes nobody still count, as non-success.
+
+Operator-only extraction (shape only): `hpoe_learning_snapshot(p_key_id uuid)` returns per-arm ledger totals (`assigned`, `withdrawn`) and the rows below for collaborations whose participants both hold unexpired consent with `granted_at <= created_at`. It returns nothing else.
 
 ## Snapshot row shape (consumer contract)
 
 ```json
 {
-  "collaborationRef": "hmac", "createdAt": "ISO", "recipe": "garden|workshop|resource-guide",
+  "collaborationRef": "hmac", "createdAt": "ISO", "acceptedAt": "ISO|null", "recipe": "garden|workshop|resource-guide",
   "phase": "invited|accepted|started|declined",
   "initiatorRef": "hmac", "inviteeRef": "hmac",
   "initiatorConfirmed": true, "inviteeConfirmed": true,
   "strategyVersion": "name@hash|null", "evaluationArm": "control|candidate|null",
-  "outcome": null | { "kind": "asset|capability", "confirmed": true, "proposerIsInitiator": true,
-                      "initiatorReportedReuse": true, "inviteeReportedReuse": false },
+  "outcome": null | { "kind": "asset|capability", "confirmed": true, "proposerIsInitiator": true, "confirmedAt": "ISO",
+                      "initiatorReportedReuse": true, "inviteeReportedReuse": false,
+                      "initiatorReuseAt": "ISO|null", "inviteeReuseAt": "ISO|null" },
   "followOnOf": null | { "sourceIncluded": true, "sourceConfirmed": true,
                          "targetInitiatorReuse": false, "targetInviteeReuse": false, "expired": false },
   "consent": { "initiator": { "version": "v1", "grantedAt": "ISO", "expiresAt": "ISO" },
@@ -69,6 +91,7 @@ Operator-only extraction (shape only): `hpoe_learning_snapshot(p_key_id uuid)` r
 | participant `developmentalOutcome` | outcome confirmed **and** that participant reported reuse |
 | participant `confirmation` | `independent` only when the outcome was confirmed and **both** participants reported reuse (each corroborates the other); `self` when only that participant reported; else `none` |
 | `features.followOn` / `features.followOnSourceConfirmed` | `followOnOf` |
+| `features.jointReuseWithin30Days` | both reuse times within 30 days of `acceptedAt` (only when timestamps exist) |
 
 The participant `developmentalOutcome` ignores the outcome `kind`, so an asset and a capability count the same.
 
@@ -87,3 +110,5 @@ The participant `developmentalOutcome` ignores the outcome `kind`, so an asset a
 4. HMAC in the database through Vault (preferred) or in the operator's environment through this adapter?
 5. Is the minimum reporting cohort of 10 per cell acceptable for the pilot scale, or should reports wait for larger cells?
 6. Who reviews consent wording, and is a direct developmental instrument in scope for the pilot?
+7. Can the candidate query be restricted to consenting members during an evaluation, and can the assignment ledger mark withdrawals through a trigger on collaboration deletion and consent deletion?
+8. References must already be pseudonymized in the database. The adapter rejects any UUID-shaped reference in any format.

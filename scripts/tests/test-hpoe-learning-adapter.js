@@ -11,8 +11,8 @@ const { analyze } = require('../hpoe-learning/patterns');
 const now = '2026-11-28T00:00:00Z';
 const consent = { version: 'v1', grantedAt: '2026-10-01T00:00:00Z', expiresAt: '2027-10-01T00:00:00Z' };
 const row = (id, overrides = {}) => ({
-  collaborationRef: 'collab-' + id, createdAt: '2026-11-01T00:00:00Z', recipe: 'garden', phase: 'started',
-  initiatorRef: 'member-a' + id, inviteeRef: 'member-b' + id, initiatorConfirmed: true, inviteeConfirmed: true,
+  collaborationRef: 'fixture-collab-' + id, createdAt: '2026-11-01T00:00:00Z', recipe: 'garden', phase: 'started',
+  initiatorRef: 'fixture-member-a' + id, inviteeRef: 'fixture-member-b' + id, initiatorConfirmed: true, inviteeConfirmed: true,
   strategyVersion: 'compose-baseline@b1b17e39968f', evaluationArm: 'control',
   outcome: { kind: 'asset', confirmed: true, proposerIsInitiator: true, initiatorReportedReuse: true, inviteeReportedReuse: true },
   followOnOf: null, consent: { initiator: consent, invitee: consent }, ...overrides
@@ -39,11 +39,22 @@ assert.equal(episodes[0].features.evaluationArm, 'control');
 assert.ok(episodes.every(e => e.provenance === 'synthetic'));
 for (const e of episodes) for (const p of e.participants) assert.match(p.ref, /^u-[a-f0-9]{24}$/);
 assert.ok(!JSON.stringify(episodes).includes('member-a1'), 'raw refs never emitted');
+// Fixture mode refuses anything that is not an explicit fixture reference.
+assert.equal(episodesFromSnapshot([row(6, { initiatorRef: '123e4567-e89b-12d3-a456-426614174000' })], options).excluded.invalidRow, 1);
+assert.equal(episodesFromSnapshot([row(7, { initiatorRef: 'member-a7' })], options).excluded.invalidRow, 1);
 
 // Episodes satisfy the memory's validation and pattern recognition's outcome.
 const memory = new ExperienceMemory({ minCohort: 1 });
 assert.equal(memory.record(episodes).accepted, 5);
 assert.equal(analyze(memory.query({ provenance: 'synthetic', now }), { minSupport: 1 }).length > 0, true);
+
+// Endpoint timing uses the contract's timestamps.
+const timed = (days) => row(40 + days, { acceptedAt: '2026-11-01T00:00:00Z', outcome: { kind: 'asset', confirmed: true, proposerIsInitiator: true,
+  initiatorReportedReuse: true, inviteeReportedReuse: true, initiatorReuseAt: '2026-11-05T00:00:00Z', inviteeReuseAt: new Date(Date.parse('2026-11-01T00:00:00Z') + days * 86400000).toISOString() } });
+const [within, late] = episodesFromSnapshot([timed(20), timed(40)], options).episodes;
+assert.equal(within.features.jointReuseWithin30Days, true);
+assert.equal(late.features.jointReuseWithin30Days, false);
+assert.equal('jointReuseWithin30Days' in episodes[0].features, false, 'not computed without timestamps');
 
 // Pair consent: either member lacking valid consent excludes the episode.
 const lacking = [
@@ -66,8 +77,9 @@ assert.deepEqual(bad.excluded, { missingConsent: 0, invalidRow: 2, forbiddenCont
 // Real mode needs an operator key and refuses raw UUIDs (export must be pseudonymized).
 assert.throws(() => episodesFromSnapshot([row(30)], { ...options, mode: 'consented-real' }), /HMAC key/);
 const key = 'operator-key-'.padEnd(40, 'x');
-const raw = row(31, { initiatorRef: '123e4567-e89b-12d3-a456-426614174000' });
-assert.equal(episodesFromSnapshot([raw], { ...options, mode: 'consented-real', key }).excluded.invalidRow, 1);
+for (const rawId of ['123e4567-e89b-12d3-a456-426614174000', '123e4567e89b12d3a456426614174000', '{123e4567-e89b-12d3-a456-426614174000}', 'urn:uuid:123e4567-e89b-12d3-a456-426614174000']) {
+  assert.equal(episodesFromSnapshot([row(31, { initiatorRef: rawId })], { ...options, mode: 'consented-real', key }).excluded.invalidRow, 1, rawId);
+}
 const real = episodesFromSnapshot([row(32)], { ...options, mode: 'consented-real', key }).episodes[0];
 assert.equal(real.provenance, 'consented-real');
 assert.match(real.consent.recordRef, /^consent-v1$/);

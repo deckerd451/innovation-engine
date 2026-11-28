@@ -11,9 +11,10 @@ const { rng } = require('../hpoe-learning/common');
 // Preregistration: analysis is disabled until frozen and matching.
 assert.equal(P.PROTOCOL.status, 'draft-unfrozen');
 assert.throws(() => P.assertFrozen(P.protocolHash()), /not frozen/);
-const frozen = { ...P.PROTOCOL, status: 'frozen' };
-assert.doesNotThrow(() => P.assertFrozen(P.protocolHash(frozen), frozen));
-assert.throws(() => P.assertFrozen(P.protocolHash(frozen), { ...frozen, primaryEndpoint: 'acceptances' }), /differs/);
+// A caller cannot substitute its own "frozen" protocol.
+const fake = { ...P.PROTOCOL, status: 'frozen' };
+assert.throws(() => P.assertFrozen(P.protocolHash(fake), fake), /not frozen/);
+assert.ok(Object.isFrozen(P.PROTOCOL));
 assert.ok(P.PROTOCOL.excludedEndpoints.includes('acceptances'));
 assert.match(P.PROTOCOL.primaryEndpoint, /PROXY/);
 
@@ -39,46 +40,81 @@ const otherKey = Array.from({ length: 4000 }, (_, i) => P.assignArm('proposal-' 
 const agreement = arms.filter((a, i) => a === otherKey[i]).length / arms.length;
 assert.ok(agreement > 0.46 && agreement < 0.54, 'unpredictable without the key');
 
-function simulate({ effect, n = 2 * P.requiredEnrolment().perArm, withdrawal = 0.03, seed = 3, clusters = 300 }) {
+// Returns the consent-filtered snapshot (withdrawn units absent) and the
+// non-cascading assignment ledger, as the contract specifies.
+function simulate({ effect, n = 2 * P.requiredEnrolment().perArm, withdrawal = 0.03, seed = 3, clusters = 300, recipeEffect = {} }) {
   const next = rng(seed);
-  return Array.from({ length: n }, (_, i) => {
+  const ledger = { candidate: { assigned: 0, withdrawn: 0 }, control: { assigned: 0, withdrawn: 0 } };
+  const units = [];
+  for (let i = 0; i < n; i++) {
     const arm = P.assignArm('sim-' + seed + '-' + i, key);
-    return { arm, cluster: 'c' + (i % clusters), recipe: ['garden', 'workshop', 'resource-guide'][i % 3],
-      primary: next() < 0.10 + (arm === 'candidate' ? effect : 0), declined: next() < 0.3, withdrawn: next() < withdrawal };
-  });
+    const recipe = ['garden', 'workshop', 'resource-guide'][i % 3];
+    const unit = { arm, cluster: 'c' + (i % clusters), recipe,
+      primary: next() < 0.10 + (arm === 'candidate' ? effect + (recipeEffect[recipe] || 0) : 0), declined: next() < 0.3 };
+    ledger[arm].assigned++;
+    if (next() < withdrawal) ledger[arm].withdrawn++; else units.push(unit);
+  }
+  return { units, ledger };
 }
+const analyze = sim => P.analyzeITT(sim.units, { ledger: sim.ledger });
+const rule = (analysis, matched = true) => P.applyDecisionRule(analysis, { validationMatched: matched });
 
 // Recovers a known positive effect and supports it for release review only.
-const positive = P.analyzeITT(simulate({ effect: 0.10 }));
+const positiveSim = simulate({ effect: 0.10 });
+const positive = analyze(positiveSim);
 assert.ok(positive.primary.interval[0] < 0.10 && positive.primary.interval[1] > 0.10, 'interval covers truth');
-const supported = P.decide(positive, { validationMatched: true });
+const supported = rule(positive);
 assert.equal(supported.decision, 'candidate-supported-for-release-review');
 assert.match(supported.note, /No outcome of this protocol promotes/);
-assert.equal(P.decide(positive, { validationMatched: false }).decision, 'inconclusive');
+assert.equal(rule(positive, false).decision, 'inconclusive');
+// The real decision path refuses while the protocol is unfrozen.
+assert.throws(() => P.decide(positive, { recordedHash: P.protocolHash(), validationMatched: true }), /not frozen/);
+// Analysis parameters cannot be loosened by the caller.
+const loosened = P.analyzeITT(positiveSim.units, { ledger: positiveSim.ledger, alpha: 0.6, minimumCell: 1 });
+assert.equal(loosened.alpha, 0.05);
+assert.equal(loosened.minimumCell, 10);
+assert.equal(rule({ ...positive, alpha: 0.6 }).decision, 'inconclusive', 'tampered analysis parameters are refused');
+// Ledger is required and must reconcile with the snapshot.
+assert.equal(P.analyzeITT(positiveSim.units).suppressed, true);
+const mismatched = P.analyzeITT(positiveSim.units, { ledger: { ...positiveSim.ledger, control: { assigned: positiveSim.ledger.control.assigned + 50, withdrawn: positiveSim.ledger.control.withdrawn } } });
+assert.equal(mismatched.reconciled, false);
+assert.match(rule(mismatched).reasons.join(), /ledger does not reconcile/);
 
 // Null effect: not supported, across several seeds.
 for (const seed of [11, 12, 13, 14, 15]) {
-  assert.notEqual(P.decide(P.analyzeITT(simulate({ effect: 0, seed })), { validationMatched: true }).decision, 'candidate-supported-for-release-review');
+  assert.notEqual(rule(analyze(simulate({ effect: 0, seed }))).decision, 'candidate-supported-for-release-review');
 }
 // Harm is detected.
-assert.equal(P.decide(P.analyzeITT(simulate({ effect: -0.07, seed: 21 })), { validationMatched: true }).decision, 'harm');
+assert.equal(rule(analyze(simulate({ effect: -0.07, seed: 21 }))).decision, 'harm');
+// A recipe with a harmful point estimate blocks support even if overall benefit is clear.
+const recipeHarm = analyze(simulate({ effect: 0.2, seed: 22, recipeEffect: { workshop: -0.27 } }));
+assert.ok(recipeHarm.primary.interval[0] > 0);
+assert.match(rule(recipeHarm).reasons.join(), /recipe shows possible harm/);
 
 // Heavier withdrawal widens bounds; heavy withdrawal blocks support.
-const light = P.analyzeITT(simulate({ effect: 0.10, withdrawal: 0.02, seed: 31 }));
-const heavy = P.analyzeITT(simulate({ effect: 0.10, withdrawal: 0.25, seed: 31 }));
+const light = analyze(simulate({ effect: 0.10, withdrawal: 0.02, seed: 31 }));
+const heavy = analyze(simulate({ effect: 0.10, withdrawal: 0.25, seed: 31 }));
 assert.ok(heavy.withdrawal.bounds[1] - heavy.withdrawal.bounds[0] > light.withdrawal.bounds[1] - light.withdrawal.bounds[0]);
-assert.notEqual(P.decide(heavy, { validationMatched: true }).decision, 'candidate-supported-for-release-review');
+assert.notEqual(rule(heavy).decision, 'candidate-supported-for-release-review');
 
 // Small cells are suppressed.
-const tiny = P.analyzeITT(simulate({ effect: 0.1, n: 14, clusters: 14 }));
+const tiny = analyze(simulate({ effect: 0.1, n: 14, clusters: 14 }));
 assert.equal(tiny.suppressed, true);
 assert.ok(Object.values(tiny.counts).every(arm => Object.values(arm).every(v => v === null || v >= 10)));
-assert.equal(P.decide(tiny, { validationMatched: true }).decision, 'inconclusive');
+assert.equal(rule(tiny).decision, 'inconclusive');
 
 // Clustering: highly correlated clusters give a wider interval than independent units.
-const correlated = simulate({ effect: 0.1, seed: 41, clusters: 30 }).map((u, i, all) => ({ ...u, primary: all[i - (i % 30)]?.primary ?? u.primary }));
-const independent = P.analyzeITT(simulate({ effect: 0.1, seed: 41 }));
-const clustered = P.analyzeITT(correlated);
+// Every unit in a cluster (per arm) shares one outcome draw.
+const base41 = simulate({ effect: 0.1, seed: 41, clusters: 30 });
+const clusterNext = rng(42);
+const shared = new Map();
+const correlated = { ...base41, units: base41.units.map(u => {
+  const id = u.cluster + ':' + u.arm;
+  if (!shared.has(id)) shared.set(id, clusterNext() < 0.10 + (u.arm === 'candidate' ? 0.1 : 0));
+  return { ...u, primary: shared.get(id) };
+}) };
+const independent = analyze(simulate({ effect: 0.1, seed: 41 }));
+const clustered = analyze(correlated);
 assert.ok(clustered.primary.clusterBootstrap[1] - clustered.primary.clusterBootstrap[0] >= independent.primary.clusterBootstrap[1] - independent.primary.clusterBootstrap[0]);
 
 // IPW removes measured confounding; it is labelled hypothesis-generating.

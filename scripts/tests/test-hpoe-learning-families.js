@@ -47,6 +47,8 @@ const v = extra => propagation.validatePropagation({ candidate: confirm, baselin
 assert.match(v({ validator: 'e' }).failures.join(), /not independent/);
 assert.match(v({ validationSeeds: [701, 760] }).failures.join(), /overlap/);
 assert.match(v({ perturbations: [] }).failures.join(), /perturbations/);
+assert.match(v({ perturbations: [{ seed: 1, magnitude: 0.3 }, { seed: 1, magnitude: 0.3 }] }).failures.join(), /perturbations/);
+assert.match(v({ perturbations: [{ seed: 1, magnitude: 1e-9 }, { seed: 2, magnitude: 1e-9 }] }).failures.join(), /perturbations/);
 assert.equal(v({ primary: { ...report, verdict: 'promote-eligible', checks: {} } }).reproduced, false);
 assert.match(v({ conclusions: ['This proves real people benefit from propagation.'] }).failures.join(), /unsupported/);
 

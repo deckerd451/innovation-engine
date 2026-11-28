@@ -12,9 +12,9 @@ Estimand: intention-to-treat risk difference (candidate − control) over all ra
 
 ## 2. Population, unit and assignment
 
-- **Eligible:** proposals where both proposed members hold valid learning consent *before* the proposal is generated. Designated synthetic accounts are excluded.
-- **Unit:** the generated proposal, clustered by initiator pseudonym. Repeated proposers are handled by a cluster bootstrap.
-- **Assignment:** 1:1 by keyed HMAC of the proposal reference (`assignArm`), computed when the proposal is generated. The operator holds the key, so neither agents nor members can predict or choose arms. Arm and strategy version are stored with the collaboration (proposed `evaluation_arm` and `strategy_version`).
+- **Eligible:** suggestion requests from members with valid learning consent. In **both** arms the candidate pool is restricted to consenting members *before* composition, so the arm cannot change who is eligible. Designated synthetic accounts are excluded.
+- **Unit:** the suggestion request, clustered by initiator pseudonym. Every randomized request is analysed: if a strategy proposes nobody, or the invitation is declined, the request counts as a non-success.
+- **Assignment:** 1:1 by keyed HMAC of the request reference (`assignArm`), computed before composition. The operator holds the key, so neither agents nor members can predict or choose arms. Each assignment is recorded in a non-cascading ledger (arm, recipe, time; no person) so withdrawals remain countable per arm.
 - **Ethics of arms:** both arms use only behaviours already acceptable in production. They differ in composition and timing, never in consent, privacy or voluntariness. Every invitation remains voluntary, and declining has no consequence.
 
 ## 3. Endpoints
@@ -43,10 +43,12 @@ There is one interim look at 50% enrolment, **for harm only**. Enrolment stops i
 
 ## 5. Bias and uncertainty
 
-- **Uncertainty:** Newcombe hybrid score interval and initiator-cluster bootstrap. The reported interval is the wider of the two. Recipe subgroups are reported with intervals and are not used to claim benefit.
+- **Uncertainty:** Newcombe hybrid score interval and initiator-cluster bootstrap. For both the primary endpoint and declines, the reported interval is the wider of the two.
+- **Recipe subgroups:** reported with intervals and never used to claim benefit. Any assessed recipe with a point estimate below −0.05, or an interval entirely below zero, blocks support. Suppressed recipes are reported as unassessed.
+- **Fixed parameters:** analysis α and the minimum cell come only from the frozen plan; there are no caller overrides. The real decision function refuses to run unless the module's own plan is frozen and matches the recorded hash.
 - **Selection bias:** randomization happens only after consent, so arms are comparable to each other. The results generalize only to people who consent to learning. Consent rate is reported as an aggregate, and no attempt is made to model non-consenters.
 - **Confounding:** the primary analysis is randomized. Legacy, unattributed episodes may be analysed only with stratified IPW (`ipwRiskDifference`) and reported with E-values (`eValue`) and units lost to non-overlap, labelled hypothesis-generating.
-- **Withdrawal:** a withdrawn member's units leave the analysis at the next snapshot. Per-arm withdrawal counts are reported (suppressed below 10). Manski bounds treat withdrawn units as worst and best case. If the bounds include zero or harm, the result cannot support a candidate.
+- **Withdrawal:** a withdrawn member's units leave the snapshot. Per-arm withdrawn counts come from the assignment ledger and must reconcile with the snapshot, or the result is inconclusive. Counts are reported, suppressed below 10. Manski bounds treat withdrawn units as worst and best case. If the bounds include zero or harm, the result cannot support a candidate.
 - **Multiplicity:** one candidate, one primary endpoint. Additional candidates need a new preregistration.
 - **Analytic flexibility:** endpoints, windows, estimators, margins and decision rule are fixed in `PROTOCOL` and hashed. Deviations are reported as deviations.
 
@@ -58,7 +60,7 @@ Data stays in the operator environment as an ephemeral, consent-filtered, pseudo
 
 1. The operator records the snapshot hash and runs the frozen analysis code (by commit) to produce the report.
 2. An independent validator, distinct from the proposer, operator and author, reruns the same commit on the same snapshot. The report hash must match.
-3. `decide()` returns `harm`, `inconclusive` or `candidate-supported-for-release-review`. It never returns "promote".
+3. `decide()` checks that the module's own `PROTOCOL` is frozen and matches the recorded hash. It then returns `harm`, `inconclusive` or `candidate-supported-for-release-review`, never "promote". `applyDecisionRule()` exists only for method validation on simulated data.
 4. Even a supported result goes into a separate, human-reviewed release PR under the existing release gate. Production strategy promotion remains disabled in code (the strategy registry refuses any production environment).
 
 ## 8. Method validation (simulated, not evidence)
