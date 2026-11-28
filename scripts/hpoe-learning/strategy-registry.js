@@ -1,0 +1,143 @@
+'use strict';
+
+// Versioned strategy registry with controlled, reversible activation.
+//
+// Lifecycle: registered -> evaluated -> active | rejected; active -> retired
+// via rollback. Activation requires an independent validation record whose
+// validator differs from the proposer and from the primary evaluator, whose
+// verdict is promote-eligible, and whose report hash matches the stored
+// evaluation. The registry is scoped to offline evaluation: it refuses any
+// production environment, because production release controls live outside
+// this module and must stay with human operators.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { sha256, canonical } = require('./common');
+
+const SCHEMA = 'hpoe-strategy-registry/v1';
+
+class StrategyRegistry {
+  constructor({ file, environment = 'offline-evaluation' } = {}) {
+    if (environment !== 'offline-evaluation') {
+      throw new Error('Strategy registry is offline-only; production promotion requires the release gate');
+    }
+    this.file = file || null;
+    this.state = { schema: SCHEMA, environment, versions: {}, active: null, history: [], log: [] };
+    if (this.file && fs.existsSync(this.file)) {
+      const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      if (data.schema !== SCHEMA || data.environment !== 'offline-evaluation') throw new Error('Unsupported registry');
+      this.state = data;
+    }
+  }
+
+  save() {
+    if (!this.file) return;
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    const temp = this.file + '.' + process.pid + '.tmp';
+    fs.writeFileSync(temp, JSON.stringify(this.state, null, 2) + '\n');
+    fs.renameSync(temp, this.file);
+  }
+
+  append(action, detail) {
+    const previous = this.state.log.length ? this.state.log[this.state.log.length - 1].hash : 'genesis';
+    const entry = { sequence: this.state.log.length + 1, action, detail, previous };
+    entry.hash = sha256(canonical(entry));
+    this.state.log.push(entry);
+    this.save();
+  }
+
+  register(strategy, { proposer }) {
+    if (!proposer) throw new TypeError('proposer required');
+    const existing = this.state.versions[strategy.version];
+    if (existing) return existing;
+    const record = {
+      version: strategy.version, name: strategy.name, parameters: { ...strategy.parameters },
+      implementationHash: strategy.implementationHash, parent: strategy.parent,
+      rationale: strategy.rationale, proposer, status: 'registered', evaluation: null, validation: null
+    };
+    this.state.versions[strategy.version] = record;
+    this.append('register', { version: strategy.version, proposer });
+    return record;
+  }
+
+  recordEvaluation(version, report, { evaluator }) {
+    const record = this.require(version);
+    if (evaluator === record.proposer) throw new Error('Evaluator must differ from the proposer');
+    record.evaluation = { evaluator, verdict: report.verdict, reportHash: report.reportHash, suite: report.suite };
+    record.status = report.verdict === 'promote-eligible' ? 'evaluated' : 'rejected';
+    this.append('evaluate', { version, evaluator, verdict: report.verdict, reportHash: report.reportHash });
+    return record;
+  }
+
+  recordValidation(version, validation) {
+    const record = this.require(version);
+    record.validation = {
+      validator: validation.validator, verdict: validation.verdict, reportHash: validation.reportHash,
+      reproduced: validation.reproduced, evaluatedReportHash: validation.evaluatedReportHash
+    };
+    if (validation.verdict !== 'promote-eligible' && record.status === 'evaluated') record.status = 'rejected';
+    this.append('validate', { version, validator: validation.validator, verdict: validation.verdict });
+    return record;
+  }
+
+  activate(version) {
+    const record = this.require(version);
+    const { evaluation, validation } = record;
+    const reasons = [];
+    if (record.status !== 'evaluated') reasons.push('status is ' + record.status);
+    if (!evaluation || evaluation.verdict !== 'promote-eligible') reasons.push('primary evaluation not promote-eligible');
+    if (!validation || validation.verdict !== 'promote-eligible') reasons.push('independent validation not promote-eligible');
+    if (validation && validation.reproduced !== true) reasons.push('primary evaluation was not reproduced');
+    if (validation && evaluation && validation.evaluatedReportHash !== evaluation.reportHash) reasons.push('validation refers to a different evaluation');
+    if (validation && [record.proposer, evaluation?.evaluator].includes(validation.validator)) reasons.push('validator is not independent');
+    if (reasons.length) {
+      this.append('activation-refused', { version, reasons });
+      return { activated: false, reasons };
+    }
+    const previous = this.state.active;
+    this.state.history.push({ from: previous, to: version });
+    this.state.active = version;
+    record.status = 'active';
+    if (previous) this.state.versions[previous].status = 'superseded';
+    this.append('activate', { version, previous });
+    return { activated: true, previous };
+  }
+
+  // Seed the registry's starting point (the existing behaviour) without gates.
+  setBaseline(version) {
+    const record = this.require(version);
+    if (this.state.active) throw new Error('Baseline already set');
+    this.state.active = version;
+    record.status = 'active';
+    this.append('baseline', { version });
+  }
+
+  rollback({ reason }) {
+    if (!reason) throw new TypeError('rollback reason required');
+    const last = this.state.history.pop();
+    if (!last || !last.from) throw new Error('Nothing to roll back to');
+    this.state.versions[last.to].status = 'retired';
+    this.state.versions[last.from].status = 'active';
+    this.state.active = last.from;
+    this.append('rollback', { from: last.to, to: last.from, reason });
+    return { active: last.from, retired: last.to };
+  }
+
+  require(version) {
+    const record = this.state.versions[version];
+    if (!record) throw new Error('Unknown strategy version ' + version);
+    return record;
+  }
+
+  verifyLog() {
+    let previous = 'genesis';
+    for (const entry of this.state.log) {
+      const { hash, ...rest } = entry;
+      if (rest.previous !== previous || sha256(canonical(rest)) !== hash) return false;
+      previous = hash;
+    }
+    return true;
+  }
+}
+
+module.exports = { StrategyRegistry };

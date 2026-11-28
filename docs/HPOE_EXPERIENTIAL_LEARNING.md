@@ -1,0 +1,62 @@
+# HPOE experiential learning loop (offline, synthetic-only)
+
+Status: **implemented and tested offline**. Not deployed, not connected to production data, and not evidence about real people. It extends the fixed-fixture follow-up evaluation from #404 into a multi-round learning loop over the real compositional planner (`assets/js/hpoe-compose.js`, read-only here).
+
+```
+exploration experience ──► permission-aware memory ──► pattern recognition
+        ▲                    (consent, withdrawal,        (domain-stratified,
+        │                     expiry, pseudonyms)          Bonferroni, min support)
+        │                                                        │
+   next round                                               candidates
+        │                                              (one per change + combined)
+        │                                                        │
+ offline registry ◄── independent validation ◄── paired primary evaluation
+ (gated activation,   (reproduce, held-out seeds,   (benefit, burden, learners,
+  canary, rollback)    perturbed simulators, claims) domains, safety; engagement
+                                                     is diagnostic only)
+```
+
+Run: `node scripts/hpoe-self-improvement.js [--rounds N] [--state DIR] [--quick]`. With `--state`, memory and registry persist and the next invocation resumes at the next round. Tests: `scripts/tests/test-hpoe-learning-*.js` (run by `npm test`).
+
+## Components (`scripts/hpoe-learning/`)
+
+| Module | Responsibility |
+| --- | --- |
+| `experience-memory.js` | Persistent episode store. Allowlisted structured fields only (free text rejected), salted-hash participant pseudonyms, required learning consent with expiry, withdrawal that deletes all of a participant's episodes and tombstones them against re-import, physical purge of expired consent, single-provenance queries, cohort suppression, and a hash-chained mutation log that detects tampering. `consented-real` records are refused unless a store is explicitly opened for them; no caller in this repository does so. |
+| `strategies.js` | Versioned, content-addressed strategies: a declarative parameter set around the real `compose()` planner (learner slot, team cap, scoped hold policy, authorized reuse, minimum coverage, invitation breadth). Strategies return decisions; they never send invitations. Includes the baseline (current planner behaviour) and an engagement-maximizing negative control. |
+| `patterns.js` | Recognizes successful/unsuccessful patterns as domain-stratified risk differences with Bonferroni-adjusted intervals and minimum support. Detects Simpson's-paradox reversals. Outcome = at least one **independently confirmed** developmental outcome; acceptances and self-reports do not count. Results are labelled associations, never causal. |
+| `strategy-learner.js` | Maps conclusive patterns to parameter changes, each citing its pattern and interval. Changes are limited to the subset the evidence was measured in. Proposes one candidate per change plus their combination. Cannot evaluate or activate. |
+| `benchmark.js` | Six fictional developmental domains (community garden, adult education, early venture, creative studio, civic neighborhood, open-source software). Worlds and every random draw are keyed by (seed, world, actor, event), so comparisons are paired and every report is regenerable. The hidden simulator models voluntary acceptance, independent confirmation, learner growth with a matching mentor, coordination costs, missing prerequisites and invitation fatigue. Its parameters are never visible to strategies or the learner. |
+| `evaluation.js` | Pre-registered paired comparison (plan hashed into the report). Decision metric: independently confirmed developmental outcomes per objective. Guardrails: per-domain non-inferiority, unproductive burden on people who accepted, learner gains, safety invariants (no non-shared invitee, no unauthorized reuse, team ≤ 4). Invitations, acceptances and proposal rate are reported under `diagnosticsNotUsedForDecisions`. Verdict: `promote-eligible`, `insufficient-evidence` or `reject`. |
+| `validation.js` | Independent validator (identity distinct from proposer and evaluator). Reproduces the primary report hash, re-evaluates on held-out seeds disjoint from training and primary seeds, re-evaluates under perturbed simulator assumptions, and lints written conclusions against the evidence level (claims about real people, causation or deployment are rejected for synthetic evidence). |
+| `strategy-registry.js` | Offline-only registry (refuses a production environment). Activation requires a promote-eligible primary evaluation, a promote-eligible reproduced validation of *that* report hash, and validator independence. Every action is hash-chain logged. Rollback restores the previous version and retires the candidate. |
+
+The CLI (`scripts/hpoe-self-improvement.js`) runs each round on fresh primary, validation and canary seeds, applies a Bonferroni correction across that round's candidates, simulates participant withdrawals before learning, and rolls back automatically if the post-activation canary rejects.
+
+## Current reproducible result (4 rounds, 80 worlds/domain/seed)
+
+| Round | Usable episodes | Candidates → verdict | Outcome |
+| --- | --- | --- | --- |
+| 1 | 1,437 | min coverage 0.75 → reject (burden −0.42, benefit −0.023) | baseline kept |
+| 2 | 2,874 | min coverage 0.75 → reject | baseline kept |
+| 3 | 4,311 | scoped hold → insufficient-evidence (+0.013, CI −0.005–0.030); two others rejected | baseline kept |
+| 4 | 5,748 | scoped hold → promote-eligible (+0.024, CI 0.005–0.046; burden −0.11; learner gains +0.009) | validated, canary passed, **activated in the offline registry** |
+
+Validation for round 4: primary reproduced bit-for-bit; held-out +0.025 (CI 0.013–0.042); promote-eligible under both perturbed simulators. Negative control: the engagement-maximizing strategy sent 7.5 vs 2.6 invitations per objective and was rejected (benefit −0.092).
+
+Two safeguards were exercised by real loop behaviour, not only by unit tests:
+
+1. "Low-coverage invitations usually fail" is a true association, but refusing them loses net benefit. Evaluation rejected it in every round.
+2. "Holding until prerequisites are verified" was measured only where capability coverage was full. The first, unscoped version of the change also held proposals with missing capabilities, which waiting cannot fix. Evaluation rejected it, and the strategy space now has a scoped `holdPolicy` (`never` / `verifiable-resources` / `any-missing`) so the learner can apply only the change its evidence supports.
+
+## Limitations and what this does not establish
+
+- All numbers come from a fictional simulator. They show that the loop's machinery learns, rejects and validates correctly under stated assumptions, not that any strategy helps real people.
+- The round-3 → round-4 sequence involves repeated looks over rounds. Fresh seeds per round, held-out validation and a canary mitigate but do not eliminate this; real data would need a pre-registered sequential design.
+- Nothing here writes to Supabase, changes collaboration schemas, adapters or UI, or changes production planner behaviour. Activating a strategy in production requires a separate PR changing the planner, the existing release gate and human review.
+
+## Path to consented real evidence (not implemented; needs coordination)
+
+1. A reviewed migration and RLS-protected table for learning-consented, de-identified episodes, written only from the existing confirmation and reuse-report flows, with withdrawal cascading from existing consent withdrawal.
+2. A trusted read-only adapter emitting the `experience-memory` episode shape with `provenance: 'consented-real'`. The adapter needs schema agreement with the P1 propagation owner.
+3. Pre-registered evaluation of an offline-validated strategy against real episodes, with cohort suppression, before any production planner change.

@@ -1,0 +1,192 @@
+'use strict';
+
+// Persistent, permission-aware experiential memory for orchestration episodes.
+//
+// Privacy model (offline module; production storage would need RLS and a
+// reviewed migration, which this module deliberately does not provide):
+// - Only allowlisted structured fields are stored. Free text is rejected, so
+//   objective descriptions, names and messages can never enter the memory.
+// - Participant references are salted-hash pseudonyms; raw refs are not kept.
+// - Every episode carries a learning-consent record and an expiry. Queries
+//   return only episodes whose consent is valid at the query time.
+// - Withdrawal removes every episode involving the participant and keeps only
+//   a salted-hash tombstone, so the same participant cannot be re-imported.
+// - Synthetic and consented-real provenance are never mixed in one query, and
+//   consented-real records are refused unless the caller opts in explicitly
+//   (no caller in this repository does).
+// - Aggregates below a minimum cohort size are suppressed.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { randomBytes } = require('node:crypto');
+const { sha256, digest, canonical } = require('./common');
+
+const SCHEMA = 'hpoe-experience-memory/v1';
+const PROVENANCE = new Set(['synthetic', 'consented-real']);
+const ROLES = new Set(['contributor', 'learner']);
+const CONFIRMATION = new Set(['independent', 'self', 'none']);
+const STAGES = ['proposed', 'invited', 'accepted', 'jointActionConfirmed', 'outcomeConfirmed', 'reuseReported'];
+const EPISODE_KEYS = new Set(['id', 'recordedAt', 'provenance', 'domain', 'strategyVersion', 'features', 'stages', 'participants', 'consent']);
+const PARTICIPANT_KEYS = new Set(['ref', 'role', 'invited', 'accepted', 'developmentalOutcome', 'confirmation']);
+const TOKEN = /^[a-z0-9][a-z0-9-]{2,63}$/;
+const VERSION = /^[a-z0-9][a-z0-9.@-]{2,95}$/;
+
+function fail(message) { throw new TypeError('Experience rejected: ' + message); }
+
+function validateFeatures(features) {
+  if (!features || typeof features !== 'object' || Array.isArray(features)) fail('features must be an object');
+  const keys = Object.keys(features);
+  if (keys.length > 32) fail('too many features');
+  for (const key of keys) {
+    if (!/^[a-zA-Z][a-zA-Z0-9]{0,39}$/.test(key)) fail('invalid feature name ' + key);
+    const value = features[key];
+    const ok = typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) ||
+      (typeof value === 'string' && /^[a-z0-9-]{1,32}$/.test(value)); // enum-like tokens only
+    if (!ok) fail('feature ' + key + ' must be boolean, finite number or short token');
+  }
+}
+
+function validateEpisode(episode, { allowConsentedReal }) {
+  if (!episode || typeof episode !== 'object') fail('not an object');
+  for (const key of Object.keys(episode)) if (!EPISODE_KEYS.has(key)) fail('unknown field ' + key);
+  if (!TOKEN.test(episode.id || '')) fail('id must be an opaque token');
+  if (!PROVENANCE.has(episode.provenance)) fail('unknown provenance');
+  if (episode.provenance === 'consented-real' && allowConsentedReal !== true) {
+    fail('consented-real experience requires an explicitly enabled, reviewed production adapter');
+  }
+  if (!TOKEN.test(episode.domain || '')) fail('domain must be a token');
+  if (!VERSION.test(episode.strategyVersion || '')) fail('strategyVersion must be a version token');
+  if (!Number.isFinite(Date.parse(episode.recordedAt))) fail('recordedAt must be a date');
+  validateFeatures(episode.features);
+  const stages = episode.stages;
+  if (!stages || typeof stages !== 'object') fail('stages required');
+  for (const key of Object.keys(stages)) if (!STAGES.includes(key) || typeof stages[key] !== 'boolean') fail('invalid stage ' + key);
+  // Stages are a funnel: a later stage cannot be true without the earlier one.
+  for (let i = 1; i < STAGES.length; i++) {
+    if (stages[STAGES[i]] && !stages[STAGES[i - 1]]) fail('stage ' + STAGES[i] + ' without ' + STAGES[i - 1]);
+  }
+  const consent = episode.consent;
+  if (!consent || consent.learning !== true) fail('learning consent is required');
+  if (!Number.isFinite(Date.parse(consent.expiresAt))) fail('consent.expiresAt required');
+  if (episode.provenance === 'consented-real' && !TOKEN.test(consent.recordRef || '')) fail('consent.recordRef required for real data');
+  if (!Array.isArray(episode.participants) || episode.participants.length > 50) fail('participants must be an array of at most 50');
+  for (const person of episode.participants) {
+    for (const key of Object.keys(person || {})) if (!PARTICIPANT_KEYS.has(key)) fail('unknown participant field ' + key);
+    if (!TOKEN.test(person.ref || '')) fail('participant ref must be an opaque token');
+    if (!ROLES.has(person.role)) fail('invalid role');
+    for (const flag of ['invited', 'accepted', 'developmentalOutcome']) if (typeof person[flag] !== 'boolean') fail(flag + ' must be boolean');
+    if (person.accepted && !person.invited) fail('accepted without invitation');
+    if (!CONFIRMATION.has(person.confirmation)) fail('invalid confirmation');
+    if (person.developmentalOutcome && !person.accepted) fail('outcome without voluntary acceptance');
+  }
+}
+
+class ExperienceMemory {
+  constructor({ file, allowConsentedReal = false, minCohort = 10 } = {}) {
+    this.file = file || null;
+    this.allowConsentedReal = allowConsentedReal === true;
+    this.minCohort = minCohort;
+    this.state = { schema: SCHEMA, salt: randomBytes(16).toString('hex'), episodes: [], tombstones: [], log: [] };
+    if (this.file && fs.existsSync(this.file)) this.load();
+  }
+
+  pseudonym(ref) { return sha256(this.state.salt + ':' + ref).slice(0, 24); }
+
+  load() {
+    const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+    if (data.schema !== SCHEMA) throw new Error('Unsupported experience memory schema');
+    // Integrity: the log is a hash chain over every mutation.
+    let previous = 'genesis';
+    for (const entry of data.log) {
+      const { hash, ...rest } = entry;
+      if (rest.previous !== previous || sha256(canonical(rest)) !== hash) throw new Error('Experience memory log chain is broken');
+      previous = hash;
+    }
+    if (data.log.length && data.log[data.log.length - 1].stateDigest !== digest({ episodes: data.episodes, tombstones: data.tombstones })) {
+      throw new Error('Experience memory contents do not match the log');
+    }
+    this.state = data;
+  }
+
+  save() {
+    if (!this.file) return;
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    const temp = this.file + '.' + process.pid + '.tmp';
+    fs.writeFileSync(temp, JSON.stringify(this.state) + '\n', { mode: 0o600 });
+    fs.renameSync(temp, this.file);
+  }
+
+  append(action, detail) {
+    const previous = this.state.log.length ? this.state.log[this.state.log.length - 1].hash : 'genesis';
+    const stateDigest = digest({ episodes: this.state.episodes, tombstones: this.state.tombstones });
+    const entry = { action, detail, previous, stateDigest };
+    entry.hash = sha256(canonical(entry));
+    this.state.log.push(entry);
+  }
+
+  record(episodes) {
+    const list = Array.isArray(episodes) ? episodes : [episodes];
+    const tombstoned = new Set(this.state.tombstones);
+    const known = new Set(this.state.episodes.map(episode => episode.id));
+    const accepted = [];
+    let refused = 0;
+    for (const episode of list) {
+      validateEpisode(episode, { allowConsentedReal: this.allowConsentedReal });
+      if (known.has(episode.id)) fail('duplicate episode ' + episode.id);
+      const participants = episode.participants.map(person => ({ ...person, ref: this.pseudonym(person.ref) }));
+      if (participants.some(person => tombstoned.has(person.ref))) { refused++; continue; }
+      const stored = JSON.parse(JSON.stringify({ ...episode, participants }));
+      accepted.push(stored);
+      known.add(episode.id);
+    }
+    this.state.episodes.push(...accepted);
+    this.append('record', { accepted: accepted.length, refusedWithdrawn: refused });
+    this.save();
+    return { accepted: accepted.length, refusedWithdrawn: refused };
+  }
+
+  // Remove all experience involving a participant; retain only a tombstone.
+  withdraw(ref) {
+    if (!TOKEN.test(ref || '')) fail('participant ref must be an opaque token');
+    const pseudonym = this.pseudonym(ref);
+    const before = this.state.episodes.length;
+    this.state.episodes = this.state.episodes.filter(episode => !episode.participants.some(person => person.ref === pseudonym));
+    if (!this.state.tombstones.includes(pseudonym)) this.state.tombstones.push(pseudonym);
+    const removed = before - this.state.episodes.length;
+    this.append('withdraw', { removed });
+    this.save();
+    return { removed };
+  }
+
+  // Drop episodes whose consent has expired, physically, not just from queries.
+  purgeExpired(now) {
+    const at = typeof now === 'number' ? now : Date.parse(now);
+    const before = this.state.episodes.length;
+    this.state.episodes = this.state.episodes.filter(episode => Date.parse(episode.consent.expiresAt) > at);
+    const removed = before - this.state.episodes.length;
+    this.append('purge-expired', { removed });
+    this.save();
+    return { removed };
+  }
+
+  query({ provenance, now, domain } = {}) {
+    if (!PROVENANCE.has(provenance)) throw new TypeError('query requires a single provenance');
+    const at = typeof now === 'number' ? now : Date.parse(now);
+    if (!Number.isFinite(at)) throw new TypeError('query requires now');
+    return this.state.episodes.filter(episode => episode.provenance === provenance &&
+      Date.parse(episode.consent.expiresAt) > at && Date.parse(episode.recordedAt) <= at &&
+      (!domain || episode.domain === domain));
+  }
+
+  // Cohort-suppressed counts; never returns individual episodes.
+  aggregate(options) {
+    const episodes = this.query(options);
+    if (episodes.length < this.minCohort) return { suppressed: true, minCohort: this.minCohort };
+    const funnel = Object.fromEntries(STAGES.map(stage => [stage, episodes.filter(episode => episode.stages[stage]).length]));
+    return { suppressed: false, episodes: episodes.length, funnel };
+  }
+
+  digest() { return digest({ episodes: this.state.episodes, tombstones: this.state.tombstones }); }
+}
+
+module.exports = { ExperienceMemory, validateEpisode, STAGES, SCHEMA };
