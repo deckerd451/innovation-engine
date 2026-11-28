@@ -341,6 +341,12 @@
           button('Confirm outcome and agree to reuse together', () =>
             change('confirm', { p_proposal: outcome.proposal_id }), disclosure, feedback);
         }
+        if (outcome.confirmed) {
+          if (outcome.joint_reuse) addText('Both members reported using this outcome in a follow-up action.');
+          else if (outcome.own_reuse) addText('You reported using this outcome in a follow-up action.');
+          else if (eligible) button('Report that we reused this outcome', () =>
+            change('report_reuse', { p_proposal: outcome.proposal_id }), disclosure, feedback);
+        }
         button('Withdraw this outcome', () => change('withdraw'), disclosure, feedback);
       } else if (eligible) {
         addText('Only the two of you can see this report. Propose only an outcome you agree to reuse together. Leave out personal or sensitive information.');

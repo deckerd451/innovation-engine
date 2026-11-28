@@ -50,11 +50,13 @@ try {
       client.rpc = async (name, args) => {
         if (!name.startsWith('hpoe_')) return rpc(name, args);
         if (name === 'hpoe_my_reusable_outcomes') return {data:outcome && args.p_collaborations.includes(invite.id) ?
-          [{...outcome, own_proposal:outcome.proposer === window.__test.actor}] : []};
+          [{...outcome, own_proposal:outcome.proposer === window.__test.actor,
+            own_reuse:outcome.reusers.has(window.__test.actor), joint_reuse:outcome.reusers.size===2}] : []};
         if (name === 'hpoe_change_reusable_outcome') {
           if (args.p_action === 'propose') outcome = {proposal_id:'outcome-1',collaboration_id:invite.id,
-            proposer:window.__test.actor,kind:args.p_kind,description:args.p_description,confirmed:false};
+            proposer:window.__test.actor,kind:args.p_kind,description:args.p_description,confirmed:false,reusers:new Set()};
           if (args.p_action === 'confirm') outcome.confirmed = true;
+          if (args.p_action === 'report_reuse') outcome.reusers.add(window.__test.actor);
           if (args.p_action === 'withdraw') outcome = undefined;
           return {};
         }
@@ -265,10 +267,17 @@ try {
     const violations = await run(`axe.run(${panel}, {runOnly:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}).then(r=>r.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})))`);
     assert.deepEqual(violations, []);
     assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'));
-    await click('Withdraw this outcome');
-    await waitText('Propose for shared reuse');
+    await click('Report that we reused this outcome');
+    await waitText('You reported using this outcome');
     await run("window.__test.switch('a');true");
     await open();
+    await waitText('Report that we reused this outcome');
+    await run(`${panel}.querySelector('details').open=true;true`);
+    await click('Report that we reused this outcome');
+    await waitText('Both members reported using this outcome');
+    await run(`${panel}.querySelector('details').open=true;true`);
+    await click('Withdraw this outcome');
+    await waitText('Propose for shared reuse');
     await click('Leave collaboration pilot and delete my records');
     await waitText('Opt in to collaboration');
     assert.equal(await run("localStorage.getItem('hpoe-starter:a')"), null, 'withdrawal clears the saved topic');

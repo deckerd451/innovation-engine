@@ -165,6 +165,17 @@ BEGIN
   IF NOT EXISTS (SELECT FROM public.hpoe_my_reusable_outcomes(ARRAY[invite]) WHERE confirmed) THEN
     RAISE EXCEPTION 'Independent outcome confirmation missing';
   END IF;
+  PERFORM public.hpoe_change_reusable_outcome(invite, 'report_reuse', p_proposal =>
+    (SELECT proposal_id FROM public.hpoe_my_reusable_outcomes(ARRAY[invite])));
+  IF NOT EXISTS (SELECT FROM public.hpoe_my_reusable_outcomes(ARRAY[invite]) WHERE own_reuse AND NOT joint_reuse) THEN
+    RAISE EXCEPTION 'One report counted as joint reuse or was lost';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
+  PERFORM public.hpoe_change_reusable_outcome(invite, 'report_reuse', p_proposal =>
+    (SELECT proposal_id FROM public.hpoe_my_reusable_outcomes(ARRAY[invite])));
+  IF NOT EXISTS (SELECT FROM public.hpoe_my_reusable_outcomes(ARRAY[invite]) WHERE joint_reuse) THEN
+    RAISE EXCEPTION 'Joint reuse missing';
+  END IF;
   PERFORM public.hpoe_change_reusable_outcome(invite, 'withdraw');
   IF EXISTS (SELECT FROM public.hpoe_my_reusable_outcomes(ARRAY[invite])) THEN
     RAISE EXCEPTION 'Outcome retained after withdrawal';
@@ -189,6 +200,7 @@ END $$;
 RESET ROLE;
 DELETE FROM public.hpoe_audience WHERE user_id = '00000000-0000-4000-8000-000000000001';
 SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
 DO $$ BEGIN
   IF NOT EXISTS (SELECT FROM public.hpoe_status(auth.uid()) WHERE enrolled AND NOT eligible) THEN
     RAISE EXCEPTION 'Withdrawal access lost after revocation';

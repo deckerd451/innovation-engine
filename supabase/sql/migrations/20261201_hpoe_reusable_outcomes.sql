@@ -6,17 +6,21 @@ CREATE TABLE public.hpoe_reusable_outcome (
   proposer uuid NOT NULL REFERENCES public.hpoe_opt_in(user_id) ON DELETE CASCADE,
   kind text NOT NULL CHECK (kind IN ('asset', 'capability')),
   description text NOT NULL CHECK (char_length(btrim(description)) BETWEEN 1 AND 180),
-  confirmed boolean NOT NULL DEFAULT false
+  confirmed boolean NOT NULL DEFAULT false,
+  initiator_reported_reuse boolean NOT NULL DEFAULT false,
+  invitee_reported_reuse boolean NOT NULL DEFAULT false
 );
 
 ALTER TABLE public.hpoe_reusable_outcome ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.hpoe_reusable_outcome FROM PUBLIC, anon, authenticated;
 
 CREATE FUNCTION public.hpoe_my_reusable_outcomes(p_collaborations uuid[])
-RETURNS TABLE (proposal_id uuid, collaboration_id uuid, kind text, description text, own_proposal boolean, confirmed boolean)
+RETURNS TABLE (proposal_id uuid, collaboration_id uuid, kind text, description text, own_proposal boolean, confirmed boolean, own_reuse boolean, joint_reuse boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
-  SELECT o.proposal_id, o.collaboration_id, o.kind, o.description, o.proposer = auth.uid(), o.confirmed
+  SELECT o.proposal_id, o.collaboration_id, o.kind, o.description, o.proposer = auth.uid(), o.confirmed,
+    CASE WHEN c.initiator = auth.uid() THEN o.initiator_reported_reuse ELSE o.invitee_reported_reuse END,
+    o.initiator_reported_reuse AND o.invitee_reported_reuse
   FROM public.hpoe_reusable_outcome AS o
   JOIN public.hpoe_collaboration AS c ON c.id = o.collaboration_id
   WHERE auth.uid() IN (c.initiator, c.invitee)
@@ -64,6 +68,14 @@ BEGIN
       AND proposal_id = p_proposal;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'Outcome unavailable or changed' USING ERRCODE = '42501';
+    END IF;
+  ELSIF p_action = 'report_reuse' THEN
+    UPDATE public.hpoe_reusable_outcome
+    SET initiator_reported_reuse = initiator_reported_reuse OR actor = collaboration.initiator,
+        invitee_reported_reuse = invitee_reported_reuse OR actor = collaboration.invitee
+    WHERE collaboration_id = p_collaboration AND proposal_id = p_proposal AND confirmed;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Confirmed outcome unavailable' USING ERRCODE = '42501';
     END IF;
   ELSE
     RAISE EXCEPTION 'Unsupported action' USING ERRCODE = '22023';
