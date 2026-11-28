@@ -55,4 +55,11 @@ invalid.tasks[2].dependsOn = ['active'];
 assert.throws(() => validatePlan(invalid), /cycle/);
 invalid.tasks[2].dependsOn = ['missing'];
 assert.throws(() => validatePlan(invalid), /Unknown dependency/);
+const claimed = buildState(plan, { ...evidence, claims: [
+    { task: 'first', session: 'session-1', provider: 'codex', paths: ['docs/core'] }
+] });
+assert.equal(status(claimed, 'first').status, 'reserved');
+assert.equal(claimed.availability.codex.activeClaims, 1);
+assert.deepEqual(status(claimed, 'overlap-first').conflictingTasks, ['first']);
+
 console.log('AI coordination: merge evidence, handoffs, capacity, conflicts and invalid plans passed');

@@ -57,8 +57,12 @@ function buildState(plan, evidence) {
     const completed = new Set(plan.tasks.filter(task =>
         pulls.get(task.pr)?.merged_at && pulls.get(task.pr)?.base.ref === evidence.branch
     ).map(task => task.id));
+    const claims = (evidence.claims ?? []).filter(claim => !completed.has(claim.task));
     const availability = Object.fromEntries(Object.entries(plan.providers).map(([name, { slots }]) => {
-        const active = plan.tasks.filter(task => task.provider === name && pulls.get(task.pr)?.state === 'open').length;
+        const activeTasks = new Set(plan.tasks.filter(task =>
+            task.provider === name && pulls.get(task.pr)?.state === 'open').map(task => task.id));
+        for (const claim of claims.filter(claim => claim.provider === name)) activeTasks.add(claim.task);
+        const active = activeTasks.size;
         return [name, { configuredSlots: slots, activeClaims: active, remaining: Math.max(0, slots - active) }];
     }));
     const reserved = [];
@@ -71,7 +75,9 @@ function buildState(plan, evidence) {
         });
         const entry = { ...task, dependencies, handoff };
         if (completed.has(task.id)) return { ...entry, status: 'merged', mergedAt: pr.merged_at };
-        if (pr?.state === 'open') return { ...entry, status: 'in_progress' };
+        const reservation = claims.find(claim => claim.task === task.id);
+        if (pr?.state === 'open') return { ...entry, status: 'in_progress', reservation };
+        if (reservation) return { ...entry, status: 'reserved', reservation };
         if (task.pr) return { ...entry, status: 'reconcile_pr' };
         if (dependencies.length) return { ...entry, status: 'waiting_dependencies' };
         if (task.humanGate) return { ...entry, status: 'human_action' };
@@ -79,7 +85,10 @@ function buildState(plan, evidence) {
         const conflictingPrs = evidence.open.filter(open => open.paths.some(path =>
             task.paths.some(scope => overlaps(scope, path))
         )).map(open => open.number);
-        const conflictingTasks = reserved.filter(other => other.paths.some(path =>
+        const conflictingTasks = [
+            ...claims.map(claim => ({ id: claim.task, paths: claim.paths })),
+            ...reserved
+        ].filter(other => other.paths.some(path =>
             task.paths.some(scope => overlaps(scope, path))
         )).map(other => other.id);
         if (conflictingPrs.length || conflictingTasks.length) {
@@ -91,7 +100,11 @@ function buildState(plan, evidence) {
         reserved.push(task);
         return { ...entry, status: 'eligible', suggestedProvider };
     });
-    return { version: 1, ...evidence, availability, tasks };
+    return { version: 1, ...evidence, activeReservations: claims, availability, tasks };
+}
+
+function inlineLabel(value) {
+    return String(value ?? '').replace(/[^a-zA-Z0-9 _./-]/g, ' ').trim();
 }
 
 function summarize(state) {
@@ -100,11 +113,11 @@ function summarize(state) {
         '# Innovation Engine coordination',
         `Snapshot: ${state.generatedAt} (main ${state.revision.slice(0, 8)})`,
         '## Open pull requests',
-        ...state.open.map(pr => `- [#${pr.number}](${url}/pull/${pr.number}) — ${pr.draft ? 'draft' : 'open'}`),
+        ...state.open.map(pr => `- [#${pr.number}](${url}/pull/${pr.number}) — ${pr.draft ? 'draft' : 'open'} — ${inlineLabel(pr.branch)}`),
         '## Recently merged pull requests (latest 30 updated closed PRs)',
         ...state.recentlyMerged.map(pr => `- [#${pr.number}](${url}/pull/${pr.number}) — merged ${pr.merged_at}`),
         '## Recent main workflow runs',
-        ...state.runs.map(run => `- [Run ${run.id}](${url}/actions/runs/${run.id}) — ${run.status}/${run.conclusion ?? 'pending'} — ${run.head_sha.slice(0, 8)}`),
+        ...state.runs.map(run => `- [Run ${run.id}](${url}/actions/runs/${run.id}) — ${inlineLabel(run.name)} — ${run.status}/${run.conclusion ?? 'pending'} — ${run.head_sha.slice(0, 8)}`),
         '## Tracked development tasks',
         ...state.tasks.map(task => `- ${task.id} — ${task.status}${task.pr ? ` ([#${task.pr}](${url}/pull/${task.pr}))` : ''}` +
             (task.dependencies.length ? ` · waiting for ${task.dependencies.join(', ')}` : '') +
@@ -154,9 +167,10 @@ function collect(repository, plan) {
 if (require.main === module) {
     const plan = JSON.parse(readFileSync('docs/ai-development-state.json', 'utf8'));
     validatePlan(plan);
-    const state = buildState(plan, collect(process.env.GITHUB_REPOSITORY, plan));
+    const { readClaims } = require('./ai-coordination-claims');
+    const state = buildState(plan, { ...collect(process.env.GITHUB_REPOSITORY, plan), claims: readClaims().claims });
     writeFileSync('ai-coordination-state.json', JSON.stringify(state, null, 2) + '\n');
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, summarize(state));
 }
 
-module.exports = { buildState, overlaps, summarize, validatePlan };
+module.exports = { buildState, collect, summarize, validatePlan };

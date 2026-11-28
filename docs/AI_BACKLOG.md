@@ -26,7 +26,7 @@ GitHub Issues are disabled. This backlog and the related pull requests are the c
 - Never autonomously promote production algorithms without independent evaluations and release controls.
 
 ## Agent claim format
-Record agent/session identifier, UTC timestamp, branch, task, paths to be edited, dependencies, acceptance criteria and current status in the relevant PR, or propose a short backlog change PR. Claims are advisory, not mutual exclusion. Keep agent sessions from editing overlapping files. After merge, update backlog and remove stale claims. 
+Record agent/session identifier, UTC timestamp, branch, task, paths to be edited, dependencies, acceptance criteria and current status in the relevant PR, or propose a short backlog change PR. PR comments are advisory. Use the Git reservation command in AI_ORCHESTRATION.md for eligible tasks in the machine-readable queue. Keep agent sessions from editing overlapping files. After merge, update backlog and remove stale claims.
 
 ## Machine-readable queue
 [AI development state](ai-development-state.json) records dependencies, linked PRs, provider slot limits and human-only prerequisites for the tasks the reporting workflow tracks. Update the JSON and any affected backlog narrative together when recording new work or reconciling a closed PR.
