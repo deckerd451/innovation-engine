@@ -14,6 +14,8 @@ const evidence = {
 };
 const actual = buildState(backlog, evidence);
 const status = (state, id) => state.tasks.find(task => task.id === id);
+assert.equal(status(actual, 'p1-scoped-discovery-home').status, 'externally_assigned');
+assert.deepEqual(status(actual, 'p1-scoped-discovery-home').dependencies, ['p1-scoped-discovery-storage']);
 assert.equal(status(actual, 'p1-planner-follow-on').status, 'merged');
 assert.equal(status(actual, 'p1-validation-preparation').status, 'reconcile_pr');
 assert.equal(status(actual, 'p2-offline-learning').status, 'in_progress');

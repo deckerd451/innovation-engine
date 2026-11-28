@@ -29,7 +29,9 @@ function validatePlan(plan) {
         if (task.provider && !Object.hasOwn(plan.providers, task.provider)) {
             throw new Error(`Unknown provider for ${task.id}`);
         }
-        if (!task.pr && !task.humanGate && (!task.paths.length || !task.candidates?.length)) {
+        if (task.claimedBranch !== undefined && (!task.provider || !task.paths.length ||
+            !validScope(task.claimedBranch))) throw new Error(`Invalid external assignment for ${task.id}`);
+        if (!task.pr && !task.humanGate && !task.claimedBranch && (!task.paths.length || !task.candidates?.length)) {
             throw new Error(`Runnable task requires scope and provider candidates: ${task.id}`);
         }
         for (const provider of task.candidates ?? []) {
@@ -95,13 +97,13 @@ function buildState(plan, evidence) {
     for (const task of plan.tasks) complete(task);
     const claims = (evidence.claims ?? []).filter(claim => !completed.has(claim.task));
     const availability = Object.fromEntries(Object.entries(plan.providers).map(([name, { slots }]) => {
-        const activeTasks = new Set(plan.tasks.filter(task =>
-            task.provider === name && pulls.get(task.pr)?.state === 'open').map(task => task.id));
+        const activeTasks = new Set(plan.tasks.filter(task => task.provider === name &&
+            !completed.has(task.id) && (task.claimedBranch || pulls.get(task.pr)?.state === 'open')).map(task => task.id));
         for (const claim of claims.filter(claim => claim.provider === name)) activeTasks.add(claim.task);
         const active = activeTasks.size;
         return [name, { configuredSlots: slots, activeClaims: active, remaining: Math.max(0, slots - active) }];
     }));
-    const reserved = [];
+    const reserved = plan.tasks.filter(task => task.claimedBranch && !completed.has(task.id));
     const tasks = [...plan.tasks].sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id)).map(task => {
         const pr = pulls.get(task.pr);
         const dependencies = task.dependsOn.filter(id => !completed.has(id));
@@ -129,6 +131,7 @@ function buildState(plan, evidence) {
             const status = age >= 24 * 60 * 60 * 1000 ? 'reservation_needs_checkpoint' : 'reserved';
             return { ...entry, status, reservation };
         }
+        if (task.claimedBranch) return { ...entry, status: 'externally_assigned' };
         if (dependencies.length) return { ...entry, status: 'waiting_dependencies' };
         if (task.humanGate) return { ...entry, status: 'human_action' };
         if (evidence.incompleteScopes.length) return { ...entry, status: 'unknown_pr_scope' };

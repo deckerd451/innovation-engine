@@ -147,6 +147,33 @@
         "codex"
       ],
       "acceptance": "Record the authorization and capacity evidence required for a bounded OAuth probe. Leave dispatch disabled."
+    },
+    {
+      "id": "p1-scoped-discovery-storage",
+      "priority": 10,
+      "pr": 417,
+      "dependsOn": [
+        "p1-structured-discovery"
+      ],
+      "paths": [],
+      "acceptance": "Merge the gated revisioned discovery input storage and permission tests for accepted collaborations."
+    },
+    {
+      "id": "p1-scoped-discovery-home",
+      "priority": 10,
+      "provider": "codex",
+      "claimedBranch": "hpoe-scoped-discovery-home",
+      "dependsOn": [
+        "p1-scoped-discovery-storage"
+      ],
+      "paths": [
+        "assets/js/hpoe-collaboration.js",
+        "assets/js/hpoe-compose.js",
+        "index.html",
+        "scripts/tests/browser/run-hpoe-collaboration.mjs",
+        "scripts/tests/test-hpoe-structured-discovery.js"
+      ],
+      "acceptance": "Implement the claimed Home adapter, gated panel and browser/unit tests for approved scoped snapshots."
     }
   ]
 }
