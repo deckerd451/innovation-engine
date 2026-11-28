@@ -188,3 +188,29 @@ for f in scripts/tests/fixtures/supabase-minimal-bootstrap.sql scripts/tests/hpo
   "${PSQL[@]}" -d ie_hpoe -f "$ROOT/$f" >/dev/null
 done
 echo "   ok (including rollback)"
+
+echo "HPOE synthetic inference quota"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_hpoe_quota" >/dev/null
+for f in scripts/tests/fixtures/supabase-minimal-bootstrap.sql scripts/tests/hpoe-collaboration-bootstrap.sql supabase/sql/migrations/20261128_hpoe_collaboration.sql supabase/sql/migrations/20261129_hpoe_generative_limits.sql scripts/tests/hpoe-generation-db.sql; do
+  "${PSQL[@]}" -d ie_hpoe_quota -f "$ROOT/$f" >/dev/null
+done
+
+QUOTA_PSQL=("${PSQL[@]}" -d ie_hpoe_quota -At)
+"${QUOTA_PSQL[@]}" -c 'TRUNCATE public.hpoe_generation_usage'
+mapfile -t quota_actors < <("${QUOTA_PSQL[@]}" -c 'SELECT user_id FROM public.hpoe_opt_in ORDER BY user_id')
+[[ "${#quota_actors[@]}" == 11 ]]
+mkdir "$WORK/quota"
+quota_pids=()
+for i in "${!quota_actors[@]}"; do
+  (
+    for attempt in 1 2 3; do
+      "${QUOTA_PSQL[@]}" -c "SET ROLE service_role; SELECT public.hpoe_reserve_generation('${quota_actors[i]}')"
+    done
+  ) >"$WORK/quota/$i" &
+  quota_pids+=("$!")
+done
+for pid in "${quota_pids[@]}"; do wait "$pid"; done
+[[ "$(awk '$0=="t" {n++} END {print n+0}' "$WORK"/quota/*)" == 20 ]]
+[[ "$("${QUOTA_PSQL[@]}" -c 'SELECT max(requests) FROM public.hpoe_generation_usage')" == 2 ]]
+"${QUOTA_PSQL[@]}" -f "$ROOT/supabase/sql/rollback/20261129_hpoe_generative_limits_rollback.sql" >/dev/null
+echo "   ok (including concurrent reservations and rollback)"

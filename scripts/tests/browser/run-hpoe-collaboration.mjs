@@ -104,6 +104,26 @@ try {
     assert.equal(await run(`${panel}.querySelector('a').href`), 'https://www.tuw.org/211');
     await click('Opt in to collaboration');
     await waitText('Use the prompt above');
+    assert.equal(await run(`${panel}.textContent.includes('Generate a fictional development chain')`), false);
+    await run(`window.HPOESyntheticPilot=true;Object.defineProperty(window.supabase,'functions',{configurable:true,value:{
+      invoke: async (name, options) => {
+        if(name!=='hpoe-synthesize'||JSON.stringify(options.body)!=='{"operation":"synthetic"}') throw Error('Unexpected synthetic input');
+        if(window.__test.providerDown) return {error:Error('provider unavailable')};
+        return {data:{synthetic:true,verified:false,proposal:{
+          title:'Fictional pantry workshop',firstAction:'Make one chart',capability:'Charting',
+          outputAsset:'Invented guide',nextOpportunity:'Teach charting',nextInputAsset:'Invented guide',
+          nextUsesCapability:'Charting',constraints:'Fictional data only'
+        }}};
+      }
+    }});${panel}.open=false;true`);
+    await app.sleep(50);
+    await open();
+    await waitText('Generate a fictional development chain');
+    await click('Generate a fictional development chain');
+    await waitText('Reusable output: Invented guide');
+    await run('window.__test.providerDown=true;true');
+    await click('Generate a fictional development chain');
+    await waitText('AI generation is unavailable');
     assert.equal(await run("document.querySelectorAll('.home-idea input:not([type=checkbox])').length"), 1);
     await run("window.__test.noMatch=true;document.querySelector('[data-idea-example]').click();true");
     assert.equal(await run("document.activeElement.id"), 'home-idea-input');
