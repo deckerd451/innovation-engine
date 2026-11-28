@@ -10,9 +10,18 @@ BEGIN
     INSERT INTO public.hpoe_audience(user_id) VALUES(actor);
     IF public.hpoe_reserve_generation(actor) THEN RAISE EXCEPTION 'Missing consent accepted'; END IF;
     INSERT INTO public.hpoe_opt_in(user_id) VALUES(actor);
+    IF i = 1 THEN
+      INSERT INTO public.hpoe_generation_usage(day, user_id, requests)
+      VALUES ((now() AT TIME ZONE 'UTC')::date - 1, actor, 2);
+      PERFORM set_config('TimeZone', 'Pacific/Kiritimati', true);
+    END IF;
     IF i <= 10 THEN
       IF NOT public.hpoe_reserve_generation(actor) OR NOT public.hpoe_reserve_generation(actor) THEN RAISE EXCEPTION 'Eligible reservation denied'; END IF;
       IF public.hpoe_reserve_generation(actor) THEN RAISE EXCEPTION 'Account cap exceeded'; END IF;
+      IF (SELECT count(*) FROM public.hpoe_generation_usage WHERE user_id = actor
+        AND day = (now() AT TIME ZONE 'UTC')::date AND requests = 2) <> 1
+        OR EXISTS (SELECT FROM public.hpoe_generation_usage WHERE day < (now() AT TIME ZONE 'UTC')::date)
+      THEN RAISE EXCEPTION 'UTC rollover incorrect'; END IF;
     ELSE
       IF public.hpoe_reserve_generation(actor) THEN RAISE EXCEPTION 'Global cap exceeded'; END IF;
     END IF;

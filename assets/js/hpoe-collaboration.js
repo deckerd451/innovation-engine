@@ -375,7 +375,7 @@
             return;
           }
           const p = result.data?.proposal;
-          const fields = [['title', 'Example'], ['firstAction', 'First action'], ['capability', 'Capability developed'], ['outputAsset', 'Reusable output'], ['nextOpportunity', 'Next opportunity'], ['constraints', 'Constraints']];
+          const fields = [['title', 'Example'], ['firstAction', 'First action'], ['capability', 'Capability to practice'], ['outputAsset', 'Reusable output'], ['nextOpportunity', 'Next opportunity'], ['constraints', 'Constraints']];
           if (result.data?.synthetic !== true || result.data?.verified !== false || !p ||
               !fields.every(([key]) => typeof p[key] === 'string') ||
               p.outputAsset !== p.nextInputAsset || p.capability !== p.nextUsesCapability) {
