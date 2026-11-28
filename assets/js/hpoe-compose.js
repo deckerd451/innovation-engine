@@ -5,6 +5,36 @@
   const clean = value => typeof value === 'string' ? value.trim() : '';
   const terms = value => new Set((Array.isArray(value) ? value : []).map(clean).filter(Boolean));
 
+  function improveCoverage(options, gaps, incumbentCoverage) {
+    const upperBound = options.map(person => person.covers.length).sort((a, b) => b - a)
+      .slice(0, 4).reduce((sum, count) => sum + count, 0);
+    if (upperBound <= incumbentCoverage) return undefined;
+    const bits = new Map(gaps.map((gap, index) => [gap, 1 << index]));
+    const teams = new Map([[0, []]]);
+    options = [...options].sort((a, b) => a.id.localeCompare(b.id));
+    for (const person of options) {
+      const capabilityMask = person.covers.reduce((mask, gap) => mask | bits.get(gap), 0);
+      if (!capabilityMask) continue;
+      for (const [coverage, selected] of [...teams]) {
+        if (selected.length === 4) continue;
+        const joined = coverage | capabilityMask;
+        if (joined === coverage) continue;
+        const prior = teams.get(joined);
+        if (!prior || prior.length > selected.length + 1) teams.set(joined, [...selected, person]);
+      }
+    }
+    let best;
+    let bestCoverage = incumbentCoverage;
+    for (const [coverage, people] of teams) {
+      const count = gaps.reduce((sum, gap) => sum + Number(Boolean(coverage & bits.get(gap))), 0);
+      if (count > bestCoverage || (count === bestCoverage && best && people.length < best.length)) {
+        best = people;
+        bestCoverage = count;
+      }
+    }
+    return best;
+  }
+
   function compose(input, { enabled = false, now = Date.now() } = {}) {
     if (enabled !== true || !input || !Number.isFinite(now)) return null;
     const objective = input.objective;
@@ -46,6 +76,20 @@
       for (const skill of added) remaining.delete(skill);
     }
     if (!team.length) return null;
+
+    // Search alternative teams only when the fast path leaves gaps. At most
+    // 2^12 coverage states are retained, each storing up to four people.
+    if (remaining.size) {
+      const alternative = improveCoverage(options, gaps, gaps.length - remaining.size);
+      if (alternative) {
+        team.length = 0;
+        for (const gap of gaps) remaining.add(gap);
+        for (const person of alternative) {
+          const added = person.covers.filter(gap => remaining.delete(gap));
+          team.push({ id: person.id, capabilities: added, aspirations: person.aspirations });
+        }
+      }
+    }
 
     const provided = new Set(team.flatMap(person => person.capabilities));
     if (team.length < 4) {

@@ -79,4 +79,16 @@ const overlapping = compose({
 assert.deepEqual(overlapping.team[1].capabilities, ['coordination']);
 assert.deepEqual(overlapping.participantReasons[0].learningPossibilities, ['teaching']);
 
+const coverageGaps = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+const limitedTeam = compose({
+  objective: { id: 'venture', kind: 'project', shared: true, description: 'Test a venture',
+    capabilityGaps: coverageGaps },
+  participants: [
+    ['a', 'b', 'd', 'e'], ['a', 'b', 'c'], ['d', 'e', 'f'], ['g'], ['h']
+  ].map((capabilities, index) => ({ id: String(index), shared: true, capabilities }))
+}, { enabled: true, now });
+assert.deepEqual(limitedTeam.team.map(person => person.id), ['1', '2', '3', '4']);
+assert.deepEqual(limitedTeam.missing.capabilities, []);
+assert.equal(limitedTeam.feasibility, 'ready_to_discuss');
+
 console.log('HPOE compositional evidence, reuse scope, abstention and feasibility checks passed');
