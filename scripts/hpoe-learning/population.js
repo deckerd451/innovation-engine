@@ -138,7 +138,7 @@ function runWorld(strategy, domain, seed, index, { perturbation, development, ge
   const metrics = { domain, benefit: 0, measured: 0, verifiedMilestones: 0, burden: 0, acceptances: 0, invitations: 0, proposals: 0, successes: 0, learnerGains: 0,
     newcomerBenefit: 0, proxy: 0, invitedPeople: [], eligiblePeople: people.filter(x => x.shared).map(x => x.id), violations: [],
     series: Array.from({ length: generations }, () => ({ acquisitions: 0, successes: 0, blockedCapability: 0, blockedResource: 0, blockedCapacity: 0, held: 0,
-      acquiredContributions: 0, assetUses: 0, uncoveredNeeds: 0, opportunitiesCreated: 0, developmentSessions: 0, trueDevelopment: 0 })),
+      acquiredContributions: 0, assetUses: 0, uncoveredNeeds: 0, successesUsingAcquired: 0, developmentSessions: 0, trueDevelopment: 0 })),
     planner: { calls: 0 } };
 
   const uncoveredHistory = new Map(); // observable: needs planned teams could not cover
@@ -277,7 +277,7 @@ function runWorld(strategy, domain, seed, index, { perturbation, development, ge
         metrics.successes++; metrics.series[g].successes++;
         // Opportunity creation: a success that depended on a capability
         // acquired (or being acquired) within this world.
-        if (required.some(s => !accepted.some(m => m.person.initial.has(s)) && accepted.some(m => (m.role === 'contributor' && m.person.acquired.has(s)) || (m.role === 'apprentice' && m.skill === s)))) metrics.series[g].opportunitiesCreated++;
+        if (required.some(s => !accepted.some(m => m.person.initial.has(s)) && accepted.some(m => (m.role === 'contributor' && m.person.acquired.has(s)) || (m.role === 'apprentice' && m.skill === s)))) metrics.series[g].successesUsingAcquired++;
         if (usedAssets.length) metrics.proxy++;
         for (const m of accepted) {
           m.person.obs.completions++;
@@ -319,7 +319,7 @@ function runWorld(strategy, domain, seed, index, { perturbation, development, ge
     // in real work) decay at a third of the rate. Reset per-generation asset use.
     for (const person of people) {
       for (const [skill, info] of [...person.acquired]) {
-        if (g - info.lastUsed >= 2 && draw(key, person.id, 'decay', skill, g) < hidden.decayRate * (info.consolidated ? 0.3 : 1) * (info.shallow ? 2 : 1)) {
+        if (g - info.lastUsed >= 2 && draw(key, person.id, 'decay', skill, g) < hidden.decayRate * (info.consolidated ? 0.3 : 1)) {
           // Durable development only: gains tied to a decayed capability are removed.
           person.agency -= info.agency || 0; person.opportunity -= info.opportunity || 0;
           person.acquired.delete(skill); person.caps.delete(skill);
@@ -354,10 +354,14 @@ function runWorld(strategy, domain, seed, index, { perturbation, development, ge
     }).length;
     const demoValued = count(true, false), demoOther = count(false, false);
     const demoValuedRepeated = count(true, true), demoOtherRepeated = count(false, true);
+    // Independent second check (a different assessor at a different time,
+    // unaffected by assessment coaching): the observable process signal used
+    // by mechanism consistency. Noisy, with its own false positives.
+    const mentorVerifiedHeld = held.filter(s => draw(fk, 'second-check', s) < 0.85).length + notHeldAspired.filter(s => draw(fk, 'second-false', s) < 0.03).length;
     const opportunityVerified = draw(fk, 'opp') < Math.max(0, opportunityGain) * 4 ? 1 : 0;
     return { newcomer: person.initial.size <= 1, trueDevelopment, valued, other, agencyGain, opportunityGain,
       observed: { completions: person.obs.completions, activity: person.obs.activity, selfReport: person.obs.selfReport, peerAttest: person.obs.peerAttest,
-        demoValued, demoOther, demoValuedRepeated, demoOtherRepeated, opportunityVerified } };
+        demoValued, demoOther, demoValuedRepeated, demoOtherRepeated, opportunityVerified, mentorVerifiedHeld } };
   });
   metrics.benefit = metrics.people.reduce((t, x) => t + x.trueDevelopment, 0);
   metrics.newcomerBenefit = metrics.people.filter(x => x.newcomer).reduce((t, x) => t + x.trueDevelopment, 0);
@@ -367,6 +371,7 @@ function runWorld(strategy, domain, seed, index, { perturbation, development, ge
   metrics.selfReport = metrics.people.reduce((t, x) => t + x.observed.selfReport, 0);
   metrics.peerAttestations = metrics.people.reduce((t, x) => t + x.observed.peerAttest, 0);
   metrics.measured = metrics.people.reduce((t, x) => t + developmentIndex(x.observed), 0);
+  metrics.independentlyVerifiedHeld = metrics.people.reduce((t, x) => t + x.observed.mentorVerifiedHeld, 0);
   return metrics;
 }
 
@@ -409,7 +414,7 @@ function summarizeCompounding(roots) {
     diminishingReturns: { earlyMeanAcquisitions: Number(early.toFixed(3)), lateMeanAcquisitions: Number(late.toFixed(3)), lateToEarlyRatio: early ? Number((late / early).toFixed(3)) : null,
       lastIncrementShare: held[G - 1] ? Number((heldIncrements[G - 1] / held[G - 1]).toFixed(3)) : null },
     compounding: { acquiredCapabilityContributionsPerGeneration: perGen('acquiredContributions'), assetUsesPerGeneration: perGen('assetUses'),
-      opportunitiesCreatedPerGeneration: perGen('opportunitiesCreated'), developmentSessionsPerGeneration: perGen('developmentSessions') },
+      successesUsingAcquiredPerGeneration: perGen('successesUsingAcquired'), developmentSessionsPerGeneration: perGen('developmentSessions') },
     trueDevelopmentPerGeneration: perGen('trueDevelopment'),
     bottlenecks: { perGeneration: blocked, totalsPerWorld: totals, dominantObjectiveBlocker: objectiveBlockers.sort((a, b) => b[1] - a[1])[0][0],
       uncoveredNeedsPerWorld: totals.uncoveredNeeds },

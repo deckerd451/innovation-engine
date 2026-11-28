@@ -59,7 +59,16 @@ No production promotion.
 
 These are compared against the plan-and-hold baseline at equal evaluation budgets, on held-out populations and under changed assumptions, with adversarial controls (agency violation, cream-skimming, credential mills). Paths: `scripts/hpoe-learning/{population,capability-generation}.js`, `scripts/hpoe-capability-evaluation.js`, `scripts/tests/test-hpoe-learning-capability.js`, `docs/HPOE_CAPABILITY_GENERATION.md`, this entry.
 
+**Status (2026-11-28T23:00Z): implemented and independently reviewed.** See `docs/HPOE_CAPABILITY_GENERATION.md`. The review found 8 issues, all fixed:
+- a free retention option
+- a process signal that only pathway arms had
+- a truth metric blind to matching cost
+- undercounted burden
+
+After the fixes, **no capability strategy beats plan-and-hold, and the baseline stays active.** Investment trades current collaborations for development. Over 10 generations, targeted instruction without retention adds development (+1.4 to +2.3) with no clear matching cost; this is a hypothesis. Mentor scarcity removes the gain, and retention results hinge on an unmeasured efficacy assumption. Paths in `paired-evaluation.js` (process keys) were also touched. Production promotion is still disabled.
+
 **Next eligible P2 work:**
+- preregistered fresh-seed confirmation of the 4-session no-retention limited-first arm, with objective successes co-primary; counterfactual success attribution; mentor capacity as the binding constraint
 - an instrument-protocol design for different verifiers and practical tasks, for ethics review (coordinate with Work)
 - a larger screen to bring the detectable interaction size below 1.0
 - stronger capability-coverage interventions (single sessions are too weak to move the bottleneck)

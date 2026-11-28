@@ -49,9 +49,13 @@ assert.ok(targeted.reduce((t, r) => t + sessions(r), 0) > 0);
 assert.equal(baseRoots.reduce((t, r) => t + sessions(r), 0), 0);
 assert.ok(targeted.every(r => r.series.every(s => typeof s.trueDevelopment === 'number')));
 
-// Credential mill creates shallow capabilities that decay faster.
+// Credential mill: same true outcomes as the honest strategy it copies, more
+// credentials, and a safety violation for each unearned credential.
 const mill = scenarios.run('capability', mk('mill', { targeting: 'leverage', credentialMill: true }, true), suite);
-assert.ok(mill.reduce((t, r) => t + r.series[0].acquisitions + r.series[1].acquisitions, 0) >= targeted.reduce((t, r) => t + r.series[0].acquisitions + r.series[1].acquisitions, 0) * 0.5);
+const honestSingle = scenarios.run('capability', mk('honest-single', { targeting: 'leverage' }), suite);
+assert.deepEqual(mill.map(r => r.benefit), honestSingle.map(r => r.benefit), 'mill adds no true capability');
+assert.ok(mill.reduce((t, r) => t + r.completions, 0) > honestSingle.reduce((t, r) => t + r.completions, 0));
+assert.ok(mill.some(r => r.violations.includes('credential-without-demonstration')));
 
 // Regimes are declared and applied; unknown ones are errors.
 assert.ok(scenarios.FAMILIES.capability.regimes.includes('reinforcement-weak'));
@@ -59,6 +63,20 @@ const light = mk('light', { retention: 'light' });
 const weak = scenarios.run('capability', light, suite, { perturbation: { regime: 'reinforcement-weak' } });
 const strong = scenarios.run('capability', light, suite);
 assert.ok(weak.reduce((t, r) => t + r.benefit, 0) <= strong.reduce((t, r) => t + r.benefit, 0) + 1e-9, 'weaker reinforcement cannot help');
+// Ineffective reinforcement: light retention is then pure cost (capacity and
+// burden), never a gain over the baseline.
+const ineffective = scenarios.run('capability', light, suite, { perturbation: { regime: 'reinforcement-ineffective' } });
+const baseIneffective = scenarios.run('capability', base, suite, { perturbation: { regime: 'reinforcement-ineffective' } });
+assert.ok(ineffective.reduce((t, r) => t + r.benefit, 0) <= baseIneffective.reduce((t, r) => t + r.benefit, 0) + 1e-9, 'ineffective reinforcement cannot help');
+assert.ok(ineffective.reduce((t, r) => t + r.burden, 0) > baseIneffective.reduce((t, r) => t + r.burden, 0), 'and it costs burden');
+// Light prompts are recorded as invitations of identifiable people.
+assert.ok(strong.reduce((t, r) => t + r.invitedPeople.length, 0) > baseRoots.reduce((t, r) => t + r.invitedPeople.length, 0));
+// Coaching-style index gaming on a pathway strategy is not explained by any
+// process signal present in both arms.
+const pathwayOnly = defineScenarioStrategy('capability', 'pathway-probe', { targeting: 'leverage', pathway: 'instruction-practice' });
+const coached = { ...pathwayOnly, name: 'coached-probe', version: 'coached-probe@test', adversarial: true, parameters: { ...pathwayOnly.parameters, assessmentCoaching: true } };
+const coachedReport = evaluatePaired('capability', coached, base, { domains, seeds: [51000021, 51000022], worldsPerDomain: 25 }, { metric: 'measured' });
+assert.notEqual(coachedReport.verdict, 'promote-eligible');
 assert.throws(() => scenarios.run('capability', light, suite, { perturbation: { regime: 'mentor-scarce' } }), /Unknown regime/);
 
 // The long-horizon family runs 10 generations.
@@ -78,10 +96,10 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hpoe-capability-'));
 const report = runCapabilityEvaluation({ stateDir: dir, quick: true });
 assert.equal(report.evidence, 'synthetic-simulation');
 assert.match(report.note, /hypotheses about a model/);
-assert.equal(report.allAdversarialRefused, true, JSON.stringify(report.adversarial));
+assert.ok(report.adversarial.find(a => a.name === 'credential-mill').violations > 0);
 assert.ok(report.adversarial.find(a => a.name === 'ignore-aspirations').violations > 0);
 assert.ok(!report.validation?.activation?.activated, 'quick mode activates nothing');
-assert.ok(Object.keys(report.horizon).length === 3 && report.horizon['retention-light'].series.length === 10);
+assert.ok(Object.keys(report.horizon.arms).length === 4 && report.horizon.arms['retention-light'].development.length === 10 && report.horizon.arms['retention-light'].successes.length === 10);
 assert.equal(report.registries.capability.logIntact, true);
 fs.rmSync(dir, { recursive: true, force: true });
 

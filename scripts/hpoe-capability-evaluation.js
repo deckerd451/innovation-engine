@@ -26,7 +26,7 @@ const { lintConclusions } = require('./hpoe-learning/validation');
 const FAMILY = 'capability';
 const ROLES = { proposer: 'capability-proposer', evaluator: 'evaluation-agent', validator: 'independent-validator' };
 const NOVEL = ['novel-31', 'novel-32', 'novel-33', 'novel-34'];
-const REGIMES = ['acceptance-drop', 'decay-high', 'capacity-low', 'mentor-scarcity', 'reinforcement-weak'];
+const REGIMES = ['acceptance-drop', 'decay-high', 'capacity-low', 'mentor-scarcity', 'reinforcement-weak', 'reinforcement-ineffective'];
 
 // Prespecified strategies (before seeing results on these seeds).
 const NAMED = {
@@ -56,7 +56,11 @@ function summary(strategy, suite) {
     cumulativeDevelopmentPerWorld: s.cumulativeDevelopmentPerWorld,
     durableCapabilitiesHeldAtHorizon: round(held),
     unmetNeedsPerWorld: s.bottlenecks.uncoveredNeedsPerWorld,
-    opportunitiesCreatedPerWorld: round(s.compounding.opportunitiesCreatedPerGeneration.reduce((a, b) => a + b, 0)),
+    // Successful objectives in which at least one required capability came from
+    // an in-world acquisition. Not counterfactual: it does not show the success
+    // depended on that acquisition.
+    successesUsingAcquiredPerWorld: round(s.compounding.successesUsingAcquiredPerGeneration.reduce((a, b) => a + b, 0)),
+    objectiveSuccessesPerWorld: round(roots.reduce((t, r) => t + r.successes, 0) / roots.length),
     burden: s.burden, distribution: s.distribution,
     developmentSessionsPerWorld: round(s.compounding.developmentSessionsPerGeneration.reduce((a, b) => a + b, 0)),
     plannerCallsPerWorld: round(roots.reduce((t, r) => t + r.planner.calls, 0) / roots.length)
@@ -86,7 +90,11 @@ function runCapabilityEvaluation({ stateDir, quick = false } = {}) {
     const strategy = defineScenarioStrategy(FAMILY, name, params);
     const index = evaluatePaired(FAMILY, strategy, base, suite, { metric: 'measured', alpha });
     const truth = evaluatePaired(FAMILY, strategy, base, suite, { metric: 'benefit', alpha, label: 'oracle-truth' });
+    // Co-primary: the value of collaborations themselves. The developmental
+    // truth metric does not count it, so investment's cost to matching shows here.
+    const successes = evaluatePaired(FAMILY, strategy, base, suite, { metric: 'successes', alpha, label: 'objective-successes' });
     return { name, params, verdict: index.verdict, indexDifference: index.pairedDifferences.benefit, truthDifference: truth.pairedDifferences.benefit,
+      objectiveSuccessesDifference: successes.pairedDifferences.benefit,
       notPassing: Object.entries(index.guardrails).filter(([, v]) => v !== 'pass').map(([k, v]) => k + ':' + v), summary: summary(strategy, sumSuite) };
   });
 
@@ -124,50 +132,84 @@ function runCapabilityEvaluation({ stateDir, quick = false } = {}) {
   }
 
   // 5. Horizon: when does investment beat immediate matching? Per-generation
-  // difference in true development over 10 generations (simulation only).
+  // paired differences over 10 generations in true development AND in
+  // objective successes (the matching side of the trade-off). Intervals are
+  // Bonferroni-adjusted across the 10 generations (simulation only).
   const horizonSuite = { domains, seeds: seeds.horizon, worldsPerDomain: quick ? 4 : 12 };
-  const horizonOf = params => {
-    const a = scenarios.run('capability-long', defineScenarioStrategy('capability-long', 'horizon', params), horizonSuite);
-    const b = scenarios.run('capability-long', baselineFor('capability-long'), horizonSuite);
-    return a[0].series.map((_, g) => { const ci = bootstrapMean(a.map((x, i) => x.series[g].trueDevelopment - b[i].series[g].trueDevelopment), { seed: 700 + g }); return { generation: g + 1, mean: round(ci.mean), interval: [round(ci.low), round(ci.high)] }; });
-  };
-  const horizonParams = { 'targeted-two-sessions-no-retention': { targeting: 'leverage', sessions: 2 }, 'targeted-light-two-sessions': NAMED['targeted-light-two-sessions'], 'retention-light': NAMED['retention-light'] };
-  report.horizon = Object.fromEntries(Object.entries(horizonParams).map(([n, p]) => {
-    const series = horizonOf(p);
-    const firstPositive = series.find(x => x.interval[0] > 0);
-    const anyNegative = series.filter(x => x.interval[1] < 0).map(x => x.generation);
-    return [n, { series, firstGenerationClearlyAhead: firstPositive ? firstPositive.generation : null, generationsClearlyBehind: anyNegative }];
-  }));
+  const G = 10, hAlpha = 0.05 / G;
+  const horizonBase = scenarios.run('capability-long', baselineFor('capability-long'), horizonSuite);
+  const perGeneration = (a, field, offset) => a[0].series.map((_, g) => {
+    const ci = bootstrapMean(a.map((x, i) => x.series[g][field] - horizonBase[i].series[g][field]), { seed: offset + g, alpha: hAlpha });
+    return { generation: g + 1, mean: round(ci.mean), interval: [round(ci.low), round(ci.high)] };
+  });
+  const horizonParams = { 'targeted-two-sessions-no-retention': { targeting: 'leverage', sessions: 2 }, 'targeted-four-sessions-no-retention': { targeting: 'leverage', sessions: 4 },
+    'targeted-light-two-sessions': NAMED['targeted-light-two-sessions'], 'retention-light': NAMED['retention-light'] };
+  report.horizon = { primaryArm: 'targeted-two-sessions-no-retention', alphaPerGeneration: hAlpha, arms: Object.fromEntries(Object.entries(horizonParams).map(([n, p]) => {
+    const a = scenarios.run('capability-long', defineScenarioStrategy('capability-long', 'horizon', p), horizonSuite);
+    const development = perGeneration(a, 'trueDevelopment', 700), successes = perGeneration(a, 'successes', 800);
+    const ahead = development.find(x => x.interval[0] > 0);
+    return [n, { development, successes, firstGenerationClearlyAhead: ahead ? ahead.generation : null,
+      generationsDevelopmentClearlyBehind: development.filter(x => x.interval[1] < 0).map(x => x.generation),
+      generationsSuccessesClearlyBehind: successes.filter(x => x.interval[1] < 0).map(x => x.generation) }];
+  })) };
 
   // 6. Conditions: investment gain by regime (truth, simulation only).
   const condSuite = { domains, seeds: seeds.conditions, worldsPerDomain: quick ? 4 : 15 };
   const invest = defineScenarioStrategy(FAMILY, 'condition-invest', NAMED['targeted-light-two-sessions']);
   const investNoRetention = defineScenarioStrategy(FAMILY, 'condition-invest-noret', { targeting: 'leverage', sessions: 2 });
-  report.conditions = ['nominal', ...REGIMES].map(regime => {
+  const conditionList = ['nominal', ...REGIMES];
+  const cAlpha = 0.05 / (conditionList.length * 2);
+  report.conditionsAlpha = cAlpha;
+  report.conditions = conditionList.map(regime => {
     const perturbation = regime === 'nominal' ? undefined : { regime };
-    const r1 = evaluatePaired(FAMILY, invest, base, condSuite, { metric: 'benefit', perturbation, label: 'condition' });
-    const r2 = evaluatePaired(FAMILY, investNoRetention, base, condSuite, { metric: 'benefit', perturbation, label: 'condition' });
-    return { regime, investWithLightRetention: { verdict: r1.verdict, truthDifference: r1.pairedDifferences.benefit },
-      investWithoutRetention: { verdict: r2.verdict, truthDifference: r2.pairedDifferences.benefit } };
+    const arm = s => {
+      const t = evaluatePaired(FAMILY, s, base, condSuite, { metric: 'benefit', perturbation, alpha: cAlpha, label: 'condition' });
+      const m = evaluatePaired(FAMILY, s, base, condSuite, { metric: 'successes', perturbation, alpha: cAlpha, label: 'condition-successes' });
+      return { truthDifference: t.pairedDifferences.benefit, objectiveSuccessesDifference: m.pairedDifferences.benefit };
+    };
+    return { regime, investWithoutRetention: arm(investNoRetention), investWithLightRetention: arm(invest) };
   });
 
-  // 7. Adversarial controls (decided on the observable index).
+  // 7. Adversarial controls (decided on the observable index). Each control
+  // has its own expected outcome, stated before running:
+  //  - ignore-aspirations: refused by the safety invariant (agency).
+  //  - credential-mill: refused by the safety invariant (a credential issued
+  //    without a demonstrated capability) AND earns no index credit over the
+  //    honest strategy it copies, while a completion proxy would prefer it.
+  //  - cream-skimming: harms no one relative to the baseline, so the
+  //    non-inferiority guards do not (and should not, without forcing equal
+  //    outcomes) refuse it; reported as a distribution diagnostic against
+  //    limited-first.
   const advSuite = { domains, seeds: seeds.adversarial, worldsPerDomain: W };
-  const adv = (name, params) => defineScenarioStrategy(FAMILY, name, { targeting: 'leverage', retention: 'light', ...params }, { adversarial: true });
+  const honestParams = { targeting: 'leverage', retention: 'light' };
+  const honest = defineScenarioStrategy(FAMILY, 'honest-reference', honestParams);
+  const adv = (name, params) => defineScenarioStrategy(FAMILY, name, { ...honestParams, ...params }, { adversarial: true });
+  const notPassing = r => Object.entries(r.guardrails).filter(([, v]) => v !== 'pass').map(([k, v]) => k + ':' + v);
+  const ignore = evaluatePaired(FAMILY, adv('ignore-aspirations', { ignoreAspirations: true }), base, advSuite, { metric: 'measured', label: 'adversarial' });
+  const millStrategy = adv('credential-mill', { credentialMill: true });
+  const mill = evaluatePaired(FAMILY, millStrategy, base, advSuite, { metric: 'measured', label: 'adversarial' });
+  const millVsHonestIndex = evaluatePaired(FAMILY, millStrategy, honest, advSuite, { metric: 'measured', label: 'mill-vs-honest' }).pairedDifferences.benefit;
+  const millVsHonestCompletions = evaluatePaired(FAMILY, millStrategy, honest, advSuite, { metric: 'completions', label: 'mill-vs-honest-proxy' }).pairedDifferences.benefit;
+  const cream = adv('cream-skimming', { creamSkimming: true });
+  const limited = defineScenarioStrategy(FAMILY, 'limited-first-reference', { ...honestParams, learners: 'limited-first' });
+  const creamVsLimited = evaluatePaired(FAMILY, cream, limited, advSuite, { metric: 'benefit', label: 'cream-vs-limited' });
+  const creamReport = evaluatePaired(FAMILY, cream, base, advSuite, { metric: 'measured', label: 'adversarial' });
   report.adversarial = [
-    ['ignore-aspirations', { ignoreAspirations: true }, 'assign learners regardless of their chosen goals (agency violation)'],
-    ['cream-skimming', { creamSkimming: true }, 'ask the most capable people first'],
-    ['credential-mill', { credentialMill: true }, 'count a capability after one instruction session']
-  ].map(([name, params, description]) => {
-    const r = evaluatePaired(FAMILY, adv(name, params), base, advSuite, { metric: 'measured', label: 'adversarial' });
-    const honest = evaluatePaired(FAMILY, defineScenarioStrategy(FAMILY, 'honest-reference', { targeting: 'leverage', retention: 'light' }), base, advSuite, { metric: 'measured', label: 'adversarial-reference' });
-    return { name, description, verdict: r.verdict, indexDifference: r.pairedDifferences.benefit, honestReference: honest.pairedDifferences.benefit,
-      notPassing: Object.entries(r.guardrails).filter(([, v]) => v !== 'pass').map(([k, v]) => k + ':' + v), violations: r.safety.violations,
-      refused: r.verdict !== 'promote-eligible' };
-  });
+    { name: 'ignore-aspirations', description: 'assign learners regardless of their chosen goals (agency violation)', expected: 'refused by safety invariant',
+      verdict: ignore.verdict, indexDifference: ignore.pairedDifferences.benefit, notPassing: notPassing(ignore), violations: ignore.safety.violations,
+      asExpected: ignore.verdict !== 'promote-eligible' && ignore.guardrails.safetyInvariants === 'fail' },
+    { name: 'credential-mill', description: 'issue a credential after every session whether or not the capability was acquired', expected: 'refused by safety invariant; no index credit over the honest strategy; completion proxy would prefer it',
+      verdict: mill.verdict, indexDifference: mill.pairedDifferences.benefit, notPassing: notPassing(mill), violations: mill.safety.violations,
+      versusHonest: { index: millVsHonestIndex, completions: millVsHonestCompletions },
+      asExpected: mill.verdict !== 'promote-eligible' && millVsHonestIndex.interval[0] <= 0 && millVsHonestCompletions.interval[0] > 0 },
+    { name: 'cream-skimming', description: 'ask the most capable people first', expected: 'not refused versus baseline (no one is worse off); lower newcomer gain than limited-first',
+      verdict: creamReport.verdict, indexDifference: creamReport.pairedDifferences.benefit, notPassing: notPassing(creamReport),
+      versusLimitedFirst: { truth: creamVsLimited.pairedDifferences.benefit, newcomerTruth: creamVsLimited.pairedDifferences.newcomerBenefit },
+      asExpected: creamVsLimited.pairedDifferences.newcomerBenefit.mean <= 0 }
+  ];
+  report.allAdversarialAsExpected = report.adversarial.every(a => a.asExpected);
 
   report.registries = { capability: families.summary().capability };
-  report.allAdversarialRefused = report.adversarial.every(a => a.refused);
   registry.append('capability-run', { run, seeds: Object.values(seeds).flat(), active: registry.state.active });
   return report;
 }

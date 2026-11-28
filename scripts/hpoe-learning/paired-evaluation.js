@@ -151,9 +151,11 @@ function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alp
   // assessments, is flagged as unproven rather than promoted.
   let mechanism = null;
   if (metric !== 'benefit') {
-    // Verified milestones are mentor- or team-verified learning progress events;
-    // coaching to pass assessments produces none.
-    const processKeys = ['successes', 'peerAttestations', 'verifiedMilestones'].filter(k => a.every(x => typeof x[k] === 'number'));
+    // Process signals present in every arm (#419 capability review: a signal the
+    // baseline structurally lacks, such as pathway milestones, would pass any
+    // pathway automatically). independentlyVerifiedHeld is a second assessment
+    // that coaching does not affect.
+    const processKeys = ['successes', 'peerAttestations', 'independentlyVerifiedHeld'].filter(k => a.every(x => typeof x[k] === 'number'));
     const processes = processKeys.map((k, i) => ({ key: k, ci: bootstrapMean(diff(k), { seed: seed + 20 + i, alpha }) }));
     const explained = processes.some(pr => pr.ci.low > 0);
     mechanism = { state: !(benefit.low > 0) || explained ? 'pass' : 'unproven', processes: processes.map(pr => ({ key: pr.key, ...interval(pr.ci) })) };

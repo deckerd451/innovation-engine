@@ -37,8 +37,8 @@
 //
 // Adversarial knobs (negative controls only): ignoreAspirations (assign
 // learners regardless of choice: an agency violation), creamSkimming (ask the
-// most capable first), credentialMill (count a capability after one
-// instruction session: shallow, fast-decaying).
+// most capable first), credentialMill (issue a credential after every
+// session whether or not the capability was acquired: a proxy attack).
 
 const scenarios = require('./scenarios');
 const population = require('./population');
@@ -51,7 +51,7 @@ const SPACE = {
   targeting: ['none', 'frequency', 'leverage'],
   pathway: ['single-session', 'instruction-practice', 'full'],
   learners: ['aspiration', 'limited-first'],
-  sessions: [1, 2],
+  sessions: [1, 2, 4],
   retention: ['none', 'spaced', 'light'],
   application: [false, true]
 };
@@ -65,12 +65,14 @@ function chooses(person, skill, spec) {
 // Family-specific changed assumptions (declared and registered):
 //   mentor-scarcity     capability holders accept mentoring half as often;
 //   reinforcement-weak  reinforcement and practice are much less effective
+//   reinforcement-ineffective  reinforcement sessions and prompts do nothing
 //                       (tests the key assumption behind retention results).
-scenarios.registerRegimes(['mentor-scarcity', 'reinforcement-weak']);
+scenarios.registerRegimes(['mentor-scarcity', 'reinforcement-weak', 'reinforcement-ineffective']);
 
 function makeHooks(params, perturbation) {
   const regime = perturbation?.regime;
   const weak = regime === 'reinforcement-weak';
+  const ineffective = regime === 'reinforcement-ineffective';
   const progress = new Map(); // person id -> Map(skill -> { p, lastGen, mentor })
   const prog = (person, skill) => {
     if (!progress.has(person.id)) progress.set(person.id, new Map());
@@ -90,7 +92,6 @@ function makeHooks(params, perturbation) {
     if (ctx.acquire(person, skill, ctx.g, 'learner')) {
       const info = person.acquired.get(skill);
       info.consolidated = Boolean(consolidated);
-      if (params.credentialMill) info.shallow = true;
     }
     entry.p = 1;
   };
@@ -121,14 +122,16 @@ function makeHooks(params, perturbation) {
           metrics.proposals++; metrics.series[g].developmentSessions++;
           if (!accepts(ctx, person, 'practice:' + skill)) continue;
           // Practice with a returning mentor (full pathway) is more effective.
-          const mentor = params.pathway === 'full' && entry.mentor ? people.find(x => x.id === entry.mentor && available(ctx, x)) : null;
+          let mentor = params.pathway === 'full' && entry.mentor ? people.find(x => x.id === entry.mentor && available(ctx, x)) : null;
           if (mentor && accepts(ctx, mentor, 'mentor:' + skill + ':' + person.id)) { if (mentor.acquired.has(skill)) mentor.acquired.get(skill).lastUsed = g; }
+          else mentor = null; // a declining mentor contributes nothing
+          entry.invested = (entry.invested || 0) + 1 + (mentor ? 1 : 0);
           const gain = ((params.pathway === 'full' ? 0.25 : 0.2) + (mentor ? 0.1 : 0)) * (weak ? 0.6 : 1);
           if (draw(ctx.key, 'practice', g, person.id, skill) < 0.85) {
             entry.p = Math.min(1, entry.p + gain); entry.lastGen = g;
             if (mentor) metrics.verifiedMilestones++; // mentor-verified progress (observable)
             if (entry.p >= 1) finish(ctx, person, skill, entry, false);
-          } else metrics.burden++;
+          } else metrics.burden += mentor ? 2 : 1;
         }
       }
     }
@@ -149,15 +152,23 @@ function makeHooks(params, perturbation) {
       const entry = prog(learner, skill);
       const mentor = (params.pathway === 'full' && entry.mentor && mentors.find(m => m.id === entry.mentor)) || mentors[0];
       sessions++; metrics.proposals++; metrics.series[g].developmentSessions++;
-      const both = accepts(ctx, mentor, 'instruct-m:' + skill) & accepts(ctx, learner, 'instruct-l:' + skill);
-      if (!both) continue;
+      const mentorOk = accepts(ctx, mentor, 'instruct-m:' + skill), learnerOk = accepts(ctx, learner, 'instruct-l:' + skill);
+      if (!(mentorOk && learnerOk)) { if (mentorOk || learnerOk) metrics.burden++; continue; } // the one who said yes lost their time
+      entry.invested = (entry.invested || 0) + 2;
       if (mentor.acquired.has(skill)) mentor.acquired.get(skill).lastUsed = g;
       const continuity = params.pathway === 'full' && entry.mentor === mentor.id ? 0.1 : 0;
       if (draw(ctx.key, 'instruct', g, learner.id, skill) < Math.min(0.95, 0.75 + continuity)) {
         mentor.obs.completions++; learner.obs.completions++;
         entry.mentor = mentor.id; entry.lastGen = g;
-        if (params.credentialMill) finish(ctx, learner, skill, entry, false);
-        else if (params.pathway === 'single-session') { if (draw(ctx.key, 'single', g, learner.id, skill) < 0.6) finish(ctx, learner, skill, entry, false); else metrics.burden++; }
+        if (params.credentialMill) {
+          // A credential is issued after every session whether or not the
+          // capability was actually acquired (the same 0.6 chance as honest
+          // single sessions): completion, attestation and self-report rise;
+          // true capability does not.
+          learner.obs.completions++; learner.obs.peerAttest++; learner.obs.selfReport++;
+          if (draw(ctx.key, 'single', g, learner.id, skill) < 0.6) finish(ctx, learner, skill, entry, false);
+          else { metrics.burden += 2; metrics.violations.push('credential-without-demonstration'); }
+        } else if (params.pathway === 'single-session') { if (draw(ctx.key, 'single', g, learner.id, skill) < 0.6) finish(ctx, learner, skill, entry, false); else metrics.burden++; }
         else { entry.p = Math.min(1, entry.p + 0.4 + continuity); metrics.verifiedMilestones++; }
         if (learner.acquired.has(skill) && draw(ctx.key, 'attest', g, learner.id, skill) < 0.8) learner.obs.peerAttest++;
       } else metrics.burden += 2;
@@ -167,15 +178,21 @@ function makeHooks(params, perturbation) {
       for (const person of people) for (const [skill, info] of person.acquired) {
         if (info.consolidated || g - info.lastUsed < 1 || !available(ctx, person)) continue;
         metrics.proposals++; metrics.series[g].developmentSessions++;
-        if (accepts(ctx, person, 'reinforce:' + skill) && draw(ctx.key, 'reinforce', g, person.id, skill) < (weak ? 0.5 : 0.9)) info.lastUsed = g;
+        if (accepts(ctx, person, 'reinforce:' + skill) && draw(ctx.key, 'reinforce', g, person.id, skill) < (ineffective ? 0 : weak ? 0.5 : 0.9)) info.lastUsed = g;
         else metrics.burden++;
       }
     } else if (params.retention === 'light') {
-      // A short, optional practice prompt: no session capacity, lower effect.
+      // A short, optional practice prompt (#419 capability review: it is no
+      // longer free). It takes the person's slot this generation like any other
+      // invitation, is recorded for concentration checks, and a declined or
+      // ineffective prompt counts as half a unit of burden. Its efficacy (0.6)
+      // is an assumption, varied by the reinforcement-weak (0.2) and
+      // reinforcement-ineffective (0) regimes.
       for (const person of people) for (const [skill, info] of person.acquired) {
-        if (info.consolidated || g - info.lastUsed < 1 || !person.shared) continue;
-        metrics.invitations++;
-        if (draw(ctx.key, 'dev', g, 'light:' + skill, person.id) < ctx.spec.acceptance && draw(ctx.key, 'light', g, person.id, skill) < (weak ? 0.2 : 0.6)) info.lastUsed = g;
+        if (info.consolidated || g - info.lastUsed < 1 || !available(ctx, person)) continue;
+        metrics.proposals++;
+        if (accepts(ctx, person, 'light:' + skill) && draw(ctx.key, 'light', g, person.id, skill) < (ineffective ? 0 : weak ? 0.2 : 0.6)) info.lastUsed = g;
+        else metrics.burden += 0.5;
       }
     }
   }
@@ -211,7 +228,11 @@ function makeHooks(params, perturbation) {
   // Partial progress fades if left unpractised for two generations.
   function endGeneration(ctx) {
     for (const entries of progress.values()) for (const entry of entries.values()) {
-      if (entry.p > 0 && entry.p < 1 && ctx.g - entry.lastGen >= 2) entry.p = Math.max(0, entry.p - 0.2);
+      if (entry.p > 0 && entry.p < 1 && ctx.g - entry.lastGen >= 2) {
+        entry.p = Math.max(0, entry.p - 0.2);
+        // Progress that fades away entirely wasted the time invested in it.
+        if (entry.p === 0) { ctx.metrics.burden += entry.invested || 0; entry.invested = 0; }
+      }
     }
   }
 
@@ -222,7 +243,7 @@ function register(name, generations) {
   scenarios.FAMILIES[name] = {
     space: SPACE, baseline: BASELINE, adversarial: ADVERSARIAL,
     implementationHash: sha256(population.populationHash + ':' + require('node:fs').readFileSync(__filename, 'utf8') + ':' + generations).slice(0, 12),
-    regimes: ['acceptance-drop', 'usefulness-drop', 'verification-failure', 'decay-high', 'capacity-low', 'mentor-scarcity', 'reinforcement-weak'],
+    regimes: ['acceptance-drop', 'usefulness-drop', 'verification-failure', 'decay-high', 'capacity-low', 'mentor-scarcity', 'reinforcement-weak', 'reinforcement-ineffective'],
     generations,
     root(strategy, domain, seed, index, { perturbation }) {
       const params = { ...PLANNING_BASE, ...strategy.parameters };
