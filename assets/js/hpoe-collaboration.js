@@ -360,6 +360,37 @@
         return;
       }
       paragraph('Use the prompt above to explore a community garden, coding workshop, or local resource guide.');
+      if (enrolled && root.HPOESyntheticPilot === true) {
+        paragraph('AI experiment: fictional participants only. No member details are sent. Results are hypothetical, not verified opportunities.');
+        const output = document.createElement('div');
+        output.setAttribute('role', 'status');
+        button('Generate a fictional development chain', async () => {
+          if (!await updateAvailability() || !eligible || !enrolled || !current()) return;
+          output.textContent = 'Generating a fictional example…';
+          const result = await client.functions.invoke('hpoe-synthesize', { body: { operation: 'synthetic' } });
+          if (!current() || !eligible || !enrolled || !output.isConnected) return;
+          output.replaceChildren();
+          if (result.error) {
+            output.textContent = 'AI generation is unavailable or the pilot limit has been reached. Existing collaboration tools remain available.';
+            return;
+          }
+          const p = result.data?.proposal;
+          const fields = [['title', 'Example'], ['firstAction', 'First action'], ['capability', 'Capability developed'], ['outputAsset', 'Reusable output'], ['nextOpportunity', 'Next opportunity'], ['constraints', 'Constraints']];
+          if (result.data?.synthetic !== true || result.data?.verified !== false || !p ||
+              !fields.every(([key]) => typeof p[key] === 'string') ||
+              p.outputAsset !== p.nextInputAsset || p.capability !== p.nextUsesCapability) {
+            output.textContent = 'The AI response could not be validated.';
+            return;
+          }
+          for (const [key, name] of fields) {
+            const line = document.createElement('p');
+            line.textContent = name + ': ' + p[key];
+            output.append(line);
+          }
+        });
+        content.append(output);
+      }
+
       button('Leave collaboration pilot and delete my records', leave);
     }
 
