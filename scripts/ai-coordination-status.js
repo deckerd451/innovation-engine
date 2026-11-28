@@ -248,7 +248,16 @@ function collect(repository, plan, api = githubApi) {
     };
 }
 
-module.exports = { buildState, collect, summarize, validatePlan, validScope };
+function repositoryFromOrigin() {
+    const origin = execFileSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' }).trim();
+    const repository = origin.match(/^https:\/\/github\.com\/([a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+?)(?:\.git)?$/)?.[1];
+    if (!repository) throw new Error('A GitHub HTTPS origin is required');
+    return repository;
+}
+
+module.exports = {
+    buildState, collect, githubApi, repositoryFromOrigin, summarize, validatePlan, validScope
+};
 
 if (require.main === module) {
     const plan = JSON.parse(readFileSync('docs/ai-development-state.json', 'utf8'));

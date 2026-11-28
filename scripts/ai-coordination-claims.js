@@ -59,7 +59,7 @@ function release(claims, taskId, session) {
 }
 
 if (require.main === module) {
-    const { buildState, collect, validatePlan } = require('./ai-coordination-status');
+    const { buildState, collect, repositoryFromOrigin, validatePlan } = require('./ai-coordination-status');
     try {
         const [operation, task, session, extra] = process.argv.slice(2);
         if (!['claim', 'release', 'abandon'].includes(operation) || !task || !session ||
@@ -75,9 +75,7 @@ if (require.main === module) {
             }
             const plan = JSON.parse(git(['show', `${remoteMain}:docs/ai-development-state.json`]));
             validatePlan(plan);
-            const repository = git(['remote', 'get-url', 'origin'])
-                .match(/^https:\/\/github\.com\/([a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+?)(?:\.git)?$/)?.[1];
-            if (!repository) throw new Error('The claim command requires a GitHub HTTPS origin');
+            const repository = repositoryFromOrigin();
             const state = buildState(plan, { ...collect(repository, plan), claims: ledger.claims });
             next = reserve(state, ledger.claims, task, session);
             if (git(['ls-remote', '--refs', 'origin', 'refs/heads/main']).split(/\s/)[0] !== remoteMain) {
