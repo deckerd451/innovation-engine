@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
-const { readClaims, writeClaims, reserve, release } = require('../ai-coordination-claims');
+const { readClaims, writeClaims, reserve, release, checkpoint } = require('../ai-coordination-claims');
 
 const base = mkdtempSync(path.join(tmpdir(), 'ie-coordination-'));
 const start = process.cwd();
@@ -42,7 +42,11 @@ try {
     assert.deepEqual(readClaims(), { oid, claims: reservation });
     assert.throws(() => release(reservation, 'first', 'session-two'), /No matching/);
     assert.throws(() => reserve(state, [], 'blocked', 'session-two'), /not currently eligible/);
-    const next = writeClaims(oid, release(reservation, 'first', 'session-one'));
+    assert.throws(() => checkpoint(reservation, 'first', 'session-two', state.generatedAt), /No matching/);
+    const progress = checkpoint(reservation, 'first', 'session-one', state.generatedAt);
+    const checkpointOid = writeClaims(oid, progress);
+    assert.deepEqual(readClaims(), { oid: checkpointOid, claims: progress });
+    const next = writeClaims(checkpointOid, release(progress, 'first', 'session-one'));
     assert.deepEqual(readClaims(), { oid: next, claims: [] });
     assert.throws(() => writeClaims(oid, reservation), /stale info/);
     console.log('AI reservations: competing creation and update rejected, ownership and release passed');

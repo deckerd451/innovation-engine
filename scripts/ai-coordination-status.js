@@ -127,7 +127,7 @@ function buildState(plan, evidence) {
         }
         if (task.pr) return { ...entry, status: 'reconcile_pr', reservation, verification };
         if (reservation) {
-            const age = Date.parse(evidence.generatedAt) - Date.parse(reservation.claimedAt);
+            const age = Date.parse(evidence.generatedAt) - Date.parse(reservation.checkpointAt ?? reservation.claimedAt);
             const status = age >= 24 * 60 * 60 * 1000 ? 'reservation_needs_checkpoint' : 'reserved';
             return { ...entry, status, reservation };
         }

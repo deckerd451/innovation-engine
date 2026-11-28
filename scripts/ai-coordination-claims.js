@@ -26,7 +26,8 @@ function validateClaims(claims) {
         !claim || ![claim.task, claim.session, claim.provider].every(value =>
             typeof value === 'string' && token.test(value)) ||
         !Array.isArray(claim.paths) || !claim.paths.length || !claim.paths.every(validScope) ||
-        (claim.claimedAt !== undefined && !Number.isFinite(Date.parse(claim.claimedAt)))) ||
+        [claim.claimedAt, claim.checkpointAt].some(date =>
+            date !== undefined && (typeof date !== 'string' || !Number.isFinite(Date.parse(date))))) ||
         new Set(claims.map(claim => claim.task)).size !== claims.length) {
         throw new Error('Invalid coordination claims ledger');
     }
@@ -51,20 +52,29 @@ function reserve(state, claims, taskId, session) {
     return [...claims, { task: task.id, session, provider: task.suggestedProvider, paths: task.paths, claimedAt: state.generatedAt }];
 }
 
+function requireReservation(claims, taskId, session) {
+    const claim = claims.find(item => item.task === taskId && item.session === session);
+    if (!claim) throw new Error('No matching reservation for this session');
+    return claim;
+}
+
+function checkpoint(claims, taskId, session, time) {
+    const claim = requireReservation(claims, taskId, session);
+    return claims.map(item => item === claim ? { ...item, checkpointAt: time } : item);
+}
+
 function release(claims, taskId, session) {
-    if (!claims.some(claim => claim.task === taskId && claim.session === session)) {
-        throw new Error('No matching reservation for this session');
-    }
-    return claims.filter(claim => claim.task !== taskId);
+    const claim = requireReservation(claims, taskId, session);
+    return claims.filter(item => item !== claim);
 }
 
 if (require.main === module) {
     const { buildState, collect, repositoryFromOrigin, validatePlan } = require('./ai-coordination-status');
     try {
         const [operation, task, session, extra] = process.argv.slice(2);
-        if (!['claim', 'release', 'abandon'].includes(operation) || !task || !session ||
+        if (!['claim', 'release', 'abandon', 'checkpoint'].includes(operation) || !task || !session ||
             !token.test(task) || !token.test(session) || extra) {
-            throw new Error('Usage: node scripts/ai-coordination-claims.js (claim|release|abandon) task-id session-id');
+            throw new Error('Usage: node scripts/ai-coordination-claims.js (claim|release|abandon|checkpoint) task-id session-id');
         }
         const ledger = readClaims();
         let next;
@@ -81,6 +91,8 @@ if (require.main === module) {
             if (git(['ls-remote', '--refs', 'origin', 'refs/heads/main']).split(/\s/)[0] !== remoteMain) {
                 throw new Error('Main changed during claim evaluation. Refresh and retry.');
             }
+        } else if (operation === 'checkpoint') {
+            next = checkpoint(ledger.claims, task, session, new Date().toISOString());
         } else {
             next = release(ledger.claims, task, session);
         }
@@ -96,4 +108,4 @@ if (require.main === module) {
     }
 }
 
-module.exports = { readClaims, writeClaims, reserve, release };
+module.exports = { readClaims, writeClaims, reserve, release, checkpoint };
