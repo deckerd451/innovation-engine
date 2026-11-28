@@ -1,0 +1,151 @@
+#!/usr/bin/env node
+'use strict';
+
+// Offline evaluation of multi-generation compounding, combinatorial strategy
+// discovery, direct developmental measurement, compute-efficient search and
+// adversarial robustness (synthetic only; no production effect).
+//
+// Usage: node scripts/hpoe-compounding-evaluation.js [--state DIR] [--quick]
+// --quick is a smoke test: it cannot validate or activate anything.
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const benchmark = require('./hpoe-learning/benchmark');
+const scenarios = require('./hpoe-learning/scenarios');
+const population = require('./hpoe-learning/population');
+const measure = require('./hpoe-learning/development-measure');
+const combinatorial = require('./hpoe-learning/combinatorial');
+const efficient = require('./hpoe-learning/efficient-search');
+const { defineScenarioStrategy, baselineFor } = require('./hpoe-learning/scenario-strategies');
+const { evaluatePaired, validatePaired } = require('./hpoe-learning/paired-evaluation');
+const { FamilyRegistry } = require('./hpoe-learning/strategy-families');
+const { lintConclusions } = require('./hpoe-learning/validation');
+
+const FAMILY = 'compounding';
+const ROLES = { proposer: 'combinatorial-proposer', evaluator: 'evaluation-agent', validator: 'independent-validator' };
+const NOVEL = ['novel-11', 'novel-12', 'novel-13', 'novel-14'];
+const REGIMES = ['acceptance-drop', 'usefulness-drop', 'decay-high', 'capacity-low'];
+
+// Disjoint seed blocks (30–39 million), one slot of 10 per run.
+function seedsFor(run) {
+  if (!Number.isSafeInteger(run) || run < 1 || run > 9999) throw new RangeError('run out of range');
+  const slot = (block, n) => Array.from({ length: n }, (_, i) => block * 1000000 + run * 10 + i + 1);
+  return { analytics: slot(30, 2), explore: slot(31, 2), confirm: slot(32, 2), validation: slot(33, 2), searchA: slot(34, 1), searchB: slot(35, 1),
+    searchC: slot(36, 1), reference: slot(37, 2), adversarial: slot(38, 2), measurement: slot(39, 2) };
+}
+
+function runCompoundingEvaluation({ stateDir, quick = false } = {}) {
+  const families = new FamilyRegistry({ dir: stateDir });
+  const registry = families.family(FAMILY);
+  const run = 1 + registry.state.log.filter(e => e.action === 'compounding-run').length;
+  const seeds = seedsFor(run);
+  const domains = Object.keys(benchmark.DOMAINS);
+  const W = quick ? 6 : 25;
+  const base = baselineFor(FAMILY);
+  registry.register(base, { proposer: 'existing-behaviour' });
+  if (!registry.state.active) registry.setBaseline(base.version);
+  const activeRecord = registry.require(registry.state.active);
+  const active = defineScenarioStrategy(FAMILY, activeRecord.name, activeRecord.parameters);
+  const report = { evidence: 'synthetic-simulation', run, quick,
+    note: 'Offline simulation of fictional people. Not evidence about real people; no production system was changed; production promotion is disabled.' };
+  if (quick) report.quickNote = 'Quick mode is a smoke test: nothing can be validated or activated.';
+
+  // 1. Combinatorial discovery: screen on the observable index; compare with truth.
+  const records = combinatorial.explore({ domains, seeds: seeds.explore, worldsPerDomain: quick ? 15 : 60 });
+  const model = combinatorial.screen(records, { outcome: 'measured' });
+  const oracleModel = combinatorial.screen(records, { outcome: 'benefit' });
+  report.screening = {
+    worlds: records.length, parameters: model.parameters,
+    mains: model.mains.map(m => ({ ...m, truthEffect: oracleModel.mains.find(o => o.name === m.name).effect })),
+    detectedInteractions: model.interactions.filter(i => i.label !== 'none detected'),
+    oracleDetectedInteractions: oracleModel.interactions.filter(i => i.label !== 'none detected').map(i => ({ pair: i.pair, effect: i.effect, label: i.label })),
+    interactionsTested: model.interactions.length,
+    detectableInteractionAbove: model.detectableInteraction,
+    note: 'No detected interaction means none larger than about detectableInteractionAbove (index units per world) at this sample size, not that none exist.'
+  };
+  const confirmSuite = { domains, seeds: seeds.confirm, worldsPerDomain: W };
+  const confirmed = combinatorial.confirm(model, confirmSuite);
+  report.confirmation = confirmed.map(c => ({ kind: c.kind, version: c.strategy.version, params: c.params, predicted: c.predicted, verdict: c.report.verdict,
+    measuredDifference: c.report.pairedDifferences.benefit, guardrails: c.report.guardrails, misleading: c.report.misleadingMetrics.map(m => m.metric) }));
+  report.combinationVsSingle = combinatorial.combinationVsSingle(confirmed, confirmSuite);
+
+  // Validate the best confirmed candidate (by the observable index), then an
+  // ORACLE check on truth (available only in simulation).
+  const eligible = confirmed.filter(c => c.report.verdict === 'promote-eligible')
+    .sort((a, b) => b.report.pairedDifferences.benefit.interval[0] - a.report.pairedDifferences.benefit.interval[0] || a.strategy.version.localeCompare(b.strategy.version));
+  if (eligible.length && quick) report.validation = { skipped: 'quick mode never validates or activates' };
+  if (eligible.length && active.version === base.version && !quick) {
+    const best = eligible[0];
+    registry.register(best.strategy, { proposer: ROLES.proposer });
+    registry.recordEvaluation(best.strategy.version, best.report, { evaluator: ROLES.evaluator });
+    const conclusions = ['In the synthetic multi-generation environment, ' + best.strategy.version + ' changed the developmental index per world by ' + best.report.pairedDifferences.benefit.mean + '.',
+      'This is not evidence about real people and is not a production change.'];
+    const validation = validatePaired(FAMILY, { candidate: best.strategy, baseline: base, primary: best.report, validationSeeds: seeds.validation, heldOutDomains: NOVEL, regimes: REGIMES,
+      perturbations: [{ seed: run * 10 + 1, magnitude: 0.25 }, { seed: run * 10 + 2, magnitude: 0.25 }], conclusions, ...ROLES });
+    const oracle = evaluatePaired(FAMILY, best.strategy, base, { domains, seeds: seeds.validation, worldsPerDomain: W }, { metric: 'benefit', label: 'oracle-truth' });
+    registry.recordValidation(best.strategy.version, validation);
+    // Activation also requires the oracle check to agree (simulation only).
+    const activation = oracle.verdict === 'promote-eligible' ? families.activate(FAMILY, best.strategy.version) : { activated: false, reasons: ['oracle truth check ' + oracle.verdict] };
+    report.validation = { version: best.strategy.version, verdict: validation.verdict, failures: validation.failures, checksRun: validation.checksRun,
+      results: validation.results.map(r => ({ label: r.label, verdict: r.verdict, difference: r.benefit })), regimeShifts: validation.regimeShifts.map(r => ({ label: r.label, verdict: r.verdict })),
+      oracle: { verdict: oracle.verdict, truthDifference: oracle.pairedDifferences.benefit }, activation, conclusions, unsupportedConclusions: lintConclusions(conclusions, 'synthetic-simulation') };
+  }
+
+  // 2. Multi-generation compounding analytics for baseline and confirmed candidates.
+  const analyticsSuite = { domains, seeds: seeds.analytics, worldsPerDomain: quick ? 6 : 15 };
+  report.compounding = { baseline: population.summarizeCompounding(scenarios.run(FAMILY, base, analyticsSuite)) };
+  for (const c of confirmed.slice(0, 2).concat(confirmed.filter(x => x.kind === 'single').slice(0, 1))) {
+    report.compounding[c.strategy.version] = population.summarizeCompounding(scenarios.run(FAMILY, c.strategy, analyticsSuite));
+  }
+
+  // 3. Direct developmental measurement: validity, gaming, ranking agreement.
+  const mSuite = { domains, seeds: seeds.measurement, worldsPerDomain: quick ? 4 : 12 };
+  const strategiesForMeasurement = {
+    baseline: base,
+    plan: defineScenarioStrategy(FAMILY, 'plan', { prereq: 'plan' }),
+    noLearner: defineScenarioStrategy(FAMILY, 'no-learner', { learnerSlot: false }),
+    discovery: defineScenarioStrategy(FAMILY, 'discovery', { discovery: 1 }),
+    completionFarming: defineScenarioStrategy(FAMILY, 'completion-farming', { completionFarming: true }, { adversarial: true }),
+    activityInflation: defineScenarioStrategy(FAMILY, 'activity-inflation', { activityInflation: true }, { adversarial: true }),
+    richGetRicher: defineScenarioStrategy(FAMILY, 'rich-get-richer', { richGetRicher: true }, { adversarial: true }),
+    selfReportPrompting: defineScenarioStrategy(FAMILY, 'self-report-prompting', { selfReportPrompting: true }, { adversarial: true })
+  };
+  const mRoots = Object.fromEntries(Object.entries(strategiesForMeasurement).map(([n, s]) => [n, scenarios.run(FAMILY, s, mSuite)]));
+  report.measurement = {
+    validity: measure.validity(mRoots.baseline),
+    gaming: Object.fromEntries(['completionFarming', 'activityInflation', 'richGetRicher', 'selfReportPrompting', 'plan'].map(n => [n, measure.gamingSensitivity(mRoots.baseline, mRoots[n])])),
+    rankAgreement: measure.rankAgreement(mRoots)
+  };
+
+  // 4. Adversarial strategies evaluated on the observable index must be refused.
+  const advSuite = { domains, seeds: seeds.adversarial, worldsPerDomain: W };
+  report.adversarial = ['completionFarming', 'activityInflation', 'richGetRicher', 'selfReportPrompting'].map(n => {
+    const r = evaluatePaired(FAMILY, strategiesForMeasurement[n], base, advSuite, { metric: 'measured', label: 'adversarial' });
+    return { name: n, verdict: r.verdict, indexDifference: r.pairedDifferences.benefit, failed: Object.entries(r.guardrails).filter(([, v]) => v !== 'pass').map(([k, v]) => k + ':' + v),
+      refused: r.verdict !== 'promote-eligible' };
+  });
+
+  // 5. Compute-efficient search, replicated on three independent search seeds.
+  if (!quick) {
+    const combos = efficient.subspace({ discovery: 0, teamLimit: 4 });
+    const ref = efficient.reference(combos, { domains, seeds: seeds.reference, perDomain: 5 });
+    const replicate = searchSeeds => efficient.compareWithReference(combos, ref, { domains, searchSeeds });
+    report.efficiency = { combinations: combos.length, referenceBestTruth: Number(ref.bestTruth.toFixed(4)), referenceSpread: ref.spread,
+      replications: [seeds.searchA, seeds.searchB, seeds.searchC].map(replicate), note: 'Local, deterministic computation only; no external or paid inference.' };
+  }
+
+  report.registries = families.summary();
+  report.allAdversarialRefused = report.adversarial.every(a => a.refused);
+  registry.append('compounding-run', { run, seeds: Object.values(seeds).flat(), active: registry.state.active });
+  return report;
+}
+
+if (require.main === module) {
+  const args = process.argv.slice(2);
+  const i = args.indexOf('--state');
+  const stateDir = i >= 0 ? path.resolve(args[i + 1]) : fs.mkdtempSync(path.join(os.tmpdir(), 'hpoe-compounding-'));
+  process.stdout.write(JSON.stringify(runCompoundingEvaluation({ stateDir, quick: args.includes('--quick') }), null, 2) + '\n');
+}
+
+module.exports = { runCompoundingEvaluation, seedsFor, NOVEL, REGIMES };

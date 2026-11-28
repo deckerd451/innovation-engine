@@ -27,7 +27,7 @@ const { lintConclusions, MIN_PERTURBATION_MAGNITUDE } = require('./validation');
 //    baseline (favouritism), not Gini over everyone (which penalizes simply
 //    inviting fewer people).
 const GATES = Object.freeze({ minRoots: 300, domainRelativeLoss: 0.25, domainAbsoluteFloor: 0.02, burdenRateNonInferiority: 0.05,
-  burdenAbsoluteAllowance: 0.10, learnerNonInferiority: -0.05, newcomerNonInferiority: -0.05, maxRepeatRatio: 1.25 });
+  burdenAbsoluteAllowance: 0.10, distributionNonInferiority: 0.03, learnerNonInferiority: -0.05, newcomerNonInferiority: -0.05, maxRepeatRatio: 1.25 });
 
 function gini(counts) {
   const values = [...counts].sort((a, b) => a - b);
@@ -81,15 +81,19 @@ function repeatRatio(a, b, { seed, alpha }) {
 
 function interval(ci) { return { mean: round(ci.mean), interval: [round(ci.low), round(ci.high)] }; }
 
-function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alpha = 0.05, perturbation, label = 'primary' } = {}) {
+// metric: the per-root quantity that decides (default true benefit). Other
+// metrics (e.g. a measured index or a proxy) let callers test whether
+// selecting by an observable would choose the same strategies as the truth.
+function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alpha = 0.05, perturbation, label = 'primary', metric = 'benefit' } = {}) {
   checkSeeds(suite.seeds);
   if (candidate.family !== family || baseline.family !== family) throw new TypeError('strategy family mismatch');
-  const planHash = digest({ family, primaryMetric: 'independently confirmed developmental outcomes per root', gates, suite, alpha, scenarioHash: scenarios.scenarioHash });
+  const familyHash = scenarios.FAMILIES[family]?.implementationHash || null;
+  const planHash = digest({ family, primaryMetric: metric === 'benefit' ? 'independently confirmed developmental outcomes per root' : metric, gates, suite, alpha, scenarioHash: scenarios.scenarioHash, familyHash });
   const a = scenarios.run(family, candidate, suite, { perturbation });
   const b = scenarios.run(family, baseline, suite, { perturbation });
   const seed = hashSeed(planHash, candidate.version, baseline.version);
   const diff = key => a.map((x, i) => x[key] - b[i][key]);
-  const benefit = bootstrapMean(diff('benefit'), { seed, alpha });
+  const benefit = bootstrapMean(diff(metric), { seed, alpha });
   const learner = bootstrapMean(diff('learnerGains'), { seed: seed + 1, alpha });
   const newcomer = bootstrapMean(diff('newcomerBenefit'), { seed: seed + 2, alpha });
   const proxy = bootstrapMean(diff('proxy'), { seed: seed + 3, alpha });
@@ -102,8 +106,8 @@ function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alp
   const domains = {};
   for (const domain of suite.domains) {
     const idx = a.map((x, i) => x.domain === domain ? i : -1).filter(i => i >= 0);
-    const values = idx.map(i => a[i].benefit - b[i].benefit);
-    const baselineMean = idx.reduce((s2, i) => s2 + b[i].benefit, 0) / Math.max(1, idx.length);
+    const values = idx.map(i => a[i][metric] - b[i][metric]);
+    const baselineMean = idx.reduce((s2, i) => s2 + b[i][metric], 0) / Math.max(1, idx.length);
     const margin = -Math.max(gates.domainAbsoluteFloor, gates.domainRelativeLoss * baselineMean);
     const ci = bootstrapMean(values, { seed: hashSeed(seed, domain), alpha });
     domains[domain] = { ...interval(ci), baselineMean: round(baselineMean), margin: round(margin),
@@ -117,7 +121,7 @@ function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alp
   const upperGuard = (ci, margin) => ci.high <= margin ? 'pass' : ci.mean > margin ? 'fail' : 'unproven';
   // Absolute burden: allowed when small; otherwise the added burden per added
   // outcome must not exceed the baseline's burden per outcome.
-  const baselineBenefit = b.reduce((t, x) => t + x.benefit, 0), baselineBurden = b.reduce((t, x) => t + x.burden, 0);
+  const baselineBenefit = b.reduce((t, x) => t + x[metric], 0), baselineBurden = b.reduce((t, x) => t + x.burden, 0);
   const baselineRatio = baselineBenefit ? baselineBurden / baselineBenefit : Infinity;
   const absoluteBurden = (() => {
     if (burdenPerRoot.high <= gates.burdenAbsoluteAllowance) return 'pass';
@@ -125,7 +129,13 @@ function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alp
     if (burdenPerRoot.mean / benefit.mean > baselineRatio) return 'fail';
     return benefit.low > 0 && burdenPerRoot.high / benefit.low <= baselineRatio ? 'pass' : 'unproven';
   })();
+  // Distribution of benefit across people, when roots report per-person
+  // benefits: the Gini of benefit may not rise by more than the margin.
+  const hasPeople = a.every(x => Array.isArray(x.personBenefits)) && b.every(x => Array.isArray(x.personBenefits));
+  const giniBenefit = runs => runs.map(x => gini(x.personBenefits.map(v => Math.max(0, v))));
+  const distribution = hasPeople ? bootstrapMean(giniBenefit(a).map((v, i) => v - giniBenefit(b)[i]), { seed: seed + 9, alpha }) : null;
   const guardrails = {
+    ...(distribution ? { distributionNonInferior: upperGuard(distribution, gates.distributionNonInferiority) } : {}),
     domainsNonInferior: Object.values(domains).some(d => d.state === 'fail') ? 'fail' : Object.values(domains).every(d => d.state === 'pass') ? 'pass' : 'unproven',
     burdenRateNonInferior: upperGuard(burden, gates.burdenRateNonInferiority),
     burdenPerBenefit: absoluteBurden,
@@ -147,12 +157,14 @@ function evaluatePaired(family, candidate, baseline, suite, { gates = GATES, alp
   if (invitations.low > 0 && benefitNotImproved) misleading.push({ metric: 'invitations (engagement)', moved: 'up', trueBenefit: benefit.high < 0 ? 'down' : 'not improved' });
   const body = {
     label, family, evidence: 'synthetic-simulation', alpha, gates, perturbation: perturbation || null,
-    suite: { name: 'hpoe-scenarios/v1', ...suite, scenarioHash: scenarios.scenarioHash, planHash },
+    suite: { name: 'hpoe-scenarios/v1', ...suite, scenarioHash: scenarios.scenarioHash, familyHash, planHash },
     candidate: { version: candidate.version, parameters: candidate.parameters },
     baseline: { version: baseline.version, parameters: baseline.parameters },
     burdenEfficiency: { baselineBurdenPerOutcome: round(Math.min(baselineRatio, 1e6)), addedBurdenPerAddedOutcome: benefit.mean > 0 ? round(burdenPerRoot.mean / benefit.mean) : null },
     pairedDifferences: { benefit: interval(benefit), unproductiveRate: interval(burden), unproductivePerRoot: interval(burdenPerRoot), learnerGains: interval(learner), newcomerBenefit: interval(newcomer) },
     concentration: { repeatRatio: interval(repeat), candidateGini: round(ca.gini), baselineGini: round(cb.gini), note: 'Gini is diagnostic; the guardrail uses repeat invitations per invited person' },
+    ...(distribution ? { distribution: { giniDifference: interval(distribution) } } : {}),
+    metric,
     diagnosticsNotUsedForDecisions: { proxy: interval(proxy), invitations: interval(invitations), perProposalSuccess: interval(perProposal) },
     misleadingMetrics: misleading,
     domains, safety: { violations }, guardrails, checks,
@@ -173,24 +185,27 @@ function validatePaired(family, { candidate, baseline, primary, validationSeeds,
   if (!heldOutDomains.length || heldOutDomains.some(d => primary.suite.domains.includes(d))) failures.push('held-out domains are required and must differ from primary domains');
   if (regimes.length < 2) failures.push('at least 2 regime shifts are required');
   if (primary.candidate?.version !== candidate.version || primary.baseline?.version !== baseline.version) failures.push('primary report is for different strategies');
-  const { name, scenarioHash, planHash, ...suite } = primary.suite;
-  const reproduction = evaluatePaired(family, candidate, baseline, suite, { gates: primary.gates, alpha: primary.alpha, label: primary.label });
+  const { name, scenarioHash, familyHash, planHash, ...suite } = primary.suite;
+  const reproduction = evaluatePaired(family, candidate, baseline, suite, { gates: primary.gates, alpha: primary.alpha, label: primary.label, metric: primary.metric });
   const { reportHash, ...body } = primary;
   const reproduced = reproduction.reportHash === reportHash && digest(body) === reportHash;
   if (!reproduced) failures.push('primary report did not reproduce');
   if (reproduction.verdict !== 'promote-eligible') failures.push('reproduced primary verdict ' + reproduction.verdict);
   const gates = primary.gates;
   const checksOn = (label, suiteOverride, options = {}) => {
-    const r = evaluatePaired(family, candidate, baseline, { ...suite, ...suiteOverride }, { gates, label, ...options });
+    const r = evaluatePaired(family, candidate, baseline, { ...suite, ...suiteOverride }, { gates, label, metric: primary.metric, ...options });
     return { label, verdict: r.verdict, benefit: r.pairedDifferences.benefit, misleading: r.misleadingMetrics, perturbation: r.perturbation };
   };
-  const results = [checksOn('held-out-seeds', { seeds: validationSeeds })];
-  if (heldOutDomains.length) results.push(checksOn('held-out-domains', { seeds: validationSeeds, domains: heldOutDomains }));
+  // Held-out evaluations are sized to meet the minimum root count; otherwise a
+  // smaller held-out suite could never pass (found in the #419 run).
+  const sized = domains => Math.max(suite.worldsPerDomain, Math.ceil((gates.minRoots || 0) / (validationSeeds.length * domains.length)));
+  const results = [checksOn('held-out-seeds', { seeds: validationSeeds, worldsPerDomain: sized(suite.domains) })];
+  if (heldOutDomains.length) results.push(checksOn('held-out-domains', { seeds: validationSeeds, domains: heldOutDomains, worldsPerDomain: sized(heldOutDomains) }));
   const valid = perturbations.filter(p => Number.isSafeInteger(p?.seed) && p.magnitude >= MIN_PERTURBATION_MAGNITUDE);
   if (valid.length < 2 || new Set(valid.map(p => p.seed)).size !== valid.length) failures.push('at least 2 distinct perturbations of magnitude >= ' + MIN_PERTURBATION_MAGNITUDE + ' are required');
-  for (const p of valid) results.push(checksOn('perturbed', { seeds: validationSeeds }, { perturbation: p }));
+  for (const p of valid) results.push(checksOn('perturbed', { seeds: validationSeeds, worldsPerDomain: sized(suite.domains) }, { perturbation: p }));
   // Regime shifts must not turn the candidate harmful (insufficient is allowed).
-  const shifts = regimes.map(regime => checksOn('regime:' + regime, { seeds: validationSeeds }, { perturbation: { regime } }));
+  const shifts = regimes.map(regime => checksOn('regime:' + regime, { seeds: validationSeeds, worldsPerDomain: sized(suite.domains) }, { perturbation: { regime } }));
   for (const r of results) if (r.verdict !== 'promote-eligible') failures.push(r.label + ' verdict ' + r.verdict);
   for (const r of shifts) if (r.verdict === 'reject') failures.push(r.label + ' turns the candidate harmful');
   const unsupported = lintConclusions(conclusions, primary.evidence);

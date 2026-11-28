@@ -31,7 +31,8 @@ const FAMILIES = Object.freeze({
   'indirect-discovery': { evidence: 'synthetic-simulation', measuresBenefit: true, requiredChecks: SCENARIO_CHECKS },
   branching: { evidence: 'synthetic-simulation', measuresBenefit: true, requiredChecks: SCENARIO_CHECKS },
   convergence: { evidence: 'synthetic-simulation', measuresBenefit: true, requiredChecks: SCENARIO_CHECKS },
-  repeated: { evidence: 'synthetic-simulation', measuresBenefit: true, requiredChecks: SCENARIO_CHECKS }
+  repeated: { evidence: 'synthetic-simulation', measuresBenefit: true, requiredChecks: SCENARIO_CHECKS },
+  compounding: { evidence: 'synthetic-simulation', measuresBenefit: true, requiredChecks: SCENARIO_CHECKS }
 });
 
 class FamilyRegistry {

@@ -28,7 +28,7 @@ function defineScenarioStrategy(family, name, parameters, { adversarial = false 
     }
   }
   const frozen = Object.freeze(full);
-  const implementationHash = digest({ scenarioHash, composeHash });
+  const implementationHash = digest({ scenarioHash, composeHash, family: spec.implementationHash || null });
   return Object.freeze({ family, name, parameters: frozen, adversarial, implementationHash, parent: null, rationale: [],
     version: name + '@' + digest({ family, parameters: frozen, implementationHash }).slice(0, 12) });
 }

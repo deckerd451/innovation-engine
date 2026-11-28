@@ -63,6 +63,7 @@ assert.match(report.note, /Not evidence about real people/);
 assert.match(report.quickNote, /cannot be validated or activated|nothing can be validated/);
 assert.equal(report.allAdversarialRefused, true, JSON.stringify(report.adversarial.map(a => [a.name, a.verdict, a.replication])));
 for (const [family, result] of Object.entries(report.families)) {
+  assert.ok(!result.activation?.activated, family + ': quick mode must not activate');
   if (result.activation?.activated) {
     assert.equal(result.validation.verdict, 'promote-eligible', family);
     assert.deepEqual(result.unsupportedConclusions, []);

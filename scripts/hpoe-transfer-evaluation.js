@@ -67,7 +67,8 @@ function evaluateFamily(family, familyIndex, run, { families, quick }) {
   };
   const eligible = evaluated.filter(e => e.primary.verdict === 'promote-eligible')
     .sort((x, y) => y.primary.pairedDifferences.benefit.interval[0] - x.primary.pairedDifferences.benefit.interval[0] || x.candidate.version.localeCompare(y.candidate.version));
-  if (eligible.length) {
+  if (eligible.length && quick) result.validation = { skipped: 'quick mode never validates or activates' };
+  if (eligible.length && !quick) {
     const { candidate, primary } = eligible[0];
     const conclusions = ['In the synthetic ' + family + ' scenarios, ' + candidate.version + ' changed benefit per root by ' + primary.pairedDifferences.benefit.mean + '.',
       'This is not evidence about real people and is not a production change.'];

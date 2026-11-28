@@ -1,0 +1,73 @@
+#!/usr/bin/env node
+'use strict';
+
+// Combinatorial screening (positive and negative controls), compute-efficient
+// search mechanics, and the end-to-end compounding runner in quick mode.
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const C = require('../hpoe-learning/combinatorial');
+const E = require('../hpoe-learning/efficient-search');
+const scenarios = require('../hpoe-learning/scenarios');
+const benchmark = require('../hpoe-learning/benchmark');
+const { draw } = require('../hpoe-learning/common');
+
+assert.equal(C.allCombinations().length, 3 * 2 * 2 * 2 * 3 * 2 * 2);
+const spec = C.featureSpec();
+assert.equal(spec.mains.length, 9);
+assert.ok(spec.pairs.every(([i, j]) => spec.mains[i].key !== spec.mains[j].key), 'no same-decision interactions');
+
+// Positive control: a planted synergy is detected; negative control: none is
+// claimed when there is none.
+const space = Object.entries(scenarios.FAMILIES.compounding.space);
+const synthetic = (synergy) => Array.from({ length: 720 }, (_, i) => {
+  const params = Object.fromEntries(space.map(([k, v]) => [k, v[Math.floor(draw('ctrl', i, k) * v.length)]]));
+  const noise = (draw('ctrl', i, 'noise') - 0.5) * 6;
+  return { domain: 'd' + (i % 6), params, measured: 5 + 2 * (params.prereq === 'plan') + synergy * (params.prereq === 'plan' && params.branching === 3) + noise };
+});
+const withSynergy = C.screen(synthetic(3), { resamples: 120 });
+const found = withSynergy.interactions.filter(x => x.label !== 'none detected');
+assert.deepEqual(found.map(x => x.pair), [['prereq=plan', 'branching=3']]);
+assert.equal(found[0].label, 'synergy');
+assert.ok(withSynergy.detectableInteraction > 0 && withSynergy.detectableInteraction < 3);
+assert.equal(C.screen(synthetic(0), { resamples: 120 }).interactions.filter(x => x.label !== 'none detected').length, 0, 'no false synergies');
+const mainPlan = withSynergy.mains.find(m => m.name === 'prereq=plan');
+assert.ok(mainPlan.interval[0] > 0, 'main effect recovered');
+
+// Ranking uses the fitted model over the full combination space.
+const ranked = C.rankCombinations(withSynergy);
+assert.equal(ranked.length, C.allCombinations().length);
+assert.equal(ranked[0].params.prereq, 'plan');
+assert.equal(ranked[0].params.branching, 3);
+
+// Efficient search mechanics on a tiny subspace.
+const combos = E.subspace({ prereq: 'ignore', discovery: 0, teamLimit: 4, learnerSlot: true, convergence: 'require-all' });
+assert.equal(combos.length, 6);
+const domains = Object.keys(benchmark.DOMAINS).slice(0, 3);
+const ref = E.reference(combos, { domains, seeds: [42000001], perDomain: 2 });
+const cmp = E.compareWithReference(combos, ref, { domains, searchSeeds: [42000011], explorePerDomain: 3, confirmPerDomain: 1 });
+assert.deepEqual(cmp.methods.map(m => m.method), ['exhaustive', 'successive-halving', 'surrogate']);
+for (const m of cmp.methods) {
+  assert.ok(m.regret >= 0 && m.worlds > 0 && m.plannerCalls > 0);
+  assert.ok(combos.some(c => JSON.stringify(c) === JSON.stringify(m.chosen)));
+}
+
+// End-to-end runner (quick smoke test) with persistent registry.
+const { runCompoundingEvaluation, seedsFor } = require('../hpoe-compounding-evaluation');
+const seen = new Set();
+for (let run = 1; run <= 300; run++) for (const list of Object.values(seedsFor(run))) for (const s of list) { assert.ok(!seen.has(s)); seen.add(s); }
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hpoe-compounding-'));
+const report = runCompoundingEvaluation({ stateDir: dir, quick: true });
+assert.equal(report.evidence, 'synthetic-simulation');
+assert.match(report.quickNote, /cannot be validated|nothing can be validated/);
+assert.equal(report.allAdversarialRefused, true, JSON.stringify(report.adversarial));
+assert.ok(report.measurement.validity.indicators.index.convergent > report.measurement.validity.indicators.activity.convergent);
+assert.ok(report.screening.note.includes('not that none exist'));
+assert.equal(report.registries.compounding.logIntact, true);
+assert.ok(!report.validation?.activation?.activated, 'quick mode activates nothing');
+assert.equal(runCompoundingEvaluation({ stateDir: dir, quick: true }).run, 2);
+fs.rmSync(dir, { recursive: true, force: true });
+
+console.log('HPOE combinatorial screening controls, efficient search and compounding runner checks passed');

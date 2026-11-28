@@ -65,6 +65,7 @@ function domainSpec(name, perturbation) {
   if (perturbation.regime === 'verification-failure') return { ...spec, verificationRate: clamp(spec.verificationRate * 0.4) };
   if (perturbation.regime === 'usefulness-drop') return { ...spec, usefulness: clamp(spec.usefulness * 0.5) };
   if (perturbation.regime === 'adjacency-unreliable') return { ...spec, adjacencyReliability: clamp(spec.adjacencyReliability * 0.3) };
+  if (perturbation.regime) return spec; // other regimes are applied by the family that defines them
   const scale = key => 1 + perturbation.magnitude * (2 * draw('scenario-perturb', perturbation.seed, name, key) - 1);
   return { ...spec, base: clamp(spec.base * scale('base')), acceptance: clamp(spec.acceptance * scale('accept')),
     verificationRate: clamp(spec.verificationRate * scale('verify')), usefulness: clamp(spec.usefulness * scale('useful')),
