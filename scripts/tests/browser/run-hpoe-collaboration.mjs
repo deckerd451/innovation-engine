@@ -303,6 +303,27 @@ try {
     await click('Report that we reused this outcome');
     await waitText('Both members reported using this outcome');
     await waitText('write down what made the asset useful');
+    assert.equal(await run(`${panel}.textContent.includes('Plan a new idea')`), false);
+    await run(`window.HPOEStructuredDiscovery=true;${panel}.open=false;true`);
+    await app.sleep(100);
+    await open();
+    await waitText('Plan a new idea');
+    await run(`const planner=Array.from(${panel}.querySelectorAll('details')).find(node=>node.firstChild.textContent==='Plan a new idea');
+      planner.open=true;
+      const [goal, skills, resources]=planner.querySelectorAll('input');
+      goal.value='Plan a neighborhood oral history walk';
+      skills.value='Project management, Gardening, Editing';
+      resources.value='Route permissions';
+      true`);
+    await click('Find a first step');
+    await waitText('Capabilities to find: editing');
+    await waitText('Resources to verify: route permissions');
+    await waitText('Synthetic B lists gardening');
+    const discoveryViolations = await run(`axe.run(${panel}, {
+      runOnly:['wcag2a','wcag2aa','wcag21aa','wcag22aa']
+    }).then(r=>r.violations.map(v=>v.id))`);
+    assert.deepEqual(discoveryViolations, []);
+
     assert.equal(await run(`${panel}.textContent.includes('Reuse across collaborations')`), false);
     await run(`window.HPOEOutcomeTransfer=true;${panel}.open=false;true`);
     await app.sleep(100);
@@ -364,6 +385,7 @@ try {
     await waitText('Propose for shared reuse');
     await click('Leave collaboration pilot and delete my records');
     await waitText('Opt in to collaboration');
+    assert.equal(await run(`${panel}.textContent.includes('Plan a new idea')`), false);
     assert.equal(await run("localStorage.getItem('hpoe-starter:a')"), null, 'withdrawal clears the saved topic');
     console.log(`HPOE collaboration, opt-out and accessibility passed at ${width}px`);
   }
