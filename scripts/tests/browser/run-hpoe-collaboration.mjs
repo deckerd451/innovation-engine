@@ -57,15 +57,21 @@ try {
           transfer_id:'transfer-1', direction:'incoming', outcome_kind:'asset', target_scope:'test-invite', source_confirmed:true,
           description:'<b>Fictional prior checklist</b>', expires_at:new Date(Date.now()+60000).toISOString(),
           own_reuse:window.__test.transferUsed
-        }] : []};
+        }, ...(window.__test.converged ? [{
+          transfer_id:'transfer-2', direction:'incoming', outcome_kind:'capability',
+          target_scope:'test-invite', source_confirmed:true,
+          description:'Fictional facilitation', expires_at:new Date(Date.now()+60000).toISOString(),
+          own_reuse:window.__test.secondTransferUsed
+        }] : [])] : []};
         if (name === 'hpoe_invite_follow_on') {
           window.__test.followOn = args;
           return {data:'synthetic-target'};
         }
         if (name === 'hpoe_outcome_transfer_targets') return { data: [] };
         if (name === 'hpoe_change_outcome_transfer') {
-          if(args.p_transfer!=='transfer-1' || args.p_action!=='report_reuse') return {error:Error('Unexpected transfer action')};
-          window.__test.transferUsed = true;
+          if(!['transfer-1','transfer-2'].includes(args.p_transfer) || args.p_action!=='report_reuse') return {error:Error('Unexpected transfer action')};
+          if (args.p_transfer === 'transfer-1') window.__test.transferUsed = true;
+          else window.__test.secondTransferUsed = true;
           return {};
         }
         if (name === 'hpoe_my_reusable_outcomes') return {data:outcome && args.p_collaborations.includes(invite.id) ?
@@ -315,6 +321,22 @@ try {
     await app.wait(`!${panel}.textContent.includes('Report reuse in this collaboration')`, 'transfer report refresh');
     await openTransfer();
     await waitText('You reported using this outcome here.');
+    await run(`window.__test.converged=true;${panel}.open=false;true`);
+    await app.sleep(100);
+    await open();
+    await openTransfer();
+    await waitText('Authorized capability: Fictional facilitation');
+    const incomingSections = `Array.from(${panel}.querySelectorAll('section')).filter(node=>node.getAttribute('aria-label')?.startsWith('Authorized'))`;
+    assert.equal(await run(`${incomingSections}.length`), 2);
+    assert.equal(await run(`${incomingSections}[0].textContent.includes('You reported using')`), true);
+    assert.equal(await run(`${incomingSections}[1].textContent.includes('You reported using')`), false);
+    const convergedViolations = await run(`axe.run(${panel}, {
+      runOnly:['wcag2a','wcag2aa','wcag21aa','wcag22aa']
+    }).then(r=>r.violations.map(v=>v.id))`);
+    assert.deepEqual(convergedViolations, []);
+    await run(`Array.from(${incomingSections}[1].querySelectorAll('button')).find(b=>b.textContent==='Report reuse in this collaboration').click();true`);
+    await app.wait('window.__test.secondTransferUsed === true', 'the second grant receives its own reuse report');
+
     await run(`window.__test.pendingTarget=true;${panel}.open=false;true`);
     await app.sleep(100);
     await open();
