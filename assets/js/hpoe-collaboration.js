@@ -15,7 +15,8 @@
       prompt: 'community garden',
       searchResource: 'garden',
       missing: 'Confirm permission to use a site, access to water, and who would maintain it.',
-      first: 'Agree on a 20-minute planning conversation. Sketch a one-bed trial and identify a site contact.'
+      first: 'Agree on a 20-minute planning conversation. Sketch a one-bed trial and identify a site contact.',
+      followUp: 'If you have a sketch, use it to ask the site contact about permission and water access.'
     },
     workshop: {
       topic: /\b(coding workshop|coding class|coding mentorship|learn to code)\b/i,
@@ -28,7 +29,8 @@
       prompt: 'coding workshop',
       searchResource: 'coding workshop',
       missing: 'Confirm the learners’ interests, an accessible meeting format, and any equipment needs.',
-      first: 'Agree on one beginner exercise and try it together before inviting learners.'
+      first: 'Agree on one beginner exercise and try it together before inviting learners.',
+      followUp: 'If the trial produced a usable exercise, revise one confusing instruction and ask one interested learner to try it.'
     },
     'resource-guide': {
       topic: /\b(community resource guide|local resource guide|neighborhood resource guide)\b/i,
@@ -41,7 +43,8 @@
       prompt: 'local resource guide',
       searchResource: 'community resources',
       missing: 'Confirm which organizations want to participate and who would keep information current.',
-      first: 'Pick one public resource and check its contact and eligibility information with the provider.'
+      first: 'Pick one public resource and check its contact and eligibility information with the provider.',
+      followUp: 'If the entry was verified, use it as a starting point for a second entry and verify that entry with its provider.'
     }
   });
 
@@ -290,13 +293,16 @@
         if (eligible && row.phase === 'accepted') button('Record that we started', () => advance('start'));
         else if (eligible && row.phase === 'started' && !settled && !ownConfirmed) button('Confirm we completed the first action', () => advance('confirm'));
         else if (ownConfirmed) paragraph(settled ? 'Both members confirmed the first action.' : 'You confirmed the first action.');
+        if (eligible && settled) paragraph('Possible next step: ' + recipe.followUp);
         if (eligible && row.peer_profile_id && row.phase === 'started') {
-          button('Open project creation', () => {
+          button(settled ? 'Draft the next step' : 'Open project creation', () => {
             if (typeof root.showEnhancedProjectCreation !== 'function') throw Error('Project creation unavailable');
             return root.showEnhancedProjectCreation({
               title: recipe.title,
               requiredSkills: recipe.roleLabels,
-              description: 'Proposed first action: ' + recipe.first + '\n' + recipe.missing
+              description: settled
+                ? 'Possible next step: ' + recipe.followUp + '\n' + recipe.missing
+                : 'Proposed first action: ' + recipe.first + '\n' + recipe.missing
             });
           });
         }

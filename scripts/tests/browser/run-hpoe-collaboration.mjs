@@ -209,13 +209,16 @@ try {
     await run('window.closeEnhancedProjectModal();true');
     await click('Confirm we completed the first action');
     await waitText('You confirmed the first action');
+    assert.equal(await run(`${panel}.textContent.includes('Draft the next step')`), false);
 
     await run("window.__test.switch('a');true");
     await open();
     await waitText('Confirm we completed the first action');
     await click('Confirm we completed the first action');
     await waitText('Both members confirmed the first action');
-    await click('Open project creation');
+    await waitText('If you have a sketch');
+    await click('Draft the next step');
+    await app.wait("document.querySelector('#enhanced-project-description')?.value.includes('ask the site contact')", 'editable follow-up draft');
     await app.wait("document.querySelector('#enhanced-project-name')?.value==='Explore a small community garden'", 'project draft from completed community action');
     await run(`window.dispatchEvent(new CustomEvent('profile-loaded',{detail:{profile:window.currentUserProfile}}));document.querySelector('#enhanced-project-form').requestSubmit();true`);
     await app.wait("document.querySelector('.home-mine-list')?.textContent.includes('Explore a small community garden')", 'created project returns to Home continuity');
