@@ -47,7 +47,7 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
   target_id := public.hpoe_invite_follow_on(source_id, proposal, invitee, 'workshop');
   SELECT transfer_id INTO STRICT transfer FROM public.hpoe_my_outcome_transfers(source_id)
-    WHERE target_scope = target_id AND NOT source_confirmed;
+    WHERE target_scope = target_id AND NOT source_confirmed AND NOT target_accepted;
   PERFORM set_config('request.jwt.claim.sub', b::text, true);
   BEGIN
     PERFORM public.hpoe_change_outcome_transfer(transfer, 'confirm');
@@ -62,6 +62,10 @@ BEGIN
     RAISE EXCEPTION 'Accepted target saw unapproved source information';
   END IF;
   PERFORM set_config('request.jwt.claim.sub', b::text, true);
+  IF NOT EXISTS (SELECT FROM public.hpoe_my_outcome_transfers(source_id)
+    WHERE transfer_id = transfer AND target_accepted AND NOT source_confirmed) THEN
+    RAISE EXCEPTION 'Source cannot distinguish accepted pending authorization';
+  END IF;
   PERFORM public.hpoe_change_outcome_transfer(transfer, 'confirm');
   PERFORM set_config('request.jwt.claim.sub', c::text, true);
   IF NOT EXISTS (SELECT FROM public.hpoe_my_outcome_transfers(target_id)

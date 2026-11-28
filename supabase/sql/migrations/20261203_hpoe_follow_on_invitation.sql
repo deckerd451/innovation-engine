@@ -1,5 +1,24 @@
 BEGIN;
 
+-- Preserve the earlier member-scoped query while exposing only the target's
+-- acceptance state to guide the source approval control.
+ALTER FUNCTION public.hpoe_my_outcome_transfers(uuid) RENAME TO hpoe_my_outcome_transfers_v1;
+REVOKE EXECUTE ON FUNCTION public.hpoe_my_outcome_transfers_v1(uuid) FROM authenticated;
+CREATE FUNCTION public.hpoe_my_outcome_transfers(p_collaboration uuid)
+RETURNS TABLE (transfer_id uuid, direction text, target_scope uuid, target_recipe text,
+  target_created_at timestamptz, outcome_kind text, description text, own_proposal boolean,
+  source_confirmed boolean, own_reuse boolean, joint_reuse boolean, expires_at timestamptz,
+  target_accepted boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT prior.*, target.phase IN ('accepted', 'started')
+  FROM public.hpoe_my_outcome_transfers_v1(p_collaboration) AS prior
+  JOIN public.hpoe_collaboration AS target ON target.id = prior.target_scope
+  ORDER BY prior.expires_at DESC, prior.transfer_id;
+$$;
+REVOKE ALL ON FUNCTION public.hpoe_my_outcome_transfers(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.hpoe_my_outcome_transfers(uuid) TO authenticated;
+
 CREATE FUNCTION public.hpoe_invite_follow_on(p_source uuid, p_proposal uuid, p_profile_id uuid, p_recipe text)
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$

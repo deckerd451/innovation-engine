@@ -453,8 +453,12 @@
             }));
             if (outgoing) {
               copy('Reuse in ' + scope(transfer.target_recipe, transfer.target_created_at));
-              copy(!active ? 'Permission expired.' : transfer.source_confirmed ? 'Both source collaborators authorized reuse.' : 'Waiting for the other source collaborator to authorize reuse.');
-              if (eligible && active && !transfer.source_confirmed && !transfer.own_proposal) {
+              const waitingForAcceptance = transfer.target_accepted === false;
+              copy(!active ? 'Permission expired.' : transfer.source_confirmed
+                ? 'Both source collaborators authorized reuse.' : waitingForAcceptance
+                  ? 'Waiting for the follow-on invitation to be accepted.'
+                  : 'Waiting for the other source collaborator to authorize reuse.');
+              if (eligible && active && !waitingForAcceptance && !transfer.source_confirmed && !transfer.own_proposal) {
                 button('Authorize reuse in this collaboration', () => change('confirm'), body, feedback);
               }
             } else {

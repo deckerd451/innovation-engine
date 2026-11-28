@@ -49,6 +49,10 @@ try {
       } : from(table);
       client.rpc = async (name, args) => {
         if (!name.startsWith('hpoe_')) return rpc(name, args);
+        if (name === 'hpoe_my_outcome_transfers' && window.__test.pendingTarget !== undefined) return {data:[{
+          transfer_id:'transfer-pending', direction:'outgoing', target_recipe:'workshop',
+          expires_at:new Date(Date.now()+60000).toISOString(), target_accepted:!window.__test.pendingTarget
+        }]};
         if (name === 'hpoe_my_outcome_transfers') return {data:window.__test.transfer ? [{
           transfer_id:'transfer-1', direction:'incoming', outcome_kind:'asset', target_scope:'test-invite', source_confirmed:true,
           description:'<b>Fictional prior checklist</b>', expires_at:new Date(Date.now()+60000).toISOString(),
@@ -311,6 +315,18 @@ try {
     await app.wait(`!${panel}.textContent.includes('Report reuse in this collaboration')`, 'transfer report refresh');
     await openTransfer();
     await waitText('You reported using this outcome here.');
+    await run(`window.__test.pendingTarget=true;${panel}.open=false;true`);
+    await app.sleep(100);
+    await open();
+    await openTransfer();
+    await waitText('Waiting for the follow-on invitation to be accepted.');
+    assert.equal(await run(`${panel}.textContent.includes('Authorize reuse in this collaboration')`), false);
+    await run(`window.__test.pendingTarget=false;${panel}.open=false;true`);
+    await app.sleep(100);
+    await open();
+    await openTransfer();
+    await waitText('Authorize reuse in this collaboration');
+
     await run("window.__test.planningFollowOn=true;window.currentUserProfile.skills=['JavaScript'];true");
     await click('Plan a distinct follow-on collaboration');
     await waitText('Synthetic new collaborator lists');
