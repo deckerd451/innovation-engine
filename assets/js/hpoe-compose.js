@@ -126,14 +126,21 @@
       verifiedResources.push(evidence);
     }
 
+    const authorizedReferences = (Array.isArray(input.authorizedReferences) ? input.authorizedReferences : [])
+      .slice(0, 50).filter(reference => reference?.objectiveId === objective.id &&
+        reference.confirmed === true && clean(reference.id) &&
+        ['asset', 'capability'].includes(reference.kind) && Date.parse(reference.expiresAt) > now)
+      .map(reference => ({ id: reference.id, kind: reference.kind }));
     const missing = { capabilities: [...remaining], resources: [...requiredResources].sort() };
     const blocked = missing.capabilities.length > 0 || missing.resources.length > 0;
     const firstAction = blocked
       ? { action: 'Verify one missing prerequisite', item: missing.capabilities[0] || missing.resources[0] }
-      : { action: 'Ask the prospective participants to review and agree on one small trial', item: objective.description };
+      : authorizedReferences.length
+        ? { action: 'Ask the collaborators to verify whether the authorized prior outcome can help with one small trial', item: objective.description }
+        : { action: 'Ask the prospective participants to review and agree on one small trial', item: objective.description };
     return {
       status: 'proposal', objective: { id: objective.id, kind: objective.kind, description: objective.description },
-      sharedNeeds: needs.map(need => need.description), team, participantReasons, verifiedResources, missing,
+      sharedNeeds: needs.map(need => need.description), team, participantReasons, verifiedResources, authorizedReferences, missing,
       feasibility: blocked ? 'prerequisites_missing' : 'ready_to_discuss',
       explanation: 'The proposed team covers ' + (gaps.length - remaining.size) + ' of ' + gaps.length +
         ' explicitly listed capability gaps. Availability and commitments still need confirmation.',
@@ -142,5 +149,5 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) module.exports = { compose };
-  else if (root.HPOECompositionalPilot === true) root.HPOECompose = Object.freeze({ compose });
+  else root.HPOECompose = Object.freeze({ compose });
 })(globalThis);
