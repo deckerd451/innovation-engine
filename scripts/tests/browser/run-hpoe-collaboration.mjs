@@ -275,6 +275,7 @@ try {
     await run(`${panel}.querySelector('details').open=true;true`);
     await click('Report that we reused this outcome');
     await waitText('Both members reported using this outcome');
+    await waitText('write down what made the asset useful');
     await run(`${panel}.querySelector('details').open=true;true`);
     await click('Withdraw this outcome');
     await waitText('Propose for shared reuse');
