@@ -50,7 +50,7 @@
   // Only explicit, objective-scoped steps are eligible. The planner explores
   // their combinations locally and treats every new output as proposed.
   function develop(input, objective, resources, requiredCapabilities, people, teamLimit, now) {
-    const goals = [...terms(objective.outputs)].slice(0, 4);
+    const goals = [...terms(objective.outputs)];
     if (!goals.length) return null;
     const steps = (Array.isArray(input.developmentSteps) ? input.developmentSteps : []).slice(0, 24);
     const usable = steps.filter(step => step?.shared === true && step.objectiveId === objective.id &&
@@ -141,7 +141,7 @@
     if (enabled !== true || !input || !Number.isFinite(now)) return null;
     const objective = input.objective;
     if (objective?.shared !== true || !clean(objective.id) || !clean(objective.description)) return null;
-    if (!['project', 'organization', 'aspiration'].includes(objective.kind)) return null;
+    if (!['project', 'organization', 'aspiration'].includes(objective.kind) || terms(objective.outputs).size > 4) return null;
     const reusableAssets = (Array.isArray(input.outcomes) ? input.outcomes : []).slice(0, 100)
       .filter(outcome => outcome?.confirmed === true && outcome.reuseAuthorized === true &&
         outcome.type === 'asset' && Array.isArray(outcome.authorizedObjectives) &&

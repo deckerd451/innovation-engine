@@ -104,3 +104,9 @@ const alternative = compose({
 }, { enabled: true, now });
 assert.deepEqual(alternative.development.steps.map(step => step.id), ['small']);
 assert.equal(alternative.feasibility, 'ready_to_discuss');
+
+assert.equal(compose({
+  objective: { id: 'oversized', kind: 'aspiration', shared: true, description: 'Try five outputs',
+    outputs: ['a', 'b', 'c', 'd', 'e'], capabilityGaps: ['planning'] },
+  participants: [{ id: 'a', shared: true, capabilities: ['planning'] }]
+}, { enabled: true, now }), null, 'a bounded planner must not silently discard requested outputs');
