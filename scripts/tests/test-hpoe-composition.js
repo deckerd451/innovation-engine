@@ -92,3 +92,21 @@ assert.deepEqual(limitedTeam.missing.capabilities, []);
 assert.equal(limitedTeam.feasibility, 'ready_to_discuss');
 
 console.log('HPOE compositional evidence, reuse scope, abstention and feasibility checks passed');
+
+
+const { scopedTransferReferences, composeFollowOn } = require('../../assets/js/hpoe-collaboration');
+const incoming = {
+  direction: 'incoming', target_scope: 'target', source_confirmed: true, outcome_kind: 'asset',
+  transfer_id: 'grant', expires_at: '2099-01-01', description: 'private description'
+};
+const authorized = scopedTransferReferences('target', [incoming,
+  { ...incoming, direction: 'outgoing' }, { ...incoming, target_scope: 'other' },
+  { ...incoming, source_confirmed: false }, { ...incoming, expires_at: '2000-01-01' }]);
+assert.equal(authorized.length, 1);
+assert.equal(Object.hasOwn(authorized[0], 'description'), false);
+const followOn = composeFollowOn('workshop', ['JavaScript'], [{ profile_id: 'peer', skills: ['Teaching'] }],
+  compose, authorized, 'target');
+assert.deepEqual(followOn.team.map(person => person.id).sort(), ['peer', 'self']);
+assert.deepEqual(followOn.authorizedReferences, [{ id: 'grant', kind: 'asset' }]);
+assert.equal(followOn.verifiedResources.length, 0, 'reuse permission does not establish real availability');
+assert.deepEqual(composeFollowOn('workshop', ['JavaScript'], [], compose, authorized, 'other').authorizedReferences, []);

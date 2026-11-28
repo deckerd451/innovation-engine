@@ -50,10 +50,14 @@ try {
       client.rpc = async (name, args) => {
         if (!name.startsWith('hpoe_')) return rpc(name, args);
         if (name === 'hpoe_my_outcome_transfers') return {data:window.__test.transfer ? [{
-          transfer_id:'transfer-1', direction:'incoming', outcome_kind:'asset',
+          transfer_id:'transfer-1', direction:'incoming', outcome_kind:'asset', target_scope:'test-invite', source_confirmed:true,
           description:'<b>Fictional prior checklist</b>', expires_at:new Date(Date.now()+60000).toISOString(),
           own_reuse:window.__test.transferUsed
         }] : []};
+        if (name === 'hpoe_invite_follow_on') {
+          window.__test.followOn = args;
+          return {data:'synthetic-target'};
+        }
         if (name === 'hpoe_outcome_transfer_targets') return { data: [] };
         if (name === 'hpoe_change_outcome_transfer') {
           if(args.p_transfer!=='transfer-1' || args.p_action!=='report_reuse') return {error:Error('Unexpected transfer action')};
@@ -78,6 +82,8 @@ try {
         }]};
         if (name === 'hpoe_candidates') {
           window.__test.lookups = (window.__test.lookups || 0)+1;
+          if (window.__test.planningFollowOn) return {data:[{profile_id:'peer',name:'Original collaborator',skills:['Teaching']},
+            {profile_id:'new-peer',name:'Synthetic new collaborator',skills:['Teaching']}]};
           return {data:window.__test.noMatch ? [] : [{profile_id:'peer-b',name:'Synthetic B',skills:['Gardening']}]};
         }
         if (name === 'hpoe_invite') {
@@ -305,6 +311,15 @@ try {
     await app.wait(`!${panel}.textContent.includes('Report reuse in this collaboration')`, 'transfer report refresh');
     await openTransfer();
     await waitText('You reported using this outcome here.');
+    await run("window.__test.planningFollowOn=true;window.currentUserProfile.skills=['JavaScript'];true");
+    await click('Plan a distinct follow-on collaboration');
+    await waitText('Synthetic new collaborator lists');
+    assert.equal(await run(`${panel}.textContent.includes('Original collaborator lists')`), false);
+    await click('Send this follow-on invitation');
+    await app.wait("window.__test.followOn?.p_profile_id==='new-peer'", 'only selected new participant invited');
+    assert.deepEqual(await run('Object.keys(window.__test.followOn).sort()'),
+      ['p_profile_id', 'p_proposal', 'p_recipe', 'p_source']);
+
 
     await run(`${panel}.querySelector('details').open=true;true`);
     await click('Withdraw this outcome');

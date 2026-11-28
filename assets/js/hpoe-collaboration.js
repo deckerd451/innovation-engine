@@ -166,6 +166,32 @@
     };
   }
 
+  function scopedTransferReferences(targetId, transfers, now = Date.now()) {
+    return transfers.filter(transfer => transfer.direction === 'incoming' &&
+      transfer.target_scope === targetId && transfer.source_confirmed === true &&
+      Date.parse(transfer.expires_at) > now)
+      .map(transfer => ({
+        id: transfer.transfer_id, objectiveId: targetId, kind: transfer.outcome_kind,
+        confirmed: true, expiresAt: transfer.expires_at
+      }));
+  }
+
+  function composeFollowOn(recipeKey, ownSkills, candidates, compose, references = [], objectiveId = recipeKey) {
+    const recipe = recipes[recipeKey];
+    if (!recipe || typeof compose !== 'function') return null;
+    const offered = value => {
+      const listed = skills(value);
+      return recipe.roles.flatMap((terms, index) => matchedCapability(listed, terms) ? [recipe.roleLabels[index]] : []);
+    };
+    return compose({
+      objective: { id: objectiveId, kind: 'project', description: recipe.title, shared: true,
+        capabilityGaps: recipe.roleLabels, resources: recipe.resources },
+      participants: [{ id: 'self', shared: true, capabilities: offered(ownSkills) },
+        ...candidates.map(peer => ({ id: peer.profile_id, shared: true, capabilities: offered(peer.skills) }))],
+      authorizedReferences: references
+    }, { enabled: true });
+  }
+
   function outcomeFollowUp(defaultAction, outcome) {
     if (outcome?.confirmed !== true) return defaultAction;
     if (outcome.kind === 'asset') {
@@ -329,6 +355,54 @@
       button('Remove for both members', () => advance('remove'));
     }
 
+    function renderFollowOnPlanner(row, outcome, body, feedback) {
+      const recipe = document.createElement('select');
+      for (const [key, option] of Object.entries(recipes)) {
+        if (key !== row.recipe) recipe.add(new Option(option.title, key));
+      }
+      const label = document.createElement('label');
+      label.textContent = 'New follow-on objective ';
+      label.append(recipe);
+      const proposal = document.createElement('div');
+      recipe.addEventListener('change', () => proposal.replaceChildren());
+      body.append(label);
+      button('Plan a distinct follow-on collaboration', async () => {
+        const key = recipe.value;
+        const result = await client.rpc('hpoe_candidates', { p_actor: accountId });
+        if (!current() || !proposal.isConnected || key !== recipe.value) return;
+        if (result.error) throw Error('Collaborators unavailable');
+        const candidates = result.data.filter(peer => peer.profile_id !== row.peer_profile_id);
+        let candidate;
+        let plan;
+        for (const peer of candidates) {
+          const possible = composeFollowOn(key, getProfile()?.skills, [peer], root.HPOECompose?.compose);
+          if (possible?.team.length === 2 && !possible.missing.capabilities.length) {
+            candidate = peer;
+            plan = possible;
+            break;
+          }
+        }
+        proposal.replaceChildren();
+        if (!plan) {
+          feedback.textContent = 'No eligible connection formed a complementary pair for this objective.';
+          return;
+        }
+        const own = plan.team.find(person => person.id === 'self');
+        const peer = plan.team.find(person => person.id === candidate.profile_id);
+        const explanation = document.createElement('p');
+        explanation.textContent = 'You could contribute ' + own.capabilities.join(', ') + '. ' +
+          (candidate.name || 'Your connection') + ' lists ' + peer.capabilities.join(', ') +
+          '. First action: ' + recipes[key].first +
+          ' Still to verify: ' + plan.missing.resources.join(', ') +
+          '. The invitation shares the objective only. Reuse requires separate authorization after acceptance.';
+        proposal.append(explanation);
+        button('Send this follow-on invitation', () => write(client.rpc('hpoe_invite_follow_on', {
+          p_source: row.id, p_proposal: outcome.proposal_id, p_profile_id: peer.id, p_recipe: key
+        })), proposal, feedback);
+      }, body, feedback);
+      body.append(proposal);
+    }
+
     function renderOutcomeTransfer(row, outcome) {
       const disclosure = document.createElement('details');
       const summary = document.createElement('summary');
@@ -363,6 +437,14 @@
           };
           feedback.textContent = '';
           if (!transfers.data.length && !targets.data.length) copy('No authorized reuse is available for this collaboration.');
+          const references = scopedTransferReferences(row.id, transfers.data);
+          if (references.length) {
+            const plan = composeFollowOn(row.recipe, getProfile()?.skills, [], root.HPOECompose?.compose, references, row.id);
+            copy('Consider the authorized prior outcome for this objective. Confirm practical availability before relying on it.');
+            if (plan?.authorizedReferences.length && plan.missing.capabilities.length) {
+              copy('Capabilities still to check: ' + plan.missing.capabilities.join(', ') + '.');
+            }
+          }
           for (const transfer of transfers.data) {
             const outgoing = transfer.direction === 'outgoing';
             const active = Date.parse(transfer.expires_at) > Date.now();
@@ -403,6 +485,7 @@
               }));
             }, body, feedback);
           }
+          if (eligible && outcome?.confirmed && root.HPOECompose?.compose) renderFollowOnPlanner(row, outcome, body, feedback);
         } catch {
           if (current() && feedback.isConnected) feedback.textContent = 'Reuse permissions are unavailable.';
         }
@@ -735,7 +818,7 @@
     return { explore };
   }
 
-  const engine = Object.freeze({ propose, starterPlan, externalResources, outcomeFollowUp, mount });
+  const engine = Object.freeze({ propose, starterPlan, externalResources, outcomeFollowUp, scopedTransferReferences, composeFollowOn, mount });
   if (typeof module !== 'undefined' && module.exports) module.exports = engine;
   else root.HPOECollaboration = engine;
 })(globalThis);
