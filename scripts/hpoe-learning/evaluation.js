@@ -88,6 +88,7 @@ function evaluate(candidate, baseline, suite, { gates = DEFAULT_GATES, perturbat
     suite: { name: 'hpoe-multidomain-benchmark/v1', ...suite, simulatorHash: benchmark.simulatorHash, planHash },
     perturbation: perturbation || null,
     alpha,
+    gates,
     candidate: { version: candidate.version, ...summarize(a) },
     baseline: { version: baseline.version, ...summarize(b) },
     pairedDifferences: {

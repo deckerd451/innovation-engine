@@ -35,14 +35,16 @@ The CLI (`scripts/hpoe-self-improvement.js`) runs each round on fresh primary, v
 
 ## Current reproducible result (4 rounds, 80 worlds/domain/seed)
 
+Seeds come from globally disjoint phase partitions (`seedsForRound`). The registry also refuses to reuse any seed recorded by an earlier round.
+
 | Round | Usable episodes | Candidates → verdict | Outcome |
 | --- | --- | --- | --- |
-| 1 | 1,437 | min coverage 0.75 → reject (burden −0.42, benefit −0.023) | baseline kept |
-| 2 | 2,874 | min coverage 0.75 → reject | baseline kept |
-| 3 | 4,311 | scoped hold → insufficient-evidence (+0.013, CI −0.005–0.030); two others rejected | baseline kept |
-| 4 | 5,748 | scoped hold → promote-eligible (+0.024, CI 0.005–0.046; burden −0.11; learner gains +0.009) | validated, canary passed, **activated in the offline registry** |
+| 1 | 1,437 | min coverage 0.75 → reject (benefit −0.044) | baseline kept |
+| 2 | 2,874 | scoped hold → primary promote-eligible (+0.019, CI 0.004–0.037) | **independent validation failed**: held-out and both perturbations were insufficient-evidence, so activation was refused |
+| 3 | 4,311 | scoped hold → promote-eligible (+0.015, CI 0.003–0.029) | validated, **activated offline**. The canary was +0.010 (CI −0.004–0.026), not a rejection, so there was no rollback |
+| 4 | 5,748 | min coverage 0.75 → reject | scoped hold stays active |
 
-Validation for round 4: primary reproduced bit-for-bit; held-out +0.025 (CI 0.013–0.042); promote-eligible under both perturbed simulators. Negative control: the engagement-maximizing strategy sent 7.5 vs 2.6 invitations per objective and was rejected (benefit −0.092).
+The negative control, an engagement-maximizing strategy, was rejected (benefit −0.089). Round 2 is the clearest demonstration in this repository: the primary evaluation alone would have promoted a result that did not hold up on held-out worlds or under changed assumptions.
 
 Two safeguards were exercised by real loop behaviour, not only by unit tests:
 

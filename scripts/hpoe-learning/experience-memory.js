@@ -70,7 +70,9 @@ function validateEpisode(episode, { allowConsentedReal }) {
   if (!consent || consent.learning !== true) fail('learning consent is required');
   for (const key of Object.keys(consent)) if (!CONSENT_KEYS.has(key)) fail('unknown consent field ' + key);
   if (!Number.isFinite(Date.parse(consent.expiresAt))) fail('consent.expiresAt required');
-  if (episode.provenance === 'consented-real' && !TOKEN.test(consent.recordRef || '')) fail('consent.recordRef required for real data');
+  // Validate recordRef whenever present (Codex review on #407); require it only for real data.
+  if (consent.recordRef !== undefined && (typeof consent.recordRef !== 'string' || !TOKEN.test(consent.recordRef))) fail('consent.recordRef must be an opaque token');
+  if (episode.provenance === 'consented-real' && consent.recordRef === undefined) fail('consent.recordRef required for real data');
   if (!Array.isArray(episode.participants) || episode.participants.length > 50) fail('participants must be an array of at most 50');
   for (const person of episode.participants) {
     for (const key of Object.keys(person || {})) if (!PARTICIPANT_KEYS.has(key)) fail('unknown participant field ' + key);

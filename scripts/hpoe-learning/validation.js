@@ -24,12 +24,15 @@ function lintConclusions(statements, evidence) {
   if (evidence === 'consented-real-evaluation') return [];
   // A claim is allowed only when a negation sits within the few words
   // directly before it, in the same clause.
+  // Every match is checked separately (Codex review on #407), so a negated
+  // first claim cannot hide an affirmative second one.
+  const negated = (text, index) => {
+    const clause = text.slice(0, index).split(/[:;,.!?]|\b(?:but|and|while|although)\b/i).pop();
+    return /\b(?:not|no|never|cannot|isn't|aren't)\b/i.test(clause.trim().split(/\s+/).slice(-4).join(' '));
+  };
   return statements.filter(text => UNSUPPORTED.some(pattern => {
-    const match = pattern.exec(text);
-    if (!match) return false;
-    const clause = text.slice(0, match.index).split(/[:;,.!?]|\b(?:but|and|while|although)\b/i).pop();
-    const window = clause.trim().split(/\s+/).slice(-4).join(' ');
-    return !/\b(?:not|no|never|cannot|isn't|aren't)\b/i.test(window);
+    const global = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g');
+    return [...text.matchAll(global)].some(match => !negated(text, match.index));
   }));
 }
 
@@ -50,16 +53,19 @@ function validate({ candidate, baseline, primary, trainingSeeds, validationSeeds
   if (trainingSeeds.some(seed => primary.suite.seeds.includes(seed))) failures.push('primary evaluation reused training seeds');
 
   const { name, simulatorHash, planHash, ...suite } = primary.suite;
-  const reproduction = evaluate(candidate, baseline, suite, { label: primary.label, alpha: primary.alpha });
+  // Reproduce with the preregistered gates stored in the report (Codex review on #407).
+  const gates = primary.gates;
+  if (!gates) failures.push('primary report does not record its preregistered gates');
+  const reproduction = evaluate(candidate, baseline, suite, { label: primary.label, alpha: primary.alpha, gates });
   const { reportHash: claimedHash, ...primaryBody } = primary;
   // The submitted report must be internally consistent AND regenerate exactly.
   const reproduced = reproduction.reportHash === claimedHash && digest(primaryBody) === claimedHash;
   if (!reproduced) failures.push('primary report did not reproduce');
 
-  const heldOut = evaluate(candidate, baseline, { ...suite, seeds: validationSeeds }, { label: 'held-out' });
+  const heldOut = evaluate(candidate, baseline, { ...suite, seeds: validationSeeds }, { label: 'held-out', gates });
   if (heldOut.verdict !== 'promote-eligible') failures.push('held-out verdict ' + heldOut.verdict);
   const robustness = valid.map(perturbation =>
-    evaluate(candidate, baseline, { ...suite, seeds: validationSeeds }, { perturbation, label: 'perturbed' }));
+    evaluate(candidate, baseline, { ...suite, seeds: validationSeeds }, { perturbation, label: 'perturbed', gates }));
   for (const report of robustness) if (report.verdict !== 'promote-eligible') failures.push(report.verdict + ' under perturbation seed ' + report.perturbation.seed);
 
   const unsupported = lintConclusions(conclusions, primary.evidence);
@@ -68,7 +74,7 @@ function validate({ candidate, baseline, primary, trainingSeeds, validationSeeds
   // Decide from the regenerated report, never from fields of the submitted one.
   if (reproduction.verdict !== 'promote-eligible') failures.push('reproduced primary verdict ' + reproduction.verdict);
   const verdict = failures.length === 0 ? 'promote-eligible'
-    : failures.some(f => /independent|overlap|reused|reproduce|unsupported|reject|different strategies|perturbations of magnitude/.test(f)) ? 'reject' : 'insufficient-evidence';
+    : failures.some(f => /independent|overlap|reused|reproduce|unsupported|reject|different strategies|perturbations of magnitude|gates/.test(f)) ? 'reject' : 'insufficient-evidence';
   const result = {
     validator, verdict, candidateVersion: candidate.version, baselineVersion: baseline.version, reproduced, evaluatedReportHash: primary.reportHash, failures,
     heldOut: { verdict: heldOut.verdict, benefit: heldOut.pairedDifferences.benefit, checks: heldOut.checks, reportHash: heldOut.reportHash },

@@ -25,6 +25,15 @@ const { proposeCandidates } = require('./hpoe-learning/strategy-learner');
 const { evaluate } = require('./hpoe-learning/evaluation');
 const { validate, lintConclusions } = require('./hpoe-learning/validation');
 
+// Globally disjoint seed partitions per phase (Codex review on #407): phase
+// blocks are 1,000,000 apart and each round uses its own slot of 10.
+const PHASES = { training: 1, primary: 2, validation: 3, canary: 4 };
+function seedsForRound(round) {
+  if (!Number.isSafeInteger(round) || round < 1 || round > 99999) throw new RangeError('round out of range');
+  const slot = (phase, count) => Array.from({ length: count }, (_, i) => PHASES[phase] * 1000000 + round * 10 + i + 1);
+  return { trainingSeeds: slot('training', 3), primarySeeds: slot('primary', 2), validationSeeds: slot('validation', 2), canarySeeds: slot('canary', 2) };
+}
+
 const ROLES = { proposer: 'learner-agent', evaluator: 'evaluation-agent', validator: 'independent-validator' };
 const conclusionsFor = (version, primary) => [
   'In the synthetic benchmark, ' + version + ' changed independently confirmed developmental outcomes per objective by ' +
@@ -35,18 +44,19 @@ const conclusionsFor = (version, primary) => [
 // One round: accumulate experience, learn, evaluate, validate, maybe activate,
 // then watch the activated strategy on fresh seeds and roll back if it fails.
 function runRound(round, { memory, registry, domains, worldsPerDomain, withdrawalsPerRound = 3 }) {
-  const trainingSeeds = [1, 2, 3].map(i => round * 10 + i);         // 11-13, 21-23, ...
-  const primarySeeds = [1, 2].map(i => 100 + round * 10 + i);      // fresh every round
-  const validationSeeds = [1, 2].map(i => 200 + round * 10 + i);
-  const canarySeeds = [1, 2].map(i => 300 + round * 10 + i);
-  const allTraining = Array.from({ length: round }, (_, r) => [1, 2, 3].map(i => (r + 1) * 10 + i)).flat();
+  const { trainingSeeds, primarySeeds, validationSeeds, canarySeeds } = seedsForRound(round);
+  const allTraining = Array.from({ length: round }, (_, r) => seedsForRound(r + 1).trainingSeeds).flat();
+  // Persisted check: no seed handed to an evaluation phase may have been used before.
+  const used = new Set(registry.state.log.filter(entry => entry.action === 'round-complete').flatMap(entry => entry.detail.seeds || []));
+  const fresh = [...trainingSeeds, ...primarySeeds, ...validationSeeds, ...canarySeeds];
+  if (fresh.some(seed => used.has(seed))) throw new Error('Round ' + round + ' would reuse previously consumed seeds');
 
-  const fresh = benchmark.explore(strategies.defineStrategy, strategies.PARAMETER_SPACE, { domains, seeds: trainingSeeds, worldsPerDomain });
+  const freshEpisodes = benchmark.explore(strategies.defineStrategy, strategies.PARAMETER_SPACE, { domains, seeds: trainingSeeds, worldsPerDomain });
   const known = new Set(memory.state.episodes.map(episode => episode.id));
-  const recorded = memory.record(fresh.filter(episode => !known.has(episode.id)));
+  const recorded = memory.record(freshEpisodes.filter(episode => !known.has(episode.id)));
   // Fictional participants revoke learning consent; their experience must be
   // gone before patterns are computed.
-  const withInvitees = fresh.filter(episode => episode.participants.length);
+  const withInvitees = freshEpisodes.filter(episode => episode.participants.length);
   const withdrawals = Array.from({ length: withdrawalsPerRound }, (_, i) => withInvitees[(i * 97 + round) % withInvitees.length])
     .filter(Boolean).map(episode => episode.participants[0].ref);
   const withdrawnEpisodes = withdrawals.reduce((sum, ref) => sum + memory.withdraw(ref).removed, 0);
@@ -117,10 +127,11 @@ function runLoop({ stateDir, quick = false, rounds = 3 } = {}) {
   const results = [];
   for (let round = startRound; round < startRound + rounds; round++) {
     results.push(runRound(round, { memory, registry, domains, worldsPerDomain }));
-    registry.append('round-complete', { round, active: registry.state.active });
+    const seeds = Object.values(seedsForRound(round)).flat();
+    registry.append('round-complete', { round, active: registry.state.active, seeds });
   }
   // Negative control: an engagement-maximizing strategy must be rejected.
-  const control = evaluate(strategies.engagementTrapStrategy(), baseline, { domains, seeds: [901, 902], worldsPerDomain }, { label: 'negative-control' });
+  const control = evaluate(strategies.engagementTrapStrategy(), baseline, { domains, seeds: [9000001, 9000002], worldsPerDomain }, { label: 'negative-control' });
   return {
     evidence: 'synthetic-simulation',
     note: 'Offline benchmark of fictional worlds. Not evidence about real people; no production system was changed.',
@@ -144,4 +155,4 @@ if (require.main === module) {
   process.stdout.write(JSON.stringify(report, null, 2) + '\n');
 }
 
-module.exports = { runLoop, runRound, ROLES };
+module.exports = { runLoop, runRound, ROLES, seedsForRound };
