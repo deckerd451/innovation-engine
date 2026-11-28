@@ -22,4 +22,4 @@ PR #398 merged with six passing checks; #395 superseded. PRs #399, #400, #401, #
 1. Private reusable outcomes are live for the existing pilot audience. The migration, functional smoke, privilege checks and deployment verification were reported by the operator. No quota migration needs reapplying.
 2. Develop explicit cross-objective outcome permissions, trusted production planner adapter and distinct follow-on collaboration provenance, in isolated branches.
 3. Once verified, enable Home control to existing allowlist; keep research off.
-4. Introduce Codex on disjoint assignments and automate status reporting before exploring programmatic agent dispatch.
+4. Use the read-only [coordination report](../.github/workflows/ai-coordination-status.yml) for open PRs, recent merges, main workflow runs and recorded backlog gates. It refreshes on PR head updates and does not dispatch agents or inspect production. Verify the backlog and relevant PR before starting a claim.
