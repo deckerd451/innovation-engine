@@ -58,7 +58,8 @@ global.window = {
   console.debug = originalDebug;
 
   const categories = (key) => brief.sections[key].map(item => item.category);
-  assert.deepEqual(categories('capability_evidence'), ['capability_attempt']);
+  // The attempt's only task is done, so it appears once, as "Record how it went".
+  assert.deepEqual(categories('capability_evidence'), [], 'a ready attempt is not repeated in capability_evidence');
   assert.deepEqual(categories('needs_and_offers'), ['stated_need']);
   assert.deepEqual(categories('completed_work'), ['capability_attempt_ready', 'completed_work']);
   for (const key of ['capability_evidence', 'needs_and_offers', 'completed_work']) {
