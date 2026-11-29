@@ -99,6 +99,23 @@ For guardrails:
 | P6 | acquisition-low successes likely fail (−0.95); mentor-scarcity successes borderline (−0.64) |
 | Burden per benefit | unproven in the pilot |
 
+## Amendment A1 (before running; methodology unchanged)
+
+An independent methodology review of commit `2cda42a` was made on a snapshot, without the reviewer using any confirmation seed. It confirmed that the runner matches the preregistration and that the pilot reproduces exactly. It raised one blocking issue: the planner (`assets/js/hpoe-compose.js`), `validation.js` and `evaluation.js` affect results but were not frozen.
+
+Changes:
+- The freeze now covers the full closure of repository modules the runner loads, 16 files, computed at run time. Any unfrozen dependency aborts the run.
+- Guardrail "fail" is labelled "point estimate beyond margin", because that is what the evaluator implements.
+- An expectation was added: P3 and P5 are likely to fail on burden-per-benefit.
+
+Disclosures:
+- Validation does not test E2.
+- The sensitivity knobs stress only the candidate's development pathway.
+- The margin was set after the pilot.
+- Domains are fixed strata.
+
+The details are in `amendments` in the JSON. The preregistration hash and commit are anchored in a PR comment before running.
+
 ## Results
 
 Not yet run. The results will be added below, unedited, after the single analysis.

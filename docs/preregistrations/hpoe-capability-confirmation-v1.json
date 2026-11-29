@@ -303,22 +303,49 @@
     "E1": "likely met (pilot +1.71, sd 3.13)",
     "E2": "probably NOT demonstrated: the pilot loss (-0.85) is almost at the margin (-0.89); power is about 5.5% if the pilot estimate is the truth, so an inconclusive result is the most likely outcome",
     "P6": "acquisition-low successes likely fail (pilot -0.95); mentor-scarcity successes borderline (pilot -0.64)",
-    "guardrails": "burden-per-benefit was unproven in the pilot"
+    "guardrails": "burden-per-benefit was unproven in the pilot",
+    "guardrailsAndValidation": "Likely failure of P3 and possibly P5: burden-per-benefit was unproven in the pilot, and in the smoke run regime shifts (acceptance-drop, mentor-scarcity) rejected on burden-per-benefit point estimates."
   },
   "frozen": {
     "fileHashes": {
-      "scripts/hpoe-capability-confirmation.js": "86d7e9b6ef46952654feb10cf3005d9ad51896cd52aff0a2f9e5bf28f7726e7d",
-      "scripts/hpoe-learning/capability-generation.js": "a96d6bb1dc214f4a4126ceb381defa31e3a4b1d7016dd68417b71ba24eea255a",
-      "scripts/hpoe-learning/population.js": "b60a45caef8632940eb351200e7a078367dda582535f45ed37d838002f29ff1d",
-      "scripts/hpoe-learning/paired-evaluation.js": "daedeb7788ac1a5c71f546ac9b27bcbc28aac058b50fe031f4002192a9ebc909",
-      "scripts/hpoe-learning/scenarios.js": "0c619baf613da00d6cbf09d19f2d0e2550b92170867fb3a1e010029e396b8b2b",
-      "scripts/hpoe-learning/scenario-strategies.js": "f8bfc1f4752243570df81f7eabd8fa814aab99f2d2bd5d254cb15e976653b0e7",
-      "scripts/hpoe-learning/common.js": "8bf4cd8d086eb6ee7f61080165056d813783dd38457e04da7efc2d85c8e3b734",
+      "assets/js/hpoe-collaboration.js": "0f522e3e029460fd44280ced8ef506421f8fc16882b0b30ed423006541b9c2d3",
+      "assets/js/hpoe-compose.js": "d1093cd9c9272189a4e5025f38921bdf10853e4f6b1fb032f3ddcf322c13e8e7",
+      "scripts/evaluate-hpoe-follow-up.js": "6329dd242e77ec6b39337ecc15f0c5949a5a2ba8eaf7eb8623b2345498510a31",
+      "scripts/hpoe-capability-confirmation.js": "31c1115d2b3bf93e53731deb242265c6f210308f3d1d68be3e21a6a158237611",
       "scripts/hpoe-learning/benchmark.js": "cd7cd4dbf1cc801ca72ea903103b3c0a8d2215d2f1a9d2d7e05ed1fc04e08563",
-      "scripts/hpoe-learning/development-measure.js": "9585e75dad3b069c0b38b703d7a7efd2cbd207da231adcf33b8fc7e5a8583ade"
+      "scripts/hpoe-learning/capability-generation.js": "a96d6bb1dc214f4a4126ceb381defa31e3a4b1d7016dd68417b71ba24eea255a",
+      "scripts/hpoe-learning/common.js": "8bf4cd8d086eb6ee7f61080165056d813783dd38457e04da7efc2d85c8e3b734",
+      "scripts/hpoe-learning/development-measure.js": "9585e75dad3b069c0b38b703d7a7efd2cbd207da231adcf33b8fc7e5a8583ade",
+      "scripts/hpoe-learning/evaluation.js": "3b074fe2f5fb68440262930c8fa56b9ffbfdb66778e77f822943cb191c9a64ab",
+      "scripts/hpoe-learning/paired-evaluation.js": "daedeb7788ac1a5c71f546ac9b27bcbc28aac058b50fe031f4002192a9ebc909",
+      "scripts/hpoe-learning/population.js": "b60a45caef8632940eb351200e7a078367dda582535f45ed37d838002f29ff1d",
+      "scripts/hpoe-learning/scenario-strategies.js": "f8bfc1f4752243570df81f7eabd8fa814aab99f2d2bd5d254cb15e976653b0e7",
+      "scripts/hpoe-learning/scenarios.js": "0c619baf613da00d6cbf09d19f2d0e2550b92170867fb3a1e010029e396b8b2b",
+      "scripts/hpoe-learning/strategy-families.js": "365eed0bae022c729de798fddb85fef084b33491ec791fdf19a78763ca86bd6e",
+      "scripts/hpoe-learning/strategy-registry.js": "6fd32a914268d2e69457c6c3eae3c2dd5e2c4c0dc9befc0839b8ba6180bb4347",
+      "scripts/hpoe-learning/validation.js": "77c52387491caac0057354151bd4cfd10b9e9fc0cbe190a5129f3ccc5828e754"
     },
     "familyImplementationHash": "bbefe10e78dc",
-    "frozenAt": "2026-11-29T01:26:00Z",
+    "frozenAt": "2026-11-29T01:45:00Z",
     "note": "The runner refuses to use confirmation seeds unless every file hash and the family implementation hash match."
-  }
+  },
+  "amendments": [
+    {
+      "id": "A1",
+      "when": "2026-11-29T01:45Z, after independent methodology review of commit 2cda42a and before any confirmation seed was used",
+      "changes": [
+        "Integrity freeze widened to the full closure of repository modules the runner loads, computed from require.cache at run time. This now covers assets/js/hpoe-compose.js (the planner), validation.js, evaluation.js and others. An unfrozen or missing dependency aborts the run under S3. This was reviewer finding 1 (blocking).",
+        "Guardrail fail relabelled as \"point estimate beyond margin\". evaluatePaired can mark fail from a point estimate, so fail is not necessarily interval evidence of harm. Decision logic is unchanged: P3 still requires pass. This was reviewer finding 3.",
+        "Expectation added: P3 and P5 are likely to fail on burden-per-benefit. This was reviewer finding 4."
+      ],
+      "disclosures": [
+        "The preregistration hash and commit are anchored outside this file in a PR comment before running. This was reviewer finding 2.",
+        "validatePaired checks E1 and guardrails on held-out seeds, novel domains and perturbations. It does not test E2 (successes) there, so promote-eligible from validation does not cover E2. This was reviewer finding 5.",
+        "Acquisition-low lowers instruction and practice acquisition only, not learning on the job in the core model. The baseline and core world model are unaffected by the sensitivity knobs. The mentor-scarcity regime equals mentorAvailability 0.5. This was reviewer finding 6.",
+        "The 0.89 margin was set after the pilot loss was known. It is tied to the baseline level and to an existing 5% gate. That is a convention, not a substantive justification from what a loss would mean. Given the pilot, E2 is likely inconclusive. This was reviewer finding 7.",
+        "Domains are fixed strata (hidden parameters depend on domain). The unstratified world bootstrap is slightly conservative. Pilot intraclass correlations are 0.02–0.03 for the index and about 0 for successes. Inference covers these six domain parameterizations only. This was reviewer finding 8."
+      ],
+      "methodologyChanged": false
+    }
+  ]
 }

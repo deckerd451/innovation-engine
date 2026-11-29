@@ -29,25 +29,31 @@ const { sha256, bootstrapMean, round } = require('./hpoe-learning/common');
 
 const ROOT = path.join(__dirname, '..');
 const PREREG_PATH = path.join(ROOT, 'docs', 'preregistrations', 'hpoe-capability-confirmation-v1.json');
-// Files whose content decides results; their hashes are frozen in the
-// preregistration (this runner included, so the analysis code is frozen too).
-const FROZEN_FILES = ['scripts/hpoe-capability-confirmation.js', 'scripts/hpoe-learning/capability-generation.js', 'scripts/hpoe-learning/population.js',
-  'scripts/hpoe-learning/paired-evaluation.js', 'scripts/hpoe-learning/scenarios.js', 'scripts/hpoe-learning/scenario-strategies.js', 'scripts/hpoe-learning/common.js',
-  'scripts/hpoe-learning/benchmark.js', 'scripts/hpoe-learning/development-measure.js'];
+// Files whose content decides results: the full closure of repository modules
+// loaded by this runner (computed at run time from require.cache, so a new or
+// indirect dependency such as the planner cannot escape the freeze; methodology
+// review of 2cda42a). The runner itself is included.
+const FROZEN_FILES = () => Object.keys(require.cache).filter(k => k.startsWith(ROOT + path.sep) && !k.includes(path.sep + 'node_modules' + path.sep))
+  .map(k => path.relative(ROOT, k).split(path.sep).join('/')).sort();
 // Seed blocks used by every earlier HPOE runner; confirmation seeds must avoid them.
 const USED_BLOCKS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57];
 const FAMILY = 'capability-long';
 const ROLES = { proposer: 'capability-proposer', evaluator: 'confirmation-evaluator', validator: 'independent-validator' };
 
 const fileHash = rel => sha256(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
-const currentHashes = () => Object.fromEntries(FROZEN_FILES.map(f => [f, fileHash(f)]));
+const currentHashes = () => Object.fromEntries(FROZEN_FILES().map(f => [f, fileHash(f)]));
 
 function loadPrereg({ verify = true } = {}) {
   const text = fs.readFileSync(PREREG_PATH, 'utf8');
   const prereg = JSON.parse(text);
   const integrity = { preregHash: sha256(text), mismatches: [] };
   if (verify) {
-    for (const [file, hash] of Object.entries(prereg.frozen.fileHashes)) if (fileHash(file) !== hash) integrity.mismatches.push(file);
+    const frozen = prereg.frozen.fileHashes, now = currentHashes();
+    for (const file of new Set([...Object.keys(frozen), ...Object.keys(now)])) {
+      if (!(file in frozen)) integrity.mismatches.push('unfrozen dependency ' + file);
+      else if (!(file in now)) integrity.mismatches.push('frozen file no longer loaded ' + file);
+      else if (frozen[file] !== now[file]) integrity.mismatches.push(file);
+    }
     if (scenarios.FAMILIES[FAMILY].implementationHash !== prereg.frozen.familyImplementationHash) integrity.mismatches.push('family implementationHash');
     if (prereg.design.family !== FAMILY || prereg.design.generations !== scenarios.FAMILIES[FAMILY].generations) integrity.mismatches.push('design family or horizon');
     const allSeeds = Object.values(prereg.seeds).flat();
@@ -102,7 +108,11 @@ function pilot(prereg) {
 
 const classify = (ci, margin) => ci.low > 0 ? 'superior' : ci.low > -margin ? 'non-inferior' : ci.high < -margin ? 'inferior (evidence of harm beyond margin)'
   : ci.high < 0 ? 'inconclusive: worse than baseline, not shown beyond margin' : 'inconclusive (absence of evidence, not evidence of non-inferiority)';
-const guardrailMeaning = v => v === 'pass' ? 'evidence of non-inferiority' : v === 'fail' ? 'evidence of harm' : 'inconclusive: absence of evidence of harm is not evidence of non-inferiority';
+// Guardrail states as implemented by evaluatePaired (methodology review):
+// 'fail' can be triggered by a point estimate beyond the margin (and
+// burden-per-benefit by a point ratio), so it is labelled as such, not as
+// interval evidence of harm.
+const guardrailMeaning = v => v === 'pass' ? 'evidence of non-inferiority (interval within margin)' : v === 'fail' ? 'point estimate beyond margin (not necessarily interval evidence of harm)' : 'inconclusive: absence of evidence of harm is not evidence of non-inferiority';
 
 function coPrimary(candidate, baseline, suite, prereg, { perturbation, label }) {
   const { endpoints } = prereg;
