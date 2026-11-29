@@ -171,6 +171,25 @@ for f in \
   "${PSQL[@]}" -d ie_zork_events -f "$ROOT/$f" >/dev/null
 done
 echo "   ok (including rollback)"
+echo "Unread-notification count is server-side only (S1)"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_notification_count" >/dev/null
+NC=("${PSQL[@]}" -d ie_notification_count)
+nc_leak() { "${NC[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='aaaaaaaa-0000-4000-8000-00000000000a'; SET LOCAL ROLE authenticated; SELECT public.get_unread_notification_count('bbbbbbbb-0000-4000-8000-00000000000b'); COMMIT;" 2>/dev/null | grep -E '^[0-9]+$' || echo denied; }
+nc_acls() { "${NC[@]}" -At -c "SELECT string_agg(p.oid::regprocedure::text || ' ' || coalesce(p.proacl::text,'-'), E'\n' ORDER BY 1) FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'auth'::regnamespace) AND p.oid <> 'public.get_unread_notification_count(uuid)'::regprocedure"; }
+"${NC[@]}" -f "$ROOT/scripts/tests/fixtures/notification-count-bootstrap.sql" >/dev/null
+[ "$(nc_leak)" = "3" ] || { echo "   FAIL: fixture does not reproduce the leak"; exit 1; }
+others_before="$(nc_acls)"
+"${NC[@]}" -f "$ROOT/supabase/sql/migrations/20261129b_notification_count_execute_revoke.sql" >/dev/null
+"${NC[@]}" -f "$ROOT/supabase/sql/migrations/20261129b_notification_count_execute_revoke.sql" >/dev/null
+[ "$(nc_leak)" = "denied" ] || { echo "   FAIL: member A still reads member B's count"; exit 1; }
+[ "$(nc_acls)" = "$others_before" ] || { echo "   FAIL: another function's privilege changed"; exit 1; }
+"${NC[@]}" -f "$ROOT/scripts/tests/notification-count-db.sql" >/dev/null
+"${NC[@]}" -f "$ROOT/supabase/sql/rollback/20261129b_notification_count_execute_revoke_rollback.sql" >/dev/null
+[ "$(nc_leak)" = "3" ] || { echo "   FAIL: rollback did not restore the original privilege"; exit 1; }
+"${NC[@]}" -c "GRANT EXECUTE ON FUNCTION public.get_unread_notification_count(uuid) TO anon" >/dev/null
+if "${NC[@]}" -f "$ROOT/supabase/sql/migrations/20261129b_notification_count_execute_revoke.sql" >/dev/null 2>&1; then
+  echo "   FAIL: migration ran against an unexpected privilege state"; exit 1; fi
+echo "   ok (leak reproduced, closed, idempotent, rollback exact, unexpected state refused)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"
