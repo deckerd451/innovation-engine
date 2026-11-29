@@ -150,3 +150,81 @@ export function capabilityAttemptEvidence(attempt, { viewerId } = {}) {
     visibility: 'you_and_package_author',
   });
 }
+
+// ----------------------------------------------------------------
+// Community intents (community_intent_statements, own rows only)
+// ----------------------------------------------------------------
+// Read through get_my_community_intents(), which returns only the signed-in
+// member's own active, started, unexpired intents. Others' intents are not
+// readable by members: authors chose "Only me" or "Authorized community
+// experiences (including Nearify when linked)", and the Daily Brief is not
+// one of those experiences.
+
+const _INTENT_VISIBILITY = Object.freeze({
+  private: 'only_you',
+  nearify: 'you_and_authorized_experiences',
+  public: 'public',
+});
+
+/** The member's own stated need ("seeking") or offer ("offering"). */
+export function communityIntentEvidence(intent, { viewerId, now = new Date() } = {}) {
+  if (!intent?.id || viewerId == null) return null;
+  if (intent.intent_type !== 'seeking' && intent.intent_type !== 'offering') return null;
+  if (intent.active === false) return null;
+  const at = now instanceof Date ? now.getTime() : Date.parse(now);
+  if (intent.starts_at && Date.parse(intent.starts_at) > at) return null;
+  if (intent.expires_at && Date.parse(intent.expires_at) <= at) return null;
+  return evidenceRecord({
+    source: 'community_intents',
+    sourceTable: 'community_intent_statements',
+    sourceId: intent.id,
+    kind: intent.intent_type === 'seeking' ? 'stated_need' : 'stated_offer',
+    level: 'declared',
+    subject: { type: 'member', id: String(viewerId) },
+    provenance: {
+      subjectLabel: intent.subject_label || null,
+      statedAt: intent.starts_at || null,
+      lastConfirmedAt: intent.last_confirmed_at || null,
+    },
+    permissionBasis: 'own_record',
+    visibility: _INTENT_VISIBILITY[intent.visibility] || 'only_you',
+    expiresAt: intent.expires_at || null,
+  });
+}
+
+/**
+ * A skill another member lists on their profile: declared, not verified.
+ * Only members the brief can already see (hidden members are excluded by
+ * the brief's community query).
+ */
+export function listedSkillEvidence(person, skill) {
+  if (!person?.id || !skill) return null;
+  return evidenceRecord({
+    source: 'community_profiles',
+    sourceTable: 'community',
+    sourceId: person.id,
+    kind: 'listed_skill',
+    level: 'declared',
+    subject: { type: 'member', id: String(person.id) },
+    provenance: { skill: String(skill) },
+    permissionBasis: 'profile_visible_to_members',
+    visibility: 'signed_in_members',
+  });
+}
+
+/** A need a project or opportunity states for itself (declared by its owner). */
+export function statedNeedEvidence(entity, { table, need } = {}) {
+  if (!entity?.id || (table !== 'projects' && table !== 'opportunities')) return null;
+  return evidenceRecord({
+    source: table,
+    sourceTable: table,
+    sourceId: entity.id,
+    kind: table === 'projects' ? 'project_need' : 'opportunity_need',
+    level: 'declared',
+    subject: { type: table === 'projects' ? 'project' : 'opportunity', id: String(entity.id) },
+    provenance: { need: need ? String(need) : null, ownerId: entity.creator_id != null ? String(entity.creator_id) : null },
+    permissionBasis: 'listed_for_signed_in_members',
+    visibility: 'signed_in_members',
+    expiresAt: entity.application_deadline || null,
+  });
+}

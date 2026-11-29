@@ -635,6 +635,7 @@ function renderDailyBriefBlock(brief, excludePersonId = null) {
     // Labelled by evidence level (self-reported vs verified); see
     // assets/js/intelligence/evidence-adapter.js.
     { key: 'capability_evidence',   title: 'Capability Memory',     icon: '🧭' },
+    { key: 'needs_and_offers',      title: 'Your requests and offers', icon: '🤝' },
   ];
 
   const wrapper = document.createElement('div');
