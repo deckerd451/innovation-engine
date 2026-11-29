@@ -67,8 +67,25 @@ These are compared against the plan-and-hold baseline at equal evaluation budget
 
 After the fixes, **no capability strategy beats plan-and-hold, and the baseline stays active.** Investment trades current collaborations for development. Over 10 generations, targeted instruction without retention adds development (+1.4 to +2.3) with no clear matching cost; this is a hypothesis. Mentor scarcity removes the gain, and retention results hinge on an unmeasured efficacy assumption. Paths in `paired-evaluation.js` (process keys) were also touched. Production promotion is still disabled.
 
-**Next eligible P2 work:**
-- preregistered fresh-seed confirmation of the 4-session no-retention limited-first arm, with objective successes co-primary; counterfactual success attribution; mentor capacity as the binding constraint
+**Preregistered confirmation (2026-11-29, concluded): NOT CONFIRMED.** See `docs/HPOE_CAPABILITY_CONFIRMATION.md`. The frozen protocol and raw results are under `docs/preregistrations/`.
+- P1–P4 were met.
+- P5 (independent validation, on burden per benefit) and P6 (acquisition ×0.67 successes) were not.
+- Plan-and-hold remains the active offline baseline. An independent reviewer reproduced the run and concurred.
+
+**Cycle concluded.** Per operator direction (2026-11-29), there are no further simulation experiments, strategy development or production changes in this cycle. The session remains available only to fix defects found in independent review.
+
+**#407 privacy remediation (`14602b6`)** fixed two defects:
+- the consented-real gate at reopen, query and aggregate
+- detached query results, with allowlist revalidation on save and load
+
+Per-cell small-count suppression was added. **Open real-data limitation:** differencing across overlapping queries is not prevented. This needs a fixed query set, release tracking and steward review before any real-mode use.
+
+**Integration order (per Work):** #407, then #412, then #418, then #419. Each step needs approval from a qualified separate reviewer on the exact head, then restaging and repeated checks. Nothing is to be merged by Claude.
+
+**Next eligible P2 work (not in this cycle):**
+- counterfactual success attribution
+- mentor capacity as the binding constraint
+- a real-world measurement design for durable acquisition, which needs Work and ethics review
 - an instrument-protocol design for different verifiers and practical tasks, for ethics review (coordinate with Work)
 - a larger screen to bring the detectable interaction size below 1.0
 - stronger capability-coverage interventions (single sessions are too weak to move the bottleneck)
