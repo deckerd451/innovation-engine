@@ -118,6 +118,7 @@ Work independently reproduced two defects in `ExperienceMemory` at `0b465f67`. B
 6. **An invalid date in `purgeExpired()` deleted every record.** Before this fix, an unparseable `now` (NaN) removed every episode.
    - `purgeExpired()` and `query()` now reject any invalid instant before any state change.
    - Accepted values are a strict ISO 8601 UTC timestamp with `Z`, or finite epoch milliseconds.
+8. **Stale rollback snapshot after reload** (Work review at `ec02b6c`, still present at `06c32f2`, fixed in `8e6ed79`). `load()` replaced the state without updating the rollback snapshot. After an updated store was reloaded, a rejected write rolled memory back to the older state, and the next write overwrote newer valid contents on disk. Every successful load now sets the snapshot; a failed load changes neither the state nor the snapshot.
 7. **A bounded consistency review found one related consent-integrity defect.**
    - Episode `recordedAt` and `consent.expiresAt` were accepted in any format `Date.parse` understands.
    - That included zone-less forms, which are read in *local* time, so a consent expiry depended on the server's time zone. It also included invalid dates that roll over (2026-02-30 became 2 March).
