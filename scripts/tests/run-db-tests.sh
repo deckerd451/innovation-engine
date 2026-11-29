@@ -186,6 +186,34 @@ before="$(al_state)"
 "${AL[@]}" -f "$ROOT/supabase/sql/rollback/20261129e_activity_log_integrity_rollback.sql" >/dev/null
 [ "$(al_state)" = "$before" ] || { echo "   FAIL: rollback did not restore the original rules and privileges"; diff <(echo "$before") <(al_state) | head; exit 1; }
 echo "   ok (fabrication and role-based read reproduced, closed, idempotent, writers preserved, rollback exact)"
+echo "Project and connection rules identify members by account id"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_member_identity" >/dev/null
+MI=("${PSQL[@]}" -d ie_member_identity)
+# Roles are cluster-wide and earlier suites create service_role without
+# BYPASSRLS; production's service_role bypasses RLS (as the authorization
+# baselines declare). Match production for this block, then restore.
+mi_bypass="$("${PSQL[@]}" -d postgres -At -c "SELECT rolbypassrls FROM pg_roles WHERE rolname = 'service_role'")"
+"${PSQL[@]}" -d postgres -c "ALTER ROLE service_role BYPASSRLS" >/dev/null
+for f in scripts/tests/fixtures/notification-connection-prod-baseline.sql scripts/tests/fixtures/membership-edge-prod-baseline.sql \
+  scripts/tests/fixtures/nearify-peers-prod-baseline.sql scripts/tests/fixtures/authz-test-helpers.sql \
+  supabase/sql/migrations/20261013_notification_connection_authz.sql supabase/sql/migrations/20261013b_membership_and_proximity_authz.sql \
+  supabase/sql/migrations/20261028_nearify_peers_hidden_members.sql scripts/tests/fixtures/member-identity-live-projects.sql; do
+  "${MI[@]}" -f "$ROOT/$f" >/dev/null 2>&1 || { echo "   FAIL: could not apply $f"; exit 1; }
+done
+mi_rules() { "${MI[@]}" -At -c "SELECT string_agg(tablename || '|' || policyname || '|' || cmd || '|' || array_to_string(roles, ',') || '|' || coalesce(qual, '') || '|' || coalesce(with_check, ''), E'\n' ORDER BY tablename, policyname) FROM pg_policies WHERE tablename IN ('projects', 'connections')"; }
+if out="$("${MI[@]}" -f "$ROOT/scripts/tests/member-identity-db.sql" 2>&1)"; then
+  echo "   FAIL: member-identity-db.sql passed before the migration"; exit 1; fi
+echo "   expected failure before the migration: $(grep -m1 -oE 'FAILED: [^(]*' <<<"$out")"
+before="$(mi_rules)"
+"${MI[@]}" -f "$ROOT/supabase/sql/migrations/20261129f_member_identity_by_account.sql" >/dev/null
+"${MI[@]}" -f "$ROOT/supabase/sql/migrations/20261129f_member_identity_by_account.sql" >/dev/null
+for t in member-identity-db.sql connection-authz-db.sql membership-authz-db.sql notification-authz-db.sql; do
+  out="$("${MI[@]}" -f "$ROOT/scripts/tests/$t" 2>&1)" || { echo "   FAIL: $t after the migration"; echo "$out" | tail -3; exit 1; }
+done
+"${MI[@]}" -f "$ROOT/supabase/sql/rollback/20261129f_member_identity_by_account_rollback.sql" >/dev/null
+[ "$(mi_rules)" = "$before" ] || { echo "   FAIL: rollback did not restore the eight rules exactly"; diff <(echo "$before") <(mi_rules) | head; exit 1; }
+[ "$mi_bypass" = "t" ] || "${PSQL[@]}" -d postgres -c "ALTER ROLE service_role NOBYPASSRLS" >/dev/null
+echo "   ok (misidentification reproduced and closed, idempotent, existing connection/membership/notification suites pass, rollback exact)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"
