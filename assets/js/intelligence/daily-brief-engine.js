@@ -70,7 +70,10 @@ import {
   capabilityAttemptEvidence,
   evidenceRank,
   PACKAGE_EVIDENCE_LABEL,
-} from './evidence-adapter.js?v=capability-evidence-20261129';
+  communityIntentEvidence,
+  listedSkillEvidence,
+  statedNeedEvidence,
+} from './evidence-adapter.js?v=needs-offers-20261129';
 // The adapter's version must match the engine's (start-daily-digest.js and
 // command-dashboard.js load the engine with the same ?v= value), so a
 // browser never pairs a new engine with a cached older adapter.
@@ -683,6 +686,7 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
     opportunityInterests,
     capabilityPackages,
     capabilityAttempts,
+    myIntents,
   ] = await Promise.all([
     _safe('connections', () => supabase
       .from('connections')
@@ -789,6 +793,12 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
       .order('updated_at', { ascending: false })
       .limit(50)
     ),
+    // The member's own active needs and offers. The function returns only
+    // the caller's rows; other members' intents are not readable here.
+    _safe('community_intents', async () => {
+      const { data, error } = await supabase.rpc('get_my_community_intents');
+      return { data: data?.success && Array.isArray(data.intents) ? data.intents : [], error };
+    }),
   ]);
 
   // Opportunities: query public.opportunities directly (opportunities_with_org view does not exist).
@@ -843,6 +853,7 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
     opportunityInterests,
     capabilityPackages,
     capabilityAttempts,
+    myIntents,
     usedSources,
   };
 }
@@ -1679,6 +1690,139 @@ function _buildCapabilityEvidence({ userProfile, capabilityPackages, capabilityA
 }
 
 /**
+ * 4e) needs_and_offers — the member's own stated needs and offers, matched
+ * against things the brief already reads under their permissions:
+ *   seeking  -> members who list that skill (declared, not verified) and
+ *               shared playbooks (Capability Memory)
+ *   offering -> open projects and opportunities that list it as a need
+ * Only the member's own intents are used (get_my_community_intents); an
+ * intent's expiry is carried into the item and expired intents are dropped.
+ * A listed skill is a declaration, never presented as capability.
+ */
+const NEEDS_MATCH_NAMES = 2;
+
+function _listedPhrases(value) {
+  if (!value) return [];
+  const list = Array.isArray(value) ? value : String(value).split(/[,;|\n]+/);
+  return list.map(item => String(item || '').trim()).filter(Boolean);
+}
+
+// A phrase matches a subject when one's meaningful words all appear in the
+// other ("Product design" matches "product design", "UX and product design").
+function _phraseMatches(subjectTokens, phrase) {
+  const phraseTokens = _tokenize(phrase);
+  if (!subjectTokens.length || !phraseTokens.length) return false;
+  const words = new Set(phraseTokens);
+  const subject = new Set(subjectTokens);
+  return subjectTokens.every(token => words.has(token)) || phraseTokens.every(token => subject.has(token));
+}
+
+function _textContains(subjectTokens, text) {
+  if (!subjectTokens.length) return false;
+  const words = new Set(_tokenize(text));
+  return subjectTokens.every(token => words.has(token));
+}
+
+function _buildNeedsAndOffers({ userProfile, myIntents, community, projects, opportunities, capabilityPackages, memberships, now = new Date(), maxItems }) {
+  if (!userProfile?.id || !Array.isArray(myIntents) || !myIntents.length) return [];
+  const me = String(userProfile.id);
+  const myAuth = userProfile.user_id != null ? String(userProfile.user_id) : null;
+  const createdAt = new Date().toISOString();
+  const items = [];
+
+  for (const intent of myIntents) {
+    const evidence = communityIntentEvidence(intent, { viewerId: me, now });
+    if (!evidence) continue;
+    const label = String(intent.subject_label || '').trim();
+    const subjectTokens = _tokenize(label);
+    if (!subjectTokens.length) continue;
+    const matches = [];
+
+    if (intent.intent_type === 'seeking') {
+      for (const person of community || []) {
+        if (!person?.id || String(person.id) === me || (myAuth && String(person.user_id) === myAuth)) continue;
+        const skill = _listedPhrases(person.skills).find(phrase => _phraseMatches(subjectTokens, phrase));
+        if (!skill) continue;
+        matches.push({ type: 'person', id: String(person.id), label: person.name || 'A member', evidence: listedSkillEvidence(person, skill),
+          connected: !!memberships?.connectedCommunityIds?.has(String(person.id)) });
+      }
+      matches.sort((a, b) => Number(b.connected) - Number(a.connected) || a.label.localeCompare(b.label));
+      for (const pkg of capabilityPackages || []) {
+        const pkgEvidence = capabilityPackageEvidence(pkg, { viewerId: me });
+        if (!pkgEvidence || pkgEvidence.permissionBasis !== 'shared_by_author') continue;
+        if (!_textContains(subjectTokens, [pkg.title, pkg.goal, pkg.summary].filter(Boolean).join(' '))) continue;
+        matches.push({ type: 'capability_package', id: String(pkg.id), label: pkg.title, evidence: pkgEvidence });
+      }
+    } else {
+      for (const project of projects || []) {
+        if (!project?.id || !project.title || !_JOINABLE_PROJECT_STATUSES.has(project.status)) continue;
+        if (project.creator_id != null && String(project.creator_id) === me) continue;
+        if (memberships?.userProjectIds?.has(String(project.id))) continue;
+        const need = _listedPhrases(project.required_skills).find(phrase => _phraseMatches(subjectTokens, phrase))
+          || (_textContains(subjectTokens, [project.title, project.description].filter(Boolean).join(' ')) ? label : null);
+        if (!need) continue;
+        matches.push({ type: 'project', id: String(project.id), label: project.title, evidence: statedNeedEvidence(project, { table: 'projects', need }) });
+      }
+      for (const opp of opportunities || []) {
+        if (!opp?.id || !opp.title) continue;
+        if (opp.posted_by != null && String(opp.posted_by) === me) continue;
+        if (opp.organization_id && memberships?.userManagedOrgIds?.has(String(opp.organization_id))) continue;
+        const need = _listedPhrases(opp.skills).find(phrase => _phraseMatches(subjectTokens, phrase))
+          || (_textContains(subjectTokens, [opp.title, opp.description].filter(Boolean).join(' ')) ? label : null);
+        if (!need) continue;
+        matches.push({ type: 'opportunity', id: String(opp.id), label: opp.title, evidence: statedNeedEvidence(opp, { table: 'opportunities', need }) });
+      }
+    }
+    if (!matches.length) continue;
+
+    const people = matches.filter(m => m.type === 'person');
+    const parts = [];
+    if (people.length) {
+      const names = people.slice(0, NEEDS_MATCH_NAMES).map(m => m.label);
+      const more = people.length - names.length;
+      parts.push(`${names.join(', ')}${more > 0 ? ` and ${more} more` : ''} list${people.length === 1 ? 's' : ''} it as a skill (not verified)`);
+    }
+    const pkg = matches.find(m => m.type === 'capability_package');
+    if (pkg) parts.push(`Shared playbook: "${_trunc(pkg.label, 40)}" (${PACKAGE_EVIDENCE_LABEL[pkg.evidence.level] || PACKAGE_EVIDENCE_LABEL.declared})`);
+    const project = matches.find(m => m.type === 'project');
+    if (project) parts.push(`Project that lists it: "${_trunc(project.label, 40)}"`);
+    const opp = matches.find(m => m.type === 'opportunity');
+    if (opp) parts.push(`Open opportunity: "${_trunc(opp.label, 40)}"`);
+    if (evidence.expiresAt) parts.push(`Your ${intent.intent_type === 'seeking' ? 'request' : 'offer'} is open until ${String(evidence.expiresAt).slice(0, 10)}`);
+
+    const top = matches.find(m => m.type === 'person' || m.type === 'project' || m.type === 'opportunity');
+    const why_key = registerWhy({
+      label: intent.intent_type === 'seeking' ? 'stated_need' : 'stated_offer',
+      factors: [
+        `You said: ${intent.intent_type === 'seeking' ? 'looking for' : 'can help with'} ${label}`,
+        ...matches.slice(0, 4).map(m => `${m.label}: ${m.evidence.kind.replace(/_/g, ' ')} (${m.evidence.level.replace(/_/g, ' ')})`),
+        'Uses only your own request or offer; others’ requests are not read',
+        evidence.expiresAt ? `Expires: ${evidence.expiresAt}` : 'No expiry set',
+      ],
+      keywords: subjectTokens.slice(0, 5),
+      paths: ['community_intents'],
+      signals: { matches: matches.length },
+      scores: {},
+    });
+    items.push({
+      id: _itemId(evidence.kind, String(intent.id)),
+      category: evidence.kind,
+      headline: intent.intent_type === 'seeking' ? `You're looking for ${_trunc(label, 50)}.` : `You offered to help with ${_trunc(label, 45)}.`,
+      subhead: parts.slice(0, 2).join(' · '),
+      evidence,
+      matches: matches.slice(0, 6).map(({ type, id, label: matchLabel, evidence: matchEvidence }) => ({ type, id, label: matchLabel, evidence: matchEvidence })),
+      expires_at: evidence.expiresAt,
+      confidence: 0.5,
+      score: matches.length,
+      primary_refs: top ? [{ nodeType: top.type, nodeId: top.id, label: top.label }] : [],
+      why_key,
+      created_at: createdAt,
+    });
+  }
+  return items.sort((a, b) => b.score - a.score).slice(0, maxItems);
+}
+
+/**
  * 4c) community — what is open in the community, for everyone (Home's
  * "Happening in the community"). Not personalized and not ranked by
  * popularity: built only from rows the graph already read under the member's
@@ -2021,6 +2165,7 @@ export async function generateDailyBrief({
     opportunityInterests: graph.opportunityInterests,
     capabilityPackages: graph.capabilityPackages,
     capabilityAttempts: graph.capabilityAttempts,
+    myIntents:       graph.myIntents,
     memberships,
     activityHitMap,
     now,
@@ -2036,6 +2181,7 @@ export async function generateDailyBrief({
     opportunities_for_you:      _buildOpportunitiesForYou(sectionCtx),
     projects_for_you:           _buildProjectsForYou(sectionCtx),
     capability_evidence:        _buildCapabilityEvidence(sectionCtx),
+    needs_and_offers:           _buildNeedsAndOffers(sectionCtx),
   };
 
   const elapsed = Date.now() - t0;
@@ -2080,4 +2226,4 @@ export { _buildProjectsForYou as __testBuildProjectsForYou, _buildOpportunitiesF
 // Test-only export of Home's "Happening in the community" builder.
 export { _buildCommunityOpen as __testBuildCommunityOpen, COMMUNITY_SKILL_MIN_MEMBERS };
 // Test-only export of the Capability Memory evidence builder.
-export { _buildCapabilityEvidence as __testBuildCapabilityEvidence };
+export { _buildCapabilityEvidence as __testBuildCapabilityEvidence, _buildNeedsAndOffers as __testBuildNeedsAndOffers };
