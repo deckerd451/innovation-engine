@@ -47,7 +47,7 @@ function strictShape(row) {
 function consentValid(record, { at, now, version }) {
   if (!record) return false;
   const granted = Date.parse(record.grantedAt), expires = Date.parse(record.expiresAt);
-  return record.version === version && granted <= at && expires > now && expires > at;
+  return record.version === version && granted <= at && at <= now && expires > now;
 }
 
 // Accepts either an array of rows (fixtures) or { snapshotAt, rows }. Real
@@ -72,7 +72,7 @@ function episodesFromSnapshot(input, { mode, key, consentVersion, now }) {
   for (const row of Array.isArray(rows) ? rows : []) {
     if (hasForbiddenKey(row)) { report.excluded.forbiddenContent++; continue; }
     if (!row || Object.keys(row).some(name => !ROW_KEYS.has(name)) || !strictShape(row) || !RECIPES[row.recipe] ||
-        !['invited', 'accepted', 'started', 'declined'].includes(row.phase) || !Number.isFinite(Date.parse(row.createdAt))) {
+        !['invited', 'accepted', 'started', 'declined'].includes(row.phase) || !Number.isFinite(Date.parse(row.createdAt)) || Date.parse(row.createdAt) > at) {
       report.excluded.invalidRow++; continue;
     }
     const refs = [row.initiatorRef, row.inviteeRef, row.collaborationRef];
@@ -110,8 +110,10 @@ function episodesFromSnapshot(input, { mode, key, consentVersion, now }) {
     // computed when the contract's timestamps are present.
     const acceptedAt = Date.parse(row.acceptedAt);
     const reuseTimes = [Date.parse(outcome?.initiatorReuseAt), Date.parse(outcome?.inviteeReuseAt)];
-    if (Number.isFinite(acceptedAt)) {
-      features.jointReuseWithin30Days = confirmed && reuseTimes.every(t => Number.isFinite(t) && t >= acceptedAt && t - acceptedAt <= 30 * 86400000);
+    if (accepted && acceptedAt >= created && acceptedAt <= at &&
+        reuseTimes.every(time => time >= acceptedAt && time <= at)) {
+      features.jointReuseWithin30Days = joint && confirmed && reuse.every(Boolean) &&
+        reuseTimes.every(time => time - acceptedAt <= 30 * 86400000);
     }
     report.episodes.push({
       id: 'ep-' + pseudonym(row.collaborationRef).slice(2),

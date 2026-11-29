@@ -2,7 +2,7 @@
 
 **Status: AGREED v1 SCOPE (rows 1–3), with rows 4–5 DEFERRED and row 6 TARGET-ONLY.** Agreed with the schema owner (Work) in PR #412 ([answers to the eight questions](https://github.com/deckerd451/innovation-engine/pull/412#issuecomment-7243801765), [minimal-v1 decisions](https://github.com/deckerd451/innovation-engine/pull/412#issuecomment-7243892146)).
 
-**Work owns the database migration.** Nothing in this repository implements it yet. The consumer adapter (`scripts/hpoe-learning/consented-adapter.js`) follows this contract and is tested on fixtures only. Research, exports, enrolment and evaluation arms all remain off.
+**Work's dormant database foundation for rows 1–3 merged in [#421](https://github.com/deckerd451/innovation-engine/pull/421).** It supports owner-only consent reads and withdrawal, nullable provenance fields, and database-owned first-transition timestamps. There is no enrolment, assignment, automatic strategy provenance or export in that foundation. The consumer adapter (`scripts/hpoe-learning/consented-adapter.js`) follows this contract and is tested on fixtures only. Research, exports, enrolment and evaluation arms all remain off.
 
 ## Principles
 
@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | 1 | Separate scoped, versioned, expiring learning consent with cascade | **Agreed.** No activation or enrolment UI in the initial migration. |
 | 2 | Nullable `strategy_version`, `planner_version` on collaborations | **Agreed.** Server-derived at issuance; null when provenance cannot be established. |
-| 3 | Nullable, DB-owned first-transition UTC timestamps on collaboration, outcome and scoped transfer | **Agreed.** No backfill. A trigger preserves an existing timestamp on retry and does not create one for an unchanged flag. Replacement proposal revisions reset their evidence times. Legacy nulls are excluded from timed endpoints. |
+| 3 | Nullable, DB-owned first-transition UTC timestamps on collaboration, outcome and scoped transfer | **Agreed.** No backfill. A trigger preserves an existing timestamp on retry and does not create one for an unchanged flag. The foundation records the first transition per database row and preserves existing timestamps. A future producer must establish any proposal-revision boundary before exporting timed metrics. Legacy nulls are excluded from timed endpoints. |
 | 4 | Withdrawal and assignment accounting | **Deferred.** The earlier row-ledger proposal is withdrawn: a no-person ledger with a nullable collaboration FK cannot count a revocation that happens before a proposal exists. Agreed semantics to implement later:<ul><li>the denominator is consented pre-composition assignments, including those with no proposal</li><li>expired, revoked or deleted consent counts as unavailable</li><li>each assignment is counted once</li><li>short-lived private linkage is kept only while active; on revocation, a coarse per-protocol and per-arm aggregate is atomically incremented and all person and collaboration linkage is erased</li><li>no granular withdrawal rows or timestamps are released</li></ul>Expiry, opt-out, account deletion and study-close semantics must be defined before that schema merges. No evaluation arms in the initial slice. |
 | 5 | Operator-only pseudonymized snapshot RPC | **Approved in design, implementation deferred** until the study-scoped Vault key lifecycle and the pseudonym contract are verified. No exports open on initial merge. |
 | 6 | Follow-on source facts | **Changed to target-only:** a coarse authorized prior-outcome indicator only. |
@@ -68,7 +68,7 @@ Also agreed: there will be no per-proposal step or output counters in the initia
 | participant `developmentalOutcome` | outcome confirmed **and** that participant reported reuse |
 | participant `confirmation` | `independent` only when both participants reported reuse; `self` when only that participant did |
 | `features.authorizedPredecessor` | `authorizedPredecessor` |
-| `features.jointReuseWithin30Days` | both reuse times within 30 days of `acceptedAt`; omitted when any time is null |
+| `features.jointReuseWithin30Days` | both reuse reports with observed reuse times within 30 days of `acceptedAt`; omitted when any time is missing or outside the snapshot chronology |
 
 ## Endpoints: what these records can and cannot show
 

@@ -61,10 +61,19 @@ assert.equal(analyze(memory.query({ provenance: 'synthetic', now }), { minSuppor
 // Endpoint timing uses the contract's timestamps.
 const timed = (days) => row(40 + days, { acceptedAt: '2026-11-01T00:00:00Z', outcome: { kind: 'asset', confirmed: true, proposerIsInitiator: true,
   initiatorReportedReuse: true, inviteeReportedReuse: true, initiatorReuseAt: '2026-11-05T00:00:00Z', inviteeReuseAt: new Date(Date.parse('2026-11-01T00:00:00Z') + days * 86400000).toISOString() } });
-const [within, late] = episodesFromSnapshot([timed(20), timed(40)], options).episodes;
+const [within, late] = episodesFromSnapshot([timed(20), timed(40)], { ...options, now: '2026-12-15T00:00:00Z' }).episodes;
 assert.equal(within.features.jointReuseWithin30Days, true);
 assert.equal(late.features.jointReuseWithin30Days, false);
 assert.equal('jointReuseWithin30Days' in episodes[0].features, false, 'not computed without timestamps');
+
+const missingTimestamp = timed(20);
+missingTimestamp.outcome.inviteeReuseAt = null;
+const missingFlag = timed(20);
+missingFlag.outcome.inviteeReportedReuse = false;
+assert.equal('jointReuseWithin30Days' in episodesFromSnapshot([missingTimestamp], options).episodes[0].features, false);
+assert.equal('jointReuseWithin30Days' in episodesFromSnapshot([timed(40)], options).episodes[0].features, false);
+assert.equal(episodesFromSnapshot([missingFlag], options).episodes[0].features.jointReuseWithin30Days, false);
+assert.equal(episodesFromSnapshot([row(80, { createdAt: '2027-01-01T00:00:00Z' })], options).excluded.invalidRow, 1);
 
 // Pair consent: either member lacking valid consent excludes the episode.
 const lacking = [
