@@ -4,6 +4,10 @@
  * ================================================================
  * Sticky engagement: daily check-ins, quests, XP, streaks.
  *
+ * XP, level and streaks are computed here and written by the member's own
+ * browser, so they are untrusted display data. Never use them as evidence,
+ * reputation or recommendation input (docs/XP_UNTRUSTED_DISPLAY_DATA.md).
+ *
  * Guarantees (updated):
  * - init() is single-flight (concurrent calls reuse same promise)
  * - Listeners are bound once
