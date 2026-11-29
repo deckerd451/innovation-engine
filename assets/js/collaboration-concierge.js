@@ -74,7 +74,11 @@ async function recordOutcome(connectionId, outcome) {
     .eq('id', connectionId)
     .select('id, context_outcome')
     .maybeSingle();
-  if (!error && data) window.Telemetry?.logEvent('collaboration_outcome_recorded', { entityType: 'connection', entityId: connectionId });
+  // Records only that an outcome was recorded: no outcome value and no
+  // connection pointer. product_events cannot check that a pointer belongs to
+  // the member, so none is sent (and the database refuses one; see
+  // supabase/sql/migrations/20261129i_collaboration_outcome_event_type.sql).
+  if (!error && data) window.Telemetry?.logEvent('collaboration_outcome_recorded');
   return { success: !error && !!data, connection: data, error };
 }
 

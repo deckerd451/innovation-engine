@@ -171,6 +171,45 @@ for f in \
   "${PSQL[@]}" -d ie_zork_events -f "$ROOT/$f" >/dev/null
 done
 echo "   ok (including rollback)"
+echo "collaboration_outcome_recorded in product_events (no pointer)"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_collab_outcome" >/dev/null
+CO=("${PSQL[@]}" -d ie_collab_outcome)
+co_checks() { "${CO[@]}" -At -c "SELECT string_agg(conname || ' ' || convalidated || ' ' || pg_get_constraintdef(oid), E'\n' ORDER BY conname) FROM pg_constraint WHERE conrelid = 'public.product_events'::regclass AND contype = 'c'"; }
+co_as_ana() { "${CO[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='aaaaaaaa-0000-4000-8000-00000000000a'; SET LOCAL ROLE authenticated; $1; ROLLBACK;" >/dev/null 2>&1; }
+OTHERS_CONN="INSERT INTO product_events (user_id, event_type, entity_type, entity_id) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a', 'collaboration_outcome_recorded', 'connection', 'bc000000-0000-4000-8000-0000000000bc')"
+"${CO[@]}" -f "$ROOT/scripts/tests/fixtures/collaboration-outcome-event-bootstrap.sql" >/dev/null
+co_as_ana "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a', 'collaboration_outcome_recorded')" \
+  && { echo "   FAIL: fixture accepts collaboration_outcome_recorded before the migration"; exit 1; }
+if out="$("${CO[@]}" -f "$ROOT/scripts/tests/collaboration-outcome-event-db.sql" 2>&1)"; then
+  echo "   FAIL: collaboration-outcome-event-db.sql passed before the migration"; exit 1; fi
+echo "   expected failure before the migration: $(grep -m1 -oE 'FAIL: [^(]*' <<<"$out")"
+checks_before="$(co_checks)"
+"${CO[@]}" -f "$ROOT/supabase/sql/migrations/20261129i_collaboration_outcome_event_type.sql" >/dev/null
+"${CO[@]}" -f "$ROOT/supabase/sql/migrations/20261129i_collaboration_outcome_event_type.sql" >/dev/null
+"${CO[@]}" -f "$ROOT/scripts/tests/collaboration-outcome-event-db.sql" >/dev/null
+# Can a member point the event at another member's connection? With only the
+# allow-list change, yes: the insert rule checks the row's owner, not the
+# pointer. That is why the event carries none and the database refuses one.
+"${CO[@]}" -c "ALTER TABLE product_events DROP CONSTRAINT product_events_collaboration_outcome_no_entity" >/dev/null
+co_as_ana "$OTHERS_CONN" || { echo "   FAIL: expected the allow-list alone to accept a pointer to another member's connection"; exit 1; }
+"${CO[@]}" -f "$ROOT/supabase/sql/migrations/20261129i_collaboration_outcome_event_type.sql" >/dev/null
+co_as_ana "$OTHERS_CONN" && { echo "   FAIL: a pointer to another member's connection was accepted"; exit 1; }
+# Unexpected states stop the migration with nothing changed.
+"${CO[@]}" -f "$ROOT/supabase/sql/rollback/20261129i_collaboration_outcome_event_type_rollback.sql" >/dev/null
+[ "$(co_checks)" = "$checks_before" ] || { echo "   FAIL: rollback did not restore the constraints exactly"; echo "   before: $checks_before"; echo "   after:  $(co_checks)"; exit 1; }
+"${CO[@]}" -c "ALTER TABLE product_events ADD CONSTRAINT extra_check CHECK (true)" >/dev/null
+if "${CO[@]}" -f "$ROOT/supabase/sql/migrations/20261129i_collaboration_outcome_event_type.sql" >/dev/null 2>&1; then
+  echo "   FAIL: migration applied over an unexpected check constraint"; exit 1; fi
+"${CO[@]}" -c "ALTER TABLE product_events DROP CONSTRAINT extra_check" >/dev/null
+[ "$(co_checks)" = "$checks_before" ] || { echo "   FAIL: a refused migration changed constraints"; exit 1; }
+# Rollback with recorded events keeps them and refuses new ones.
+"${CO[@]}" -f "$ROOT/supabase/sql/migrations/20261129i_collaboration_outcome_event_type.sql" >/dev/null
+"${CO[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a', 'collaboration_outcome_recorded')" >/dev/null
+"${CO[@]}" -f "$ROOT/supabase/sql/rollback/20261129i_collaboration_outcome_event_type_rollback.sql" >/dev/null
+[ "$("${CO[@]}" -At -c "SELECT count(*) FROM product_events WHERE event_type = 'collaboration_outcome_recorded'")" = "1" ] || { echo "   FAIL: rollback removed a recorded event"; exit 1; }
+if "${CO[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a', 'collaboration_outcome_recorded')" >/dev/null 2>&1; then
+  echo "   FAIL: rollback still accepts new collaboration_outcome_recorded rows"; exit 1; fi
+echo "   ok (event stored without pointer; pointers to any connection refused; allow-list-only variant shown to accept another member's connection; other 13 types unchanged; idempotent; unexpected state refused; rollback exact, and keeps recorded rows)"
 echo "Capability Journey steps in product_events"
 "${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_capability_journey" >/dev/null
 CJ=("${PSQL[@]}" -d ie_capability_journey)
