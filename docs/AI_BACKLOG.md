@@ -26,6 +26,14 @@ GitHub Issues are disabled. This backlog and the related pull requests are the c
 - Never autonomously promote production algorithms without independent evaluations and release controls.
 
 **Implemented in PR #407 (2026-11-28, Claude Code session `session_01P7eC6Y7rZXQnDEfN7QGyJb`, branch `hpoe-experiential-learning`):** offline, synthetic-only experiential learning loop, see `docs/HPOE_EXPERIENTIAL_LEARNING.md`. It covers permission-aware experience memory (consent, expiry, withdrawal tombstones, pseudonyms, cohort suppression, tamper-evident log), domain-stratified pattern recognition, versioned strategies around `compose()`, a six-domain seeded benchmark, paired evaluation (benefit, burden, learner and safety guardrails; engagement diagnostic only), independent validation (reproduction, held-out seeds, perturbed simulators, claims lint), and an offline-only registry with gated activation, canary and rollback. Over four reproducible rounds the loop rejected a burden-cutting but benefit-losing change, scoped the hold-for-prerequisites change to its evidence, and activated it offline after validation. The engagement-maximizing control is rejected. **Not** deployed, no real data, no production planner change.
+
+**Privacy remediation (2026-11-29, `14602b6`), after Work's review 6100894901:**
+- The consented-real opt-in is enforced on reopen, query and aggregate, and is fixed at construction.
+- Query results are detached, and every save and load revalidates against the allowlist.
+- Per-cell small-count suppression was added (count and complement must both be at least `minCohort`).
+- **Open limitation:** differencing across overlapping queries is not prevented. A fixed query set, release tracking and steward review are required before any real-mode use.
+
+**Awaiting approval from a qualified separate reviewer on the exact head.** Integration order: #407, then #412, then #418, then #419.
 **Next eligible P2 work:** (a) a reviewed migration and RLS table for learning-consented, de-identified episodes, with the adapter emitting the `experience-memory` shape (needs coordination with the P1 propagation owner); (b) add `outcomeFollowUp` (#404) and propagation strategies to the registry as additional strategy families; (c) a pre-registered sequential design for real-data evaluation; (d) a separate, release-gated PR if a validated strategy is proposed for the production planner.
 
 **In review, PR #412 (2026-11-28, Claude Code session `session_01P7eC6Y7rZXQnDEfN7QGyJb`, branch `hpoe-consented-experience`, stacked on #407):** offline only.
