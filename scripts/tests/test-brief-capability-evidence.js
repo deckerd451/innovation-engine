@@ -155,3 +155,18 @@ const ME = 'me';
 
   console.log('daily brief capability evidence: ok');
 })().catch((error) => { console.error(error); process.exit(1); });
+
+// Cache safety: the engine imports the adapter with the same version value
+// that start-daily-digest.js and command-dashboard.js use to load the engine,
+// so a deploy cannot pair a new engine with a cached older adapter.
+{
+  const engineSource = fs.readFileSync(path.join(root, 'assets/js/intelligence/daily-brief-engine.js'), 'utf8');
+  const adapterVersion = (engineSource.match(/from '\.\/evidence-adapter\.js\?v=([^']+)'/) || [])[1];
+  assert.ok(adapterVersion, 'the adapter import carries a version');
+  for (const loader of ['assets/js/start-daily-digest.js', 'assets/js/command-dashboard.js']) {
+    const loaderSource = fs.readFileSync(path.join(root, loader), 'utf8');
+    const engineVersion = (loaderSource.match(/intelligence\/daily-brief-engine\.js\?v=([^'"]+)['"]/) || [])[1];
+    assert.equal(engineVersion, adapterVersion, `${loader} loads the engine with the adapter's version`);
+  }
+  console.log('daily brief engine/adapter versions: ok');
+}
