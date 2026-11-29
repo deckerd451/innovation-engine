@@ -319,3 +319,27 @@ export function hpoeOutcomeEvidence(outcome, { viewerId } = {}) {
     visibility: 'you_and_collaborator',
   });
 }
+
+// ----------------------------------------------------------------
+// Nearify event presence (own row; revocable authorization)
+// ----------------------------------------------------------------
+// Read only while get_nearify_authorization_status() reports 'authorized'
+// (the same gate as nearify-mobile-context.js). Presence is participation,
+// never contribution, capability, a relationship or consent to connect.
+
+/** The viewer's own presence at a Nearify event. */
+export function nearifyPresenceEvidence(row, { viewerId } = {}) {
+  if (!row?.nearify_event_id || viewerId == null || String(row.community_id) !== String(viewerId)) return null;
+  if (row.status !== 'joined') return null;
+  return evidenceRecord({
+    source: 'nearify',
+    sourceTable: 'nearify_event_presence',
+    sourceId: `${row.community_id}:${row.nearify_event_id}`,
+    kind: 'event_presence',
+    level: 'observed_participation',
+    subject: { type: 'member', id: String(viewerId) },
+    provenance: { eventId: String(row.nearify_event_id), eventName: row.event_name || null },
+    permissionBasis: 'nearify_authorization_active',
+    visibility: 'only_you',
+  });
+}
