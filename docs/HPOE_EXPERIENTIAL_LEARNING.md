@@ -115,7 +115,14 @@ Work independently reproduced two defects in `ExperienceMemory` at `0b465f67`. B
    - `record()`, `withdraw()` and `purgeExpired()` are now all-or-nothing: any failure restores the last validated state.
    - The fix also closed an adjacent gap found while testing: a failure while writing the file now rolls back too, because memory is committed only after the write succeeds.
 
-Not changed, and recorded for reviewers: before this series, `purgeExpired()` with an unparseable `now` removed every episode. Fixing that is outside the requested scope.
+6. **An invalid date in `purgeExpired()` deleted every record.** Before this fix, an unparseable `now` (NaN) removed every episode.
+   - `purgeExpired()` and `query()` now reject any invalid instant before any state change.
+   - Accepted values are a strict ISO 8601 UTC timestamp with `Z`, or finite epoch milliseconds.
+7. **A bounded consistency review found one related consent-integrity defect.**
+   - Episode `recordedAt` and `consent.expiresAt` were accepted in any format `Date.parse` understands.
+   - That included zone-less forms, which are read in *local* time, so a consent expiry depended on the server's time zone. It also included invalid dates that roll over (2026-02-30 became 2 March).
+   - Both fields now require strict ISO 8601 UTC. Every caller in the repository already uses `toISOString()` output.
+   - The other invariants were reviewed and found intact: input validated before state changes; atomic `record`, `withdraw` and `purgeExpired`; memory and disk consistent; last valid state preserved on failure.
 
 ### Small-cell suppression: assessment and change
 

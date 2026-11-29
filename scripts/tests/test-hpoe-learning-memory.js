@@ -293,5 +293,43 @@ for (const [label, act] of Object.entries(failures)) {
   assert.deepEqual(new ExperienceMemory({ file: txFile, minCohort: 3 }).episodeIds(), ['ep-t9'], label);
 }
 
+// Regression (purgeExpired defect): invalid or unparseable dates are rejected
+// without deleting records or changing memory or disk.
+const purgeFile = path.join(dir, 'purge.json');
+const purgeStore = new ExperienceMemory({ file: purgeFile, minCohort: 3 });
+purgeStore.record([episode('ep-p1', ['p1a-ref', 'p1b-ref'], { consent: { learning: true, expiresAt: '2026-12-01T00:00:00Z' } }), episode('ep-p2', ['p2a-ref', 'p2b-ref'])]);
+const purgeBefore = fs.readFileSync(purgeFile, 'utf8');
+const badInstants = [undefined, null, '', 'not a date', 'yesterday', '1', '2026', '11/28/2026', 'Nov 28 2026', '2026-11-28',
+  '2026-11-28T00:00:00', '2026-11-28T00:00:00+05:00', '2026-02-30T00:00:00Z', '2026-11-28T24:00:00Z', '2026-11-28T00:00:61Z',
+  NaN, Infinity, -Infinity, new Date('2099-01-01T00:00:00Z'), {}, [], true, { toString: () => '2099-01-01T00:00:00Z' }];
+for (const bad of badInstants) {
+  assert.throws(() => purgeStore.purgeExpired(bad), /ISO 8601 UTC/, 'purge ' + String(bad));
+  assert.equal(fs.readFileSync(purgeFile, 'utf8'), purgeBefore, 'disk unchanged for ' + String(bad));
+  assert.equal(JSON.stringify(purgeStore.state), purgeBefore.trim(), 'memory unchanged for ' + String(bad));
+  if (bad !== undefined) assert.throws(() => purgeStore.query({ provenance: 'synthetic', now: bad }), /ISO 8601 UTC/, 'query ' + String(bad));
+}
+// Legitimate expiry (ISO string and epoch number) and withdrawal still work.
+assert.deepEqual(purgeStore.purgeExpired('2026-11-30T00:00:00Z'), { removed: 0 });
+assert.deepEqual(purgeStore.purgeExpired(Date.parse('2026-12-02T00:00:00.000Z')), { removed: 1 });
+assert.deepEqual(purgeStore.episodeIds(), ['ep-p2']);
+assert.deepEqual(purgeStore.withdraw('p2a-ref'), { removed: 1 });
+assert.deepEqual(new ExperienceMemory({ file: purgeFile, minCohort: 3 }).episodeIds(), []);
+
+// Consistency review: episode timestamps must be strict ISO 8601 UTC, so a
+// consent expiry cannot depend on the server time zone or a rolled-over date.
+const tzStore = new ExperienceMemory({ minCohort: 3 });
+for (const expiresAt of ['2027-01-01T00:00:00', '2027-01-01', '01/01/2027', '2027-02-30T00:00:00Z', '2027-01-01T00:00:00+01:00']) {
+  assert.throws(() => tzStore.record(episode('ep-tz', ['tz1-ref', 'tz2-ref'], { consent: { learning: true, expiresAt } })), /consent.expiresAt/, expiresAt);
+}
+assert.throws(() => tzStore.record(episode('ep-tz', ['tz1-ref', 'tz2-ref'], { recordedAt: '2026-11-27' })), /recordedAt/);
+assert.deepEqual(tzStore.episodeIds(), []);
+tzStore.record(episode('ep-tz', ['tz1-ref', 'tz2-ref'], { recordedAt: '2026-11-27T10:15:30.123Z', consent: { learning: true, expiresAt: '2027-01-01T00:00Z' } }));
+assert.deepEqual(tzStore.query({ provenance: 'synthetic', now: '2026-12-31T23:59:59Z' }).map(e => e.id), ['ep-tz']);
+assert.deepEqual(tzStore.query({ provenance: 'synthetic', now: '2027-01-01T00:00:00Z' }), [], 'expiry is exclusive and exact');
+// Invalid withdrawal refs are rejected before any change.
+const tzBefore = JSON.stringify(tzStore.state);
+for (const ref of ['', 'A', 'Alice Smith', null, 42]) assert.throws(() => tzStore.withdraw(ref), /opaque token/);
+assert.equal(JSON.stringify(tzStore.state), tzBefore);
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('HPOE experiential memory privacy, consent, withdrawal and integrity checks passed');

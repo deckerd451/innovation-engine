@@ -48,6 +48,22 @@ const VERSION = /^[a-z0-9][a-z0-9.@-]{2,95}$/;
 
 function fail(message) { throw new TypeError('Experience rejected: ' + message); }
 
+// Strict instants (consistency review of #407): an ISO 8601 UTC timestamp
+// with an explicit Z (as produced by toISOString), or a finite epoch number.
+// Lenient Date.parse formats are refused because they can be read in local
+// time (so a consent expiry would depend on the server's time zone) or roll
+// over invalid dates (2026-02-30 -> March 2).
+const ISO_UTC = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?Z$/;
+function instant(value, label) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const m = ISO_UTC.exec(value);
+    const ms = m ? Date.parse(value) : NaN;
+    if (Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 16) === m[1] + '-' + m[2] + '-' + m[3] + 'T' + m[4] + ':' + m[5] && (m[6] === undefined || Number(m[6]) < 60)) return ms;
+  }
+  return fail(label + ' must be an ISO 8601 UTC timestamp (or epoch milliseconds)');
+}
+
 // Deep copy of caller input that accepts only plain JSON data: primitives,
 // arrays and plain objects whose own properties are ordinary enumerable data
 // properties. toJSON hooks (own or inherited), accessors, symbols, custom
@@ -96,7 +112,8 @@ function validateEpisode(episode, { allowConsentedReal }) {
   }
   if (!TOKEN.test(episode.domain || '')) fail('domain must be a token');
   if (!VERSION.test(episode.strategyVersion || '')) fail('strategyVersion must be a version token');
-  if (!Number.isFinite(Date.parse(episode.recordedAt))) fail('recordedAt must be a date');
+  if (typeof episode.recordedAt !== 'string') fail('recordedAt must be a date');
+  instant(episode.recordedAt, 'recordedAt');
   validateFeatures(episode.features);
   const stages = episode.stages;
   if (!stages || typeof stages !== 'object') fail('stages required');
@@ -108,7 +125,8 @@ function validateEpisode(episode, { allowConsentedReal }) {
   const consent = episode.consent;
   if (!consent || consent.learning !== true) fail('learning consent is required');
   for (const key of Object.keys(consent)) if (!CONSENT_KEYS.has(key)) fail('unknown consent field ' + key);
-  if (!Number.isFinite(Date.parse(consent.expiresAt))) fail('consent.expiresAt required');
+  if (typeof consent.expiresAt !== 'string') fail('consent.expiresAt required');
+  instant(consent.expiresAt, 'consent.expiresAt');
   // Validate recordRef whenever present (Codex review on #407); require it only for real data.
   if (consent.recordRef !== undefined && (typeof consent.recordRef !== 'string' || !TOKEN.test(consent.recordRef))) fail('consent.recordRef must be an opaque token');
   if (episode.provenance === 'consented-real' && consent.recordRef === undefined) fail('consent.recordRef required for real data');
@@ -285,8 +303,9 @@ class ExperienceMemory {
   }
 
   // Drop episodes whose consent has expired, physically, not just from queries.
+  // An invalid or unparseable date is rejected before any state change.
   purgeExpired(now) {
-    const at = typeof now === 'number' ? now : Date.parse(now);
+    const at = instant(now, 'purgeExpired now');
     return this.transact(() => {
       const before = this.state.episodes.length;
       this.state.episodes = this.state.episodes.filter(episode => Date.parse(episode.consent.expiresAt) > at);
@@ -300,8 +319,8 @@ class ExperienceMemory {
   query({ provenance, now, domain } = {}) {
     if (!PROVENANCE.has(provenance)) throw new TypeError('query requires a single provenance');
     if (provenance === 'consented-real' && !this.allowConsentedReal) throw new TypeError(REAL_REFUSED);
-    const at = typeof now === 'number' ? now : Date.parse(now);
-    if (!Number.isFinite(at)) throw new TypeError('query requires now');
+    if (now === undefined) throw new TypeError('query requires now');
+    const at = instant(now, 'query now');
     // Detached copies: mutating a result can never reach stored state.
     return detach(this.state.episodes.filter(episode => episode.provenance === provenance &&
       Date.parse(episode.consent.expiresAt) > at && Date.parse(episode.recordedAt) <= at &&
