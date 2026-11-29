@@ -84,6 +84,13 @@ function episodesFromSnapshot(input, { mode, key, consentVersion, now }) {
         (mode === 'consented-real' && !(PSEUDONYM.person.test(row.initiatorRef) && PSEUDONYM.person.test(row.inviteeRef) && PSEUDONYM.collab.test(row.collaborationRef)))) {
       report.excluded.invalidRow++; continue;
     }
+    // Distinct-person evidence (Work review of #412 at 08ebec7): an initiator
+    // and invitee who are the same person would turn one person's reports into
+    // two "independent" confirmations. Such rows are invalid and rejected
+    // before any record is created or confirmation attributed.
+    if (row.initiatorRef === row.inviteeRef || pseudonym(row.initiatorRef) === pseudonym(row.inviteeRef)) {
+      report.excluded.invalidRow++; continue;
+    }
     const created = Date.parse(row.createdAt);
     const consentOptions = { at: created, now: at, version: consentVersion };
     if (!consentValid(row.consent?.initiator, consentOptions) || !consentValid(row.consent?.invitee, consentOptions)) {
