@@ -25,14 +25,19 @@ CREATE FUNCTION public.get_community_id_from_auth()
  LANGUAGE sql
  STABLE SECURITY DEFINER
 AS $function$
-  SELECT id
-  FROM community
+  SELECT id 
+  FROM community 
   WHERE email = auth.email()
   LIMIT 1;
 $function$;
 GRANT EXECUTE ON FUNCTION public.get_community_id_from_auth() TO anon, authenticated, service_role;
 CREATE FUNCTION public.current_community_id() RETURNS uuid LANGUAGE sql STABLE AS $$
   select c.id from public.community c where c.user_id = auth.uid() limit 1 $$;
+-- Production definition (the account-id resolver the other rules use).
+CREATE FUNCTION public.authz_current_member_id() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path TO 'public', 'pg_temp' AS $$
+  SELECT c.id FROM community c WHERE c.user_id = auth.uid() LIMIT 1
+$$;
 
 CREATE TABLE public.projects (id uuid PRIMARY KEY, title text, status text DEFAULT 'open', creator_id uuid REFERENCES public.community(id));
 ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY;
@@ -86,14 +91,25 @@ INSERT INTO auth.users VALUES
   ('b0000000-0000-4000-8000-00000000000b', 'bob@example.test', now()),
   ('10000000-0000-4000-8000-0000000000aa', 'lee@example.test', now()),   -- legacy only, confirmed
   ('20000000-0000-4000-8000-0000000000bb', 'una@example.test', NULL),    -- legacy only, unconfirmed
-  ('30000000-0000-4000-8000-0000000000cc', 'dup@example.test', now());   -- own profile and a legacy row
+  ('30000000-0000-4000-8000-0000000000cc', 'dup@example.test', now()),   -- own profile and a legacy row
+  ('c0000000-0000-4000-8000-00000000000c', 'cy@example.test', now()),    -- third member, for connection rules
+  ('40000000-0000-4000-8000-0000000000dd', 'kim@example.test', now()),   -- legacy only; legacy email differs in case/spaces
+  ('50000000-0000-4000-8000-0000000000ee', 'twin@example.test', now()),  -- two legacy rows, different ages
+  ('60000000-0000-4000-8000-0000000000ff', 'tie@example.test', now()),   -- two legacy rows, same age
+  ('70000000-0000-4000-8000-000000000011', 'max@example.test', now());   -- claims Lee's legacy row in a test
 INSERT INTO public.community (id, user_id, name, email, created_at) VALUES
   ('a1000000-0000-4000-8000-00000000000a', 'a0000000-0000-4000-8000-00000000000a', 'Ana', 'bob@example.test', '2026-01-02'),
   ('d1000000-0000-4000-8000-0000000000dd', NULL, 'Dup (legacy)', 'dup@example.test', '2026-01-01'),
   ('b1000000-0000-4000-8000-00000000000b', 'b0000000-0000-4000-8000-00000000000b', 'Bob', 'bob@example.test', '2026-01-03'),
   ('11000000-0000-4000-8000-0000000000aa', NULL, 'Lee (legacy)', 'lee@example.test', '2026-01-04'),
   ('21000000-0000-4000-8000-0000000000bb', NULL, 'Una (legacy)', 'una@example.test', '2026-01-05'),
-  ('31000000-0000-4000-8000-0000000000cc', '30000000-0000-4000-8000-0000000000cc', 'Dup', 'dup@example.test', '2026-01-06');
+  ('31000000-0000-4000-8000-0000000000cc', '30000000-0000-4000-8000-0000000000cc', 'Dup', 'dup@example.test', '2026-01-06'),
+  ('c1000000-0000-4000-8000-00000000000c', 'c0000000-0000-4000-8000-00000000000c', 'Cy', 'cy@example.test', '2026-01-07'),
+  ('41000000-0000-4000-8000-0000000000dd', NULL, 'Kim (legacy)', '  Kim@Example.TEST ', '2026-01-08'),
+  ('59000000-0000-4000-8000-0000000000ee', NULL, 'Twin (newer legacy)', 'twin@example.test', '2026-01-10'),
+  ('58000000-0000-4000-8000-0000000000ee', NULL, 'Twin (older legacy)', 'TWIN@example.test', '2026-01-09'),
+  ('62000000-0000-4000-8000-0000000000ff', NULL, 'Tie (legacy b)', 'tie@example.test', '2026-01-11'),
+  ('61000000-0000-4000-8000-0000000000ff', NULL, 'Tie (legacy a)', 'tie@example.test', '2026-01-11');
 INSERT INTO public.projects VALUES
   ('a2000000-0000-4000-8000-00000000000a', 'Ana project', 'open', 'a1000000-0000-4000-8000-00000000000a'),
   ('b2000000-0000-4000-8000-00000000000b', 'Bob project', 'open', 'b1000000-0000-4000-8000-00000000000b'),
@@ -101,5 +117,8 @@ INSERT INTO public.projects VALUES
   ('22000000-0000-4000-8000-0000000000bb', 'Una legacy project', 'open', '21000000-0000-4000-8000-0000000000bb'),
   ('d2000000-0000-4000-8000-0000000000dd', 'Dup legacy project', 'open', 'd1000000-0000-4000-8000-0000000000dd'),
   ('32000000-0000-4000-8000-0000000000cc', 'Dup project', 'open', '31000000-0000-4000-8000-0000000000cc');
-INSERT INTO public.connections (from_user_id, to_user_id, status) VALUES
-  ('a1000000-0000-4000-8000-00000000000a', 'b1000000-0000-4000-8000-00000000000b', 'pending');
+INSERT INTO public.connections (id, from_user_id, to_user_id, status) VALUES
+  ('ab000000-0000-4000-8000-0000000000ab', 'a1000000-0000-4000-8000-00000000000a', 'b1000000-0000-4000-8000-00000000000b', 'pending'),
+  -- Between Ana and Cy only: Bob is on neither.
+  ('ac000000-0000-4000-8000-0000000000ac', 'a1000000-0000-4000-8000-00000000000a', 'c1000000-0000-4000-8000-00000000000c', 'pending'),
+  ('ca000000-0000-4000-8000-0000000000ca', 'c1000000-0000-4000-8000-00000000000c', 'a1000000-0000-4000-8000-00000000000a', 'pending');
