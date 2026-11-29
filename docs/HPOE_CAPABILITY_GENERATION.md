@@ -88,6 +88,10 @@ Intervals are Bonferroni-adjusted across the nine named strategies.
 - Credential mill: refused (safety), with zero extra index credit.
 - Cream-skimming: disclosed as a distributional diagnostic.
 
+## Erratum (2026-11-29)
+
+Review fix 6 did not apply to one code path: a failed single session still added 1 unit of burden instead of 2. That path is honest single-session instruction, the pathway used by most arms. It has been fixed. The capability evaluation was rerun with the fix and the new sensitivity knobs at their nominal values. Every point estimate, verdict, horizon conclusion and adversarial outcome above is unchanged; only some bootstrap interval endpoints moved, by 0.05 or less. The baseline version hash changed because the implementation file changed.
+
 ## Caveats
 
 - Every efficacy parameter is invented: instruction success 0.75, single-session acquisition 0.6, practice gains, retention efficacy, consolidation ×0.3. Results are sensitive to them, as the pre-review/post-review reversal shows.

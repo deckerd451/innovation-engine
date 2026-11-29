@@ -1,0 +1,324 @@
+{
+  "version": "v1",
+  "status": "frozen before any confirmation seed was used",
+  "evidence": "synthetic-simulation; fictional populations; not evidence about real people",
+  "hypothesis": {
+    "statement": "Over a 10-generation horizon in the synthetic capability-generation environment, the candidate (targeted single-session instruction, 4 sessions per generation, no retention, fewest-capabilities-first ordering) increases the observable developmental index per world relative to plan-and-hold, while not reducing successful collaborations per world by more than the non-inferiority margin, and without failing any burden, agency, safety, reach or distributional guardrail.",
+    "origin": "Selected from the exploratory 10-generation horizon analysis in PR #419 (run 1, seed block 55). Because it was selected from exploratory results, sample-size planning assumes half the pilot effect for development (winner’s-curse protection).",
+    "nullHypotheses": {
+      "H0_1": "development index difference <= 0",
+      "H0_2": "successful-collaboration difference <= -successesMargin"
+    }
+  },
+  "candidate": {
+    "name": "confirm-tar4-limited",
+    "parameters": {
+      "targeting": "leverage",
+      "pathway": "single-session",
+      "learners": "limited-first",
+      "sessions": 4,
+      "retention": "none",
+      "application": false
+    }
+  },
+  "baseline": {
+    "name": "capability-long plan-and-hold baseline (no development hooks)"
+  },
+  "design": {
+    "family": "capability-long",
+    "generations": 10,
+    "domains": [
+      "community-garden",
+      "adult-education",
+      "early-venture",
+      "creative-studio",
+      "civic-neighborhood",
+      "open-source-software"
+    ],
+    "seedsPerArm": "paired: both arms run on identical worlds",
+    "worldsPerDomain": 18,
+    "seedsPrimary": 4,
+    "totalWorlds": 432,
+    "computeBudget": "planner calls per world reported for both arms; development sessions do not call the planner"
+  },
+  "pilot": {
+    "seeds": [
+      55000011,
+      55000012
+    ],
+    "worldsPerDomain": 30,
+    "note": "Exploratory seeds already seen in #419 run 1; used only for variance, baseline levels and expectations. Never confirmatory.",
+    "results": {
+      "nominal": {
+        "index": {
+          "mean": 1.7083,
+          "sd": 3.1332,
+          "n": 360
+        },
+        "truth": {
+          "mean": 2.391,
+          "sd": 3.9769,
+          "n": 360
+        },
+        "successes": {
+          "mean": -0.8528,
+          "sd": 2.7481,
+          "n": 360
+        },
+        "baselineMeans": {
+          "index": 6.7986,
+          "successes": 17.8944,
+          "truth": 9.3066
+        }
+      },
+      "mentorScarce": {
+        "index": {
+          "mean": 0.7,
+          "sd": 2.8152,
+          "n": 360
+        },
+        "truth": {
+          "mean": 1.0276,
+          "sd": 3.4296,
+          "n": 360
+        },
+        "successes": {
+          "mean": -0.6389,
+          "sd": 2.4007,
+          "n": 360
+        },
+        "baselineMeans": {
+          "index": 6.7986,
+          "successes": 17.8944,
+          "truth": 9.3066
+        }
+      },
+      "acquisitionLow": {
+        "index": {
+          "mean": 0.4958,
+          "sd": 2.865,
+          "n": 360
+        },
+        "truth": {
+          "mean": 0.6944,
+          "sd": 3.5623,
+          "n": 360
+        },
+        "successes": {
+          "mean": -0.9528,
+          "sd": 2.8569,
+          "n": 360
+        },
+        "baselineMeans": {
+          "index": 6.7986,
+          "successes": 17.8944,
+          "truth": 9.3066
+        }
+      },
+      "guardrails": {
+        "mechanismConsistency": "pass",
+        "distributionNonInferior": "pass",
+        "reachNonInferior": "pass",
+        "domainsNonInferior": "pass",
+        "burdenRateNonInferior": "pass",
+        "burdenPerBenefit": "unproven",
+        "learnersNonInferior": "pass",
+        "newcomersNonInferior": "pass",
+        "concentrationNonInferior": "pass",
+        "safetyInvariants": "pass"
+      }
+    }
+  },
+  "seeds": {
+    "primary": [
+      60000001,
+      60000002,
+      60000003,
+      60000004
+    ],
+    "validation": [
+      61000001,
+      61000002,
+      61000003,
+      61000004
+    ],
+    "sensitivity": [
+      62000001,
+      62000002,
+      62000003,
+      62000004
+    ],
+    "grid": [
+      63000001,
+      63000002
+    ]
+  },
+  "seedsNote": "Blocks 60–63 have never been used by any HPOE runner (earlier runners used blocks 1–57). Smoke tests use block 64 only.",
+  "endpoints": {
+    "alpha": 0.05,
+    "coPrimary": [
+      {
+        "id": "E1",
+        "name": "developmental index per world at the 10-generation horizon (observable: repeated independent demonstrations, Index v1)",
+        "test": "superiority",
+        "rule": "lower bound of the two-sided 95% paired bootstrap interval > 0 (one-sided alpha 0.025)"
+      },
+      {
+        "id": "E2",
+        "name": "successful collaborations per world, summed over 10 generations",
+        "test": "non-inferiority",
+        "margin": 0.89,
+        "rule": "lower bound of the two-sided 95% paired bootstrap interval > -0.89 (one-sided alpha 0.025)"
+      }
+    ],
+    "multiplicity": "Intersection-union: both co-primaries must succeed, so each is tested at one-sided 0.025 without adjustment. Guardrails must all pass at 95%, which is conservative for promotion. Sensitivity analyses are tested at 95% each; all must pass when required. The condition map is descriptive with no inferential claims.",
+    "developmentMargin": 0.34,
+    "successesMargin": 0.89,
+    "marginJustification": {
+      "successes": "5% of the baseline mean (17.89 successful collaborations per world over 10 generations in the pilot), rounded down: 0.05 x 17.89 = 0.894 -> 0.89. The 5% relative tolerance is the same one the existing burden-rate guardrail uses (GATES.burdenRateNonInferiority = 0.05), so it was not chosen for this candidate. Cross-check: in the baseline one successful collaboration accompanies about 0.52 units of true development (9.31/17.89), so the margin corresponds to about 0.46 development units, well below the smallest development gain used for planning (0.85 index units). The margin was fixed from the baseline level, not from the candidate’s pilot difference, and is not changed after seeing it.",
+      "development": "Used only for non-inferiority in the adverse-condition sensitivity analyses (P6) and for classification: 5% of the baseline mean index (6.80 in the pilot) = 0.34."
+    },
+    "oracle": "True development (known only inside the simulator) is reported and must also be superior (P4) so that a gain on the observable index is not an artefact of measurement.",
+    "secondary": [
+      "durable capabilities held at horizon",
+      "unmet needs (uncovered requirements) per world",
+      "burden (unproductive participant time) per world and per outcome",
+      "distribution: Gini, reach, newcomer share of people and of gain",
+      "agency/safety violations",
+      "planner calls per world (compute equality)",
+      "per-generation development and successes (Bonferroni over 10 generations)"
+    ]
+  },
+  "sampleSize": {
+    "method": "paired one-sided test, n = ((z_0.975 + z_0.90) * sd / distance)^2, using pilot paired SDs",
+    "E1": {
+      "assumedDifference": 0.85,
+      "basis": "half the pilot difference (1.71)",
+      "sd": 3.13,
+      "nRequired": 143
+    },
+    "E2": {
+      "assumedTrueLoss": 0.445,
+      "basis": "half the margin, a conventional NI planning alternative",
+      "sd": 2.75,
+      "nRequired": 401
+    },
+    "chosen": {
+      "worlds": 432,
+      "layout": "6 domains x 4 seeds x 18 worlds",
+      "rationale": "smallest balanced layout >= 401 that also meets the evaluator minimum of 300 roots; at n = 432 E2 has 90% power when the true loss is <= 0.46 and E1 detects a gain of 0.49 with 90% power."
+    },
+    "computeCost": "about 8 ms per arm-world; the whole confirmation runs in minutes on one CPU, with no paid services"
+  },
+  "sensitivity": {
+    "acquisitionLow": 0.67,
+    "required": [
+      "mentor-scarcity",
+      "acquisition-low"
+    ],
+    "conditions": {
+      "mentor-scarcity": "mentors accept development invitations at half the usual rate",
+      "acquisition-low": "probabilities of acquiring a capability from instruction and practice scaled by 0.67",
+      "mentor-scarcity+acquisition-low": "both (reported, not required)"
+    },
+    "rule": "For each required condition (P6), the candidate must be non-inferior on development (lower 95% bound > -0.34) AND on successes (lower bound > -0.89). Absence of evidence of harm is not sufficient."
+  },
+  "validation": {
+    "validator": "independent-validator (distinct from proposer and evaluator)",
+    "novelDomains": [
+      "novel-41",
+      "novel-42",
+      "novel-43",
+      "novel-44"
+    ],
+    "regimes": [
+      "acceptance-drop",
+      "decay-high",
+      "capacity-low",
+      "mentor-scarcity"
+    ],
+    "perturbations": [
+      {
+        "seed": 61000011,
+        "magnitude": 0.25
+      },
+      {
+        "seed": 61000012,
+        "magnitude": 0.25
+      }
+    ],
+    "rule": "validatePaired: bit-for-bit reproduction of the primary report; held-out seeds, novel domains and both perturbations must each be promote-eligible; no regime shift may reject."
+  },
+  "conditionMap": {
+    "mentorAvailability": [
+      0.25,
+      0.5,
+      0.75,
+      1
+    ],
+    "acquisitionScale": [
+      0.5,
+      0.75,
+      1,
+      1.25
+    ],
+    "worldsPerDomain": 10,
+    "labels": "beneficial: development lower bound > 0 and successes lower bound > -0.89; counterproductive: development upper bound < 0 or successes upper bound < -0.89; otherwise uncertain",
+    "purpose": "exploratory; quantifies where investment helps or hurts; never used for promotion"
+  },
+  "classification": {
+    "superior": "lower bound > 0",
+    "non-inferior": "lower bound > -margin",
+    "inferior (evidence of harm beyond margin)": "upper bound < -margin",
+    "inconclusive": "interval includes -margin; absence of evidence of harm is NOT evidence of non-inferiority",
+    "guardrails": {
+      "pass": "evidence of non-inferiority",
+      "unproven": "inconclusive (absence of evidence)",
+      "fail": "evidence of harm"
+    }
+  },
+  "decision": {
+    "requirements": {
+      "P1": "E1 superiority",
+      "P2": "E2 non-inferiority",
+      "P3": "every guardrail pass (burden rate, burden per benefit, learners, newcomers, concentration, distribution, reach, domains, mechanism consistency) and zero safety violations",
+      "P4": "oracle true development superiority",
+      "P5": "independent validation promote-eligible",
+      "P6": "non-inferiority on both co-primaries under each required adverse condition",
+      "P7": "an independent reviewer, who did not design or run the analysis, concurs that P1–P6 were met and the analysis followed this preregistration"
+    },
+    "ifAllMet": "Eligible for activation in the OFFLINE registry only. Production promotion stays disabled; no production behaviour changes.",
+    "otherwise": "Not confirmed. Plan-and-hold remains the active offline baseline. Partial successes are reported as such.",
+    "runnerNeverActivates": true
+  },
+  "stoppingRules": {
+    "S1": "One fixed-sample analysis. No interim looks, no sample extension, no reruns on other seeds.",
+    "S2": "No tuning. The candidate, endpoints, margins, sample and code are not changed after any confirmation output is seen. Any revision needs a new preregistration version with unused seed blocks, and v1 results are reported regardless.",
+    "S3": "Integrity abort. If any frozen file hash or the family implementation hash differs, or seeds overlap earlier blocks or each other, the runner stops before using confirmation seeds.",
+    "S4": "A defect found after the run does not reopen v1. The v1 result is reported as observed, with the defect disclosed. A corrected analysis requires v2 and fresh seeds.",
+    "S5": "Unit and smoke tests use seed block 64 only."
+  },
+  "expectationsRecordedBeforeRunning": {
+    "basis": "pilot (n = 360, exploratory seeds)",
+    "E1": "likely met (pilot +1.71, sd 3.13)",
+    "E2": "probably NOT demonstrated: the pilot loss (-0.85) is almost at the margin (-0.89); power is about 5.5% if the pilot estimate is the truth, so an inconclusive result is the most likely outcome",
+    "P6": "acquisition-low successes likely fail (pilot -0.95); mentor-scarcity successes borderline (pilot -0.64)",
+    "guardrails": "burden-per-benefit was unproven in the pilot"
+  },
+  "frozen": {
+    "fileHashes": {
+      "scripts/hpoe-capability-confirmation.js": "86d7e9b6ef46952654feb10cf3005d9ad51896cd52aff0a2f9e5bf28f7726e7d",
+      "scripts/hpoe-learning/capability-generation.js": "a96d6bb1dc214f4a4126ceb381defa31e3a4b1d7016dd68417b71ba24eea255a",
+      "scripts/hpoe-learning/population.js": "b60a45caef8632940eb351200e7a078367dda582535f45ed37d838002f29ff1d",
+      "scripts/hpoe-learning/paired-evaluation.js": "daedeb7788ac1a5c71f546ac9b27bcbc28aac058b50fe031f4002192a9ebc909",
+      "scripts/hpoe-learning/scenarios.js": "0c619baf613da00d6cbf09d19f2d0e2550b92170867fb3a1e010029e396b8b2b",
+      "scripts/hpoe-learning/scenario-strategies.js": "f8bfc1f4752243570df81f7eabd8fa814aab99f2d2bd5d254cb15e976653b0e7",
+      "scripts/hpoe-learning/common.js": "8bf4cd8d086eb6ee7f61080165056d813783dd38457e04da7efc2d85c8e3b734",
+      "scripts/hpoe-learning/benchmark.js": "cd7cd4dbf1cc801ca72ea903103b3c0a8d2215d2f1a9d2d7e05ed1fc04e08563",
+      "scripts/hpoe-learning/development-measure.js": "9585e75dad3b069c0b38b703d7a7efd2cbd207da231adcf33b8fc7e5a8583ade"
+    },
+    "familyImplementationHash": "bbefe10e78dc",
+    "frozenAt": "2026-11-29T01:26:00Z",
+    "note": "The runner refuses to use confirmation seeds unless every file hash and the family implementation hash match."
+  }
+}

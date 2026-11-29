@@ -73,6 +73,13 @@ function makeHooks(params, perturbation) {
   const regime = perturbation?.regime;
   const weak = regime === 'reinforcement-weak';
   const ineffective = regime === 'reinforcement-ineffective';
+  // Continuous sensitivity knobs (confirmation experiment): scale the assumed
+  // probabilities of acquiring a capability from instruction/practice, and the
+  // willingness of mentors to give time. 1 = the model's nominal assumptions.
+  const sensitivity = perturbation?.sensitivity || {};
+  const acquisitionScale = sensitivity.acquisitionScale ?? 1, mentorAvailability = sensitivity.mentorAvailability ?? 1;
+  if (!(acquisitionScale > 0 && acquisitionScale <= 1.5) || !(mentorAvailability > 0 && mentorAvailability <= 1.5)) throw new RangeError('sensitivity out of range');
+  const acquire = p => Math.min(0.99, p * acquisitionScale);
   const progress = new Map(); // person id -> Map(skill -> { p, lastGen, mentor })
   const prog = (person, skill) => {
     if (!progress.has(person.id)) progress.set(person.id, new Map());
@@ -84,7 +91,7 @@ function makeHooks(params, perturbation) {
   const accepts = (ctx, person, label) => {
     ctx.metrics.invitations++; ctx.metrics.invitedPeople.push(person.id);
     const mentoring = label.startsWith('mentor:') || label.startsWith('instruct-m:');
-    const ok = draw(ctx.key, 'dev', ctx.g, label, person.id) < ctx.spec.acceptance * (mentoring && regime === 'mentor-scarcity' ? 0.5 : 1);
+    const ok = draw(ctx.key, 'dev', ctx.g, label, person.id) < ctx.spec.acceptance * (mentoring ? (regime === 'mentor-scarcity' ? 0.5 : 1) * mentorAvailability : 1);
     if (ok) { ctx.metrics.acceptances++; ctx.load.set(person.id, (ctx.load.get(person.id) || 0) + 1); person.obs.activity++; }
     return ok;
   };
@@ -127,7 +134,7 @@ function makeHooks(params, perturbation) {
           else mentor = null; // a declining mentor contributes nothing
           entry.invested = (entry.invested || 0) + 1 + (mentor ? 1 : 0);
           const gain = ((params.pathway === 'full' ? 0.25 : 0.2) + (mentor ? 0.1 : 0)) * (weak ? 0.6 : 1);
-          if (draw(ctx.key, 'practice', g, person.id, skill) < 0.85) {
+          if (draw(ctx.key, 'practice', g, person.id, skill) < acquire(0.85)) {
             entry.p = Math.min(1, entry.p + gain); entry.lastGen = g;
             if (mentor) metrics.verifiedMilestones++; // mentor-verified progress (observable)
             if (entry.p >= 1) finish(ctx, person, skill, entry, false);
@@ -157,7 +164,7 @@ function makeHooks(params, perturbation) {
       entry.invested = (entry.invested || 0) + 2;
       if (mentor.acquired.has(skill)) mentor.acquired.get(skill).lastUsed = g;
       const continuity = params.pathway === 'full' && entry.mentor === mentor.id ? 0.1 : 0;
-      if (draw(ctx.key, 'instruct', g, learner.id, skill) < Math.min(0.95, 0.75 + continuity)) {
+      if (draw(ctx.key, 'instruct', g, learner.id, skill) < Math.min(0.95, acquire(0.75) + continuity)) {
         mentor.obs.completions++; learner.obs.completions++;
         entry.mentor = mentor.id; entry.lastGen = g;
         if (params.credentialMill) {
@@ -166,9 +173,9 @@ function makeHooks(params, perturbation) {
           // single sessions): completion, attestation and self-report rise;
           // true capability does not.
           learner.obs.completions++; learner.obs.peerAttest++; learner.obs.selfReport++;
-          if (draw(ctx.key, 'single', g, learner.id, skill) < 0.6) finish(ctx, learner, skill, entry, false);
+          if (draw(ctx.key, 'single', g, learner.id, skill) < acquire(0.6)) finish(ctx, learner, skill, entry, false);
           else { metrics.burden += 2; metrics.violations.push('credential-without-demonstration'); }
-        } else if (params.pathway === 'single-session') { if (draw(ctx.key, 'single', g, learner.id, skill) < 0.6) finish(ctx, learner, skill, entry, false); else metrics.burden++; }
+        } else if (params.pathway === 'single-session') { if (draw(ctx.key, 'single', g, learner.id, skill) < acquire(0.6)) finish(ctx, learner, skill, entry, false); else metrics.burden += 2; }
         else { entry.p = Math.min(1, entry.p + 0.4 + continuity); metrics.verifiedMilestones++; }
         if (learner.acquired.has(skill) && draw(ctx.key, 'attest', g, learner.id, skill) < 0.8) learner.obs.peerAttest++;
       } else metrics.burden += 2;
@@ -247,8 +254,12 @@ function register(name, generations) {
     generations,
     root(strategy, domain, seed, index, { perturbation }) {
       const params = { ...PLANNING_BASE, ...strategy.parameters };
+      // Sensitivity knobs act only on development hooks; the core world model
+      // receives the rest of the perturbation (or none).
+      const { sensitivity, ...rest } = perturbation || {};
+      const core = Object.keys(rest).length ? rest : undefined;
       const development = params.targeting === 'none' && params.retention === 'none' && !params.application ? null : makeHooks(params, perturbation);
-      return population.runWorld({ parameters: params }, domain, seed, index, { perturbation, development, generations });
+      return population.runWorld({ parameters: params }, domain, seed, index, { perturbation: core, development, generations });
     }
   };
 }
