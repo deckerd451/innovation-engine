@@ -187,6 +187,33 @@ if "${CJ[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaa
   echo "   FAIL: rollback still accepts new capability rows"; exit 1; fi
 "${CJ[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a','message_sent')" >/dev/null
 echo "   ok (idempotent; rollback keeps $kept_before recorded rows and refuses new ones)"
+echo "product_events keeps only the privileges it uses"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_product_events_privileges" >/dev/null
+PE=("${PSQL[@]}" -d ie_product_events_privileges)
+pe_acl() { "${PE[@]}" -At -c "SELECT coalesce(string_agg(pg_get_userbyid(a.grantee) || ':' || a.privilege_type, ',' ORDER BY pg_get_userbyid(a.grantee), a.privilege_type), '') FROM pg_class c, aclexplode(c.relacl) a WHERE c.oid IN ('public.product_events'::regclass, 'public.product_sessions'::regclass) GROUP BY c.oid ORDER BY c.oid::regclass::text"; }
+pe_rules() { "${PE[@]}" -At -c "SELECT string_agg(policyname || ' ' || cmd || ' ' || array_to_string(roles, ',') || ' ' || coalesce(qual, '') || ' ' || coalesce(with_check, ''), E'\n' ORDER BY policyname) FROM pg_policies WHERE tablename = 'product_events'"; }
+"${PE[@]}" -f "$ROOT/scripts/tests/fixtures/product-events-privileges-bootstrap.sql" >/dev/null
+if out="$("${PE[@]}" -f "$ROOT/scripts/tests/product-events-privileges-db.sql" 2>&1)"; then
+  echo "   FAIL: product-events-privileges-db.sql passed before the migration"; exit 1; fi
+echo "   expected failure before the migration: $(grep -m1 -oE 'FAIL: [^(]*' <<<"$out")"
+acl_before="$(pe_acl)"; rules_before="$(pe_rules)"
+"${PE[@]}" -f "$ROOT/supabase/sql/migrations/20261129h_product_events_privileges.sql" >/dev/null
+"${PE[@]}" -f "$ROOT/supabase/sql/migrations/20261129h_product_events_privileges.sql" >/dev/null
+"${PE[@]}" -f "$ROOT/scripts/tests/product-events-privileges-db.sql" >/dev/null
+[ "$(pe_rules)" = "$rules_before" ] || { echo "   FAIL: a product_events rule changed"; exit 1; }
+"${PE[@]}" -f "$ROOT/supabase/sql/rollback/20261129h_product_events_privileges_rollback.sql" >/dev/null
+[ "$(pe_acl)" = "$acl_before" ] || { echo "   FAIL: rollback did not restore the privileges exactly"; echo "   before: $acl_before"; echo "   after:  $(pe_acl)"; exit 1; }
+# Unexpected states stop the migration with nothing changed.
+"${PE[@]}" -c "REVOKE DELETE ON public.product_events FROM anon" >/dev/null
+if "${PE[@]}" -f "$ROOT/supabase/sql/migrations/20261129h_product_events_privileges.sql" >/dev/null 2>&1; then
+  echo "   FAIL: migration applied over unexpected anon privileges"; exit 1; fi
+"${PE[@]}" -c "GRANT DELETE ON public.product_events TO anon" >/dev/null
+"${PE[@]}" -c "CREATE POLICY \"anyone reads\" ON public.product_events FOR SELECT TO anon USING (true)" >/dev/null
+if "${PE[@]}" -f "$ROOT/supabase/sql/migrations/20261129h_product_events_privileges.sql" >/dev/null 2>&1; then
+  echo "   FAIL: migration applied over unexpected rules"; exit 1; fi
+"${PE[@]}" -c "DROP POLICY \"anyone reads\" ON public.product_events" >/dev/null
+[ "$(pe_acl)" = "$acl_before" ] || { echo "   FAIL: a refused migration changed privileges"; exit 1; }
+echo "   ok (unused privileges removed, member insert and own reads kept, admin report and service_role unaffected, idempotent, unexpected state refused, rollback exact)"
 echo "award_xp is server-side only (I1); XP stays member-editable display data"
 "${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_award_xp" >/dev/null
 AX=("${PSQL[@]}" -d ie_award_xp)
