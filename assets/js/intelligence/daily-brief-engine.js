@@ -246,7 +246,7 @@ function _availabilityMatch(userBucket, commitmentText) {
  *
  * Signals used:
  *   - Recency of updated_at / created_at / last_activity_at
- *   - activity_log hit counts for the entity in the window
+ *   - activity_log hit counts: no longer read (untrusted; the map is empty)
  *   - Engagement proxies:
  *       projects:      view_count, upvote_count, bid_count
  *       orgs:          follower_count, opportunity_count
@@ -653,7 +653,6 @@ async function _fetchUserProfileByAuthId(supabase, userAuthId) {
  * Returns a raw data object.  All queries are read-only.
  */
 async function _fetchCoreGraph(supabase, { communityId, userAuthId, windowDays, now, debug }) {
-  const cutoffDate = new Date(now.getTime() - windowDays * 86400000).toISOString();
   const usedSources = [];
 
   // Helper: safe fetch with error logging
@@ -733,13 +732,11 @@ async function _fetchCoreGraph(supabase, { communityId, userAuthId, windowDays, 
       .limit(1000)
     ),
     [],
-    _safe('activity_log', () => supabase
-      .from('activity_log')
-      .select('action_type, created_at, project_id, community_user_id, auth_user_id')
-      .gte('created_at', cutoffDate)
-      .order('created_at', { ascending: false })
-      .limit(1000)
-    ),
+    // activity_log is not read. It is a self-authored client log whose rows
+    // have not been reliably bound to their author, so it must not change
+    // momentum, ranking or eligibility.
+    // Momentum uses recency and the entities' own counters only.
+    [],
     _safe('daily_suggestions', () => supabase
       .from('daily_suggestions')
       .select('id, score, why, target_id, suggestion_type, source, created_at')
