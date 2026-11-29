@@ -1151,7 +1151,12 @@
     return { explore };
   }
 
-  const engine = Object.freeze({ propose, starterPlan, externalResources, outcomeFollowUp, scopedTransferReferences, composeFollowOn, composeScopedDiscovery, mount });
+  // Read-only: the display title of a collaboration recipe (used by the Daily Brief).
+  function recipeTitle(key) {
+    return Object.prototype.hasOwnProperty.call(recipes, key) ? recipes[key].title : null;
+  }
+
+  const engine = Object.freeze({ propose, starterPlan, externalResources, outcomeFollowUp, scopedTransferReferences, composeFollowOn, composeScopedDiscovery, recipeTitle, mount });
   if (typeof module !== 'undefined' && module.exports) module.exports = engine;
   else root.HPOECollaboration = engine;
 })(globalThis);

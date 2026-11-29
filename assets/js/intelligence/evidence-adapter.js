@@ -261,3 +261,61 @@ export function completedTaskEvidence(task, { viewerId } = {}) {
     visibility: 'project_team',
   });
 }
+
+// ----------------------------------------------------------------
+// HPOE voluntary collaboration (pair-private; existing functions only)
+// ----------------------------------------------------------------
+// Read only through hpoe_status, hpoe_my_collaborations and
+// hpoe_my_reusable_outcomes, which enforce the pilot audience, opt-in,
+// accepted connection, hidden/disabled members and pair membership. These
+// records are about the viewer and one collaborator and are never
+// aggregated or shown to anyone else.
+
+/** A collaboration row from hpoe_my_collaborations. Invitations are not evidence. */
+export function hpoeCollaborationEvidence(row, { viewerId } = {}) {
+  if (!row?.id || viewerId == null) return null;
+  let level = null;
+  if (row.jointly_confirmed === true) level = 'verified_contribution';
+  else if (row.phase === 'started') level = 'attempted';
+  else if (row.phase === 'accepted') level = 'declared';
+  if (!level) return null;
+  return evidenceRecord({
+    source: 'hpoe',
+    sourceTable: 'hpoe_collaboration',
+    sourceId: row.id,
+    kind: 'collaboration',
+    level,
+    subject: { type: 'collaboration', id: String(row.id), memberId: String(viewerId) },
+    provenance: {
+      recipe: row.recipe || null,
+      phase: row.phase || null,
+      ownConfirmed: row.own_confirmed === true,
+      // Each member confirms separately; both is a bilateral confirmation.
+      jointlyConfirmed: row.jointly_confirmed === true,
+      collaboratorId: row.peer_profile_id != null ? String(row.peer_profile_id) : null,
+    },
+    permissionBasis: 'hpoe_pilot_opt_in',
+    visibility: 'you_and_collaborator',
+  });
+}
+
+/** A reusable outcome from hpoe_my_reusable_outcomes (confirmed by both, or proposed). */
+export function hpoeOutcomeEvidence(outcome, { viewerId } = {}) {
+  if (!outcome?.proposal_id || viewerId == null) return null;
+  return evidenceRecord({
+    source: 'hpoe',
+    sourceTable: 'hpoe_reusable_outcome',
+    sourceId: outcome.proposal_id,
+    kind: 'collaboration_outcome',
+    level: outcome.confirmed === true ? 'verified_contribution' : 'declared',
+    subject: { type: 'collaboration', id: String(outcome.collaboration_id), memberId: String(viewerId) },
+    provenance: {
+      outcomeKind: outcome.kind || null,
+      proposedByYou: outcome.own_proposal === true,
+      confirmed: outcome.confirmed === true,
+      bothReportedReuse: outcome.joint_reuse === true,
+    },
+    permissionBasis: 'hpoe_pilot_opt_in',
+    visibility: 'you_and_collaborator',
+  });
+}
