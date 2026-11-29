@@ -171,6 +171,25 @@ for f in \
   "${PSQL[@]}" -d ie_zork_events -f "$ROOT/$f" >/dev/null
 done
 echo "   ok (including rollback)"
+echo "award_xp is server-side only (I1); XP stays member-editable display data"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_award_xp" >/dev/null
+AX=("${PSQL[@]}" -d ie_award_xp)
+ax_award() { "${AX[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='aaaaaaaa-0000-4000-8000-00000000000a'; SET LOCAL ROLE authenticated; SELECT new_xp FROM public.award_xp(1000000, 'forged_action', NULL); ROLLBACK;" 2>/dev/null | grep -E '^[0-9]+$' || echo denied; }
+ax_acls() { "${AX[@]}" -At -c "SELECT string_agg(p.oid::regprocedure::text || ' ' || coalesce(p.proacl::text,'-'), E'\n' ORDER BY 1) FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'auth'::regnamespace) AND p.oid <> 'public.award_xp(integer, text, jsonb)'::regprocedure"; }
+"${AX[@]}" -f "$ROOT/scripts/tests/fixtures/award-xp-bootstrap.sql" >/dev/null
+[ "$(ax_award)" = "1000000" ] || { echo "   FAIL: fixture does not reproduce the self-award"; exit 1; }
+others_before="$(ax_acls)"
+"${AX[@]}" -f "$ROOT/supabase/sql/migrations/20261129d_award_xp_execute_revoke.sql" >/dev/null
+"${AX[@]}" -f "$ROOT/supabase/sql/migrations/20261129d_award_xp_execute_revoke.sql" >/dev/null
+[ "$(ax_award)" = "denied" ] || { echo "   FAIL: member can still call award_xp"; exit 1; }
+[ "$(ax_acls)" = "$others_before" ] || { echo "   FAIL: another function's privilege changed"; exit 1; }
+"${AX[@]}" -f "$ROOT/scripts/tests/award-xp-db.sql" >/dev/null
+"${AX[@]}" -f "$ROOT/supabase/sql/rollback/20261129d_award_xp_execute_revoke_rollback.sql" >/dev/null
+[ "$(ax_award)" = "1000000" ] || { echo "   FAIL: rollback did not restore the original privilege"; exit 1; }
+"${AX[@]}" -c "GRANT EXECUTE ON FUNCTION public.award_xp(integer, text, jsonb) TO anon" >/dev/null
+if "${AX[@]}" -f "$ROOT/supabase/sql/migrations/20261129d_award_xp_execute_revoke.sql" >/dev/null 2>&1; then
+  echo "   FAIL: migration ran against an unexpected privilege state"; exit 1; fi
+echo "   ok (self-award reproduced, closed, idempotent, XP feature preserved, rollback exact, unexpected state refused)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"
