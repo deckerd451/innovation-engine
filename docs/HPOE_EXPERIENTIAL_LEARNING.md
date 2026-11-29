@@ -98,6 +98,15 @@ Work independently reproduced two defects in `ExperienceMemory` at `0b465f67`. B
 - Mutation of query results, mutation of internal state, and forged files cannot persist disallowed fields.
 - The existing withdrawal, expiry, tamper and integrity-key checks still pass.
 
+3. **Serialization hooks could add fields after validation** (Codex review at `bd2058b`). A `toJSON` on an internal episode, nested object or prototype could add a field outside the allowlist after the in-memory check, and `save()` then wrote it to disk.
+   - `save()` now serializes once, so every `toJSON` hook, accessor and proxy has already run. It parses that text back into plain data and validates the parsed form: the episode allowlist, the top-level structure, tombstones, count-only log details, the hash chain and the content digest. It then writes **that same text**.
+   - On any failure nothing is written, and memory rolls back to the last validated state, so memory and disk stay consistent and free of hooks.
+   - Regression tests cover:
+     - hooks on episodes, participants, consent, stages, features, the state root, the episodes array, log entries and tombstones
+     - accessors and proxies
+     - the withdraw and purge paths
+     - in-memory stores
+
 ### Small-cell suppression: assessment and change
 
 Work noted that a minimum *total* cohort does not hide small funnel counts. For example, 12 episodes with `reuseReported` = 1 would reveal one person's outcome.

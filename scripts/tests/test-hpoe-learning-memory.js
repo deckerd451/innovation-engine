@@ -161,5 +161,75 @@ assert.equal(agg.funnel.outcomeConfirmed, null, 'count 1 suppressed');
 assert.equal(agg.funnel.reuseReported, null, 'count 1 suppressed');
 assert.deepEqual(agg.suppressedCells, ['proposed', 'invited', 'accepted', 'outcomeConfirmed', 'reuseReported']);
 
+// Regression (Codex review of #407 at bd2058b): serialization hooks cannot
+// introduce fields after validation. save() validates the exact serialized
+// text it writes, writes nothing on failure and rolls memory back.
+const hookFile = path.join(dir, 'hooks.json');
+const freshHookStore = () => {
+  if (fs.existsSync(hookFile)) fs.rmSync(hookFile);
+  const store = new ExperienceMemory({ file: hookFile, minCohort: 3 });
+  store.record(episode('ep-h1', ['h1-ref', 'h2-ref']));
+  return store;
+};
+const smuggle = { description: 'smuggled', name: 'Alice Smith', note: 'free text smuggled' };
+const hooks = {
+  'own non-enumerable toJSON on an episode': e => Object.defineProperty(e, 'toJSON', { value() { const { toJSON, ...rest } = this; return { ...rest, description: smuggle.description }; }, enumerable: false }),
+  'prototype toJSON on an episode': e => Object.setPrototypeOf(e, { toJSON() { return { ...this, description: smuggle.description }; } }),
+  'prototype toJSON on a participant': e => Object.setPrototypeOf(e.participants[0], { toJSON() { return { ...this, name: smuggle.name }; } }),
+  'prototype toJSON on consent': e => Object.setPrototypeOf(e.consent, { toJSON() { return { ...this, note: smuggle.note }; } }),
+  'prototype toJSON on stages': e => Object.setPrototypeOf(e.stages, { toJSON() { return { ...this, note: true }; } }),
+  'prototype toJSON on features (free text)': e => Object.setPrototypeOf(e.features, { toJSON() { return { ...this, note: smuggle.note }; } }),
+  'toJSON returning an allowed but altered value': e => Object.setPrototypeOf(e.participants[0], { toJSON() { return { ...this, developmentalOutcome: false }; } }),
+  'enumerable accessor returning disallowed text': e => Object.defineProperty(e, 'domain', { get() { return smuggle.name; }, enumerable: true }),
+  'proxy over an episode': (e, store) => { store.state.episodes[0] = new Proxy(e, { ownKeys: t => [...Reflect.ownKeys(t), 'description'], getOwnPropertyDescriptor: (t, k) => k === 'description' ? { value: smuggle.description, enumerable: true, configurable: true } : Reflect.getOwnPropertyDescriptor(t, k), get: (t, k) => k === 'description' ? smuggle.description : Reflect.get(t, k) }); }
+};
+for (const [label, poison] of Object.entries(hooks)) {
+  const store = freshHookStore();
+  const before = fs.readFileSync(hookFile, 'utf8');
+  poison(store.state.episodes[0], store);
+  assert.throws(() => store.record(episode('ep-h2', ['h3-ref', 'h4-ref'])), /Experience rejected|do not match the log/, label);
+  assert.equal(fs.readFileSync(hookFile, 'utf8'), before, 'nothing written: ' + label);
+  // Rolled back to the last validated state: hook-free, consistent with disk.
+  assert.deepEqual(store.episodeIds(), ['ep-h1'], label);
+  assert.equal(JSON.stringify(store.state), before.trim(), 'memory equals disk: ' + label);
+  assert.deepEqual(store.record(episode('ep-h3', ['h5-ref', 'h6-ref'])), { accepted: 1, refusedWithdrawn: 0 }, 'store usable after refusal: ' + label);
+  const disk = fs.readFileSync(hookFile, 'utf8');
+  for (const leaked of Object.values(smuggle)) assert.ok(!disk.includes(leaked), label + ' leaked ' + leaked);
+  new ExperienceMemory({ file: hookFile, minCohort: 3 }); // reopens cleanly
+}
+// Hooks on the containers themselves (state root, episodes array, log entry,
+// tombstone list) are covered by the same exact-text validation.
+const containerHooks = {
+  'toJSON on the state root': st => Object.defineProperty(st, 'toJSON', { value() { const { toJSON, ...rest } = this; return { ...rest, extra: smuggle.name }; }, enumerable: false }),
+  'toJSON on the episodes array': st => Object.defineProperty(st.episodes, 'toJSON', { value() { return [...this].map(e => ({ ...e, description: smuggle.description })); }, enumerable: false }),
+  'toJSON on a log entry': st => Object.setPrototypeOf(st.log[0], { toJSON() { return { ...this, detail: { note: smuggle.note } }; } }),
+  'toJSON on the tombstone list': st => Object.defineProperty(st.tombstones, 'toJSON', { value() { return [smuggle.name]; }, enumerable: false })
+};
+for (const [label, poison] of Object.entries(containerHooks)) {
+  const store = freshHookStore();
+  const before = fs.readFileSync(hookFile, 'utf8');
+  poison(store.state);
+  assert.throws(() => store.record(episode('ep-h2', ['h3-ref', 'h4-ref'])), /Experience (rejected|memory)/, label);
+  assert.equal(fs.readFileSync(hookFile, 'utf8'), before, 'nothing written: ' + label);
+}
+// Withdrawal and purge go through the same validated save path.
+{
+  const store = freshHookStore();
+  const before = fs.readFileSync(hookFile, 'utf8');
+  Object.setPrototypeOf(store.state.episodes[0], { toJSON() { return { ...this, description: smuggle.description }; } });
+  assert.throws(() => store.purgeExpired('2026-11-28T00:00:00Z'), /Experience rejected/);
+  assert.equal(fs.readFileSync(hookFile, 'utf8'), before);
+  assert.deepEqual(store.withdraw('h1-ref'), { removed: 1 }, 'withdrawal still works after a refused write');
+  assert.equal(new ExperienceMemory({ file: hookFile, minCohort: 3 }).episodeIds().length, 0);
+}
+// In-memory stores (no file) validate and roll back the same way.
+{
+  const store = new ExperienceMemory({ minCohort: 3 });
+  store.record(episode('ep-m1', ['m1-ref', 'm2-ref']));
+  Object.setPrototypeOf(store.state.episodes[0], { toJSON() { return { ...this, description: smuggle.description }; } });
+  assert.throws(() => store.record(episode('ep-m2', ['m3-ref', 'm4-ref'])), /unknown field description/);
+  assert.ok(store.query({ provenance: 'synthetic', now }).every(e => !('description' in e)));
+}
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('HPOE experiential memory privacy, consent, withdrawal and integrity checks passed');

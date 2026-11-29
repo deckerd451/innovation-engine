@@ -16,9 +16,10 @@
 //   (no caller in this repository does). The opt-in is enforced on every
 //   path: record(), query()/aggregate(), and reopening a store from disk, which
 //   is refused if the file holds consented-real records (Work review of #407).
-// - query() returns detached copies, and every save revalidates every stored
-//   episode against the allowlist, so a field outside it can never persist
-//   (Work review of #407).
+// - query() returns detached copies, and every save validates the exact
+//   serialized text it writes (after all toJSON/accessor transformations)
+//   against the allowlist, so a field outside it can never persist (Work and
+//   Codex reviews of #407).
 // - Aggregates are suppressed below a minimum cohort, and so is every funnel
 //   cell (and its complement) below the minimum, so a small count cannot be
 //   read from an otherwise large cohort. Per-query suppression does not stop
@@ -37,6 +38,8 @@ const CONFIRMATION = new Set(['independent', 'self', 'none']);
 const STAGES = ['proposed', 'invited', 'accepted', 'jointActionConfirmed', 'outcomeConfirmed', 'reuseReported'];
 const EPISODE_KEYS = new Set(['id', 'recordedAt', 'provenance', 'domain', 'strategyVersion', 'features', 'stages', 'participants', 'consent']);
 const CONSENT_KEYS = new Set(['learning', 'expiresAt', 'recordRef']);
+const STATE_KEYS = new Set(['schema', 'salt', 'episodes', 'tombstones', 'log']);
+const LOG_KEYS = new Set(['action', 'detail', 'previous', 'stateDigest', 'hash']);
 const PARTICIPANT_KEYS = new Set(['ref', 'role', 'invited', 'accepted', 'developmentalOutcome', 'confirmation']);
 const TOKEN = /^[a-z0-9][a-z0-9-]{2,63}$/;
 const REAL_REFUSED = 'consented-real experience requires an explicitly enabled, reviewed production adapter';
@@ -109,6 +112,7 @@ class ExperienceMemory {
     this.state = { schema: SCHEMA, salt: randomBytes(16).toString('hex'), episodes: [], tombstones: [], log: [] };
     if (this.file && fs.existsSync(this.file)) this.load();
     else this.append('create', {});
+    this.lastGood = JSON.stringify(this.state);
   }
 
   seal(text) { return this.integrityKey ? createHmac('sha256', this.integrityKey).update(text).digest('hex') : sha256(text); }
@@ -118,12 +122,21 @@ class ExperienceMemory {
 
   pseudonym(ref) { return sha256(this.state.salt + ':' + ref).slice(0, 24); }
 
-  load() {
-    const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+  // Structural, allowlist and integrity checks on plain parsed JSON. Used on
+  // load and on the exact serialized form before every save.
+  verifyData(data) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Experience memory is not an object');
     if (data.schema !== SCHEMA) throw new Error('Unsupported experience memory schema');
+    for (const key of Object.keys(data)) if (!STATE_KEYS.has(key)) throw new Error('Experience memory has unknown field ' + key);
+    if (typeof data.salt !== 'string' || !/^[0-9a-f]{32}$/.test(data.salt)) throw new Error('Experience memory salt is invalid');
+    if (!Array.isArray(data.episodes) || !Array.isArray(data.tombstones) || !Array.isArray(data.log)) throw new Error('Experience memory structure is invalid');
+    if (data.tombstones.some(t => typeof t !== 'string' || !/^[0-9a-f]{24}$/.test(t))) throw new Error('Experience memory tombstone is invalid');
     // Integrity: the log is a hash chain over every mutation.
     let previous = 'genesis';
     for (const entry of data.log) {
+      if (!entry || typeof entry !== 'object' || Object.keys(entry).some(k => !LOG_KEYS.has(k))) throw new Error('Experience memory log entry has unknown fields');
+      if (!entry.detail || typeof entry.detail !== 'object' || Array.isArray(entry.detail) ||
+        Object.entries(entry.detail).some(([k, v]) => !/^[a-zA-Z]{1,40}$/.test(k) || !Number.isFinite(v))) throw new Error('Experience memory log detail must hold counts only');
       const { hash, ...rest } = entry;
       if (rest.previous !== previous || this.seal(canonical(rest)) !== hash) throw new Error('Experience memory log chain is broken');
       previous = hash;
@@ -132,6 +145,11 @@ class ExperienceMemory {
     if (data.log[data.log.length - 1].stateDigest !== this.contentDigest(data)) {
       throw new Error('Experience memory contents do not match the log');
     }
+  }
+
+  load() {
+    const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+    this.verifyData(data);
     // Reopening is gated like recording: a store holding consented-real
     // records cannot be opened without the explicit opt-in, so a default
     // reopen never holds real rows in memory at all.
@@ -143,17 +161,32 @@ class ExperienceMemory {
     this.state = data;
   }
 
-  // Revalidate everything before persisting, whatever path changed the state.
-  assertStorable() {
-    for (const episode of this.state.episodes) validateEpisode(episode, { allowConsentedReal: this.allowConsentedReal });
-  }
-
+  // Persist exactly what was validated (Codex review of #407 at bd2058b):
+  // serialize once, so every serialization transformation (toJSON on an
+  // object or its prototype, non-enumerable hooks, accessors, proxies) has
+  // already run; parse that text back into plain data; validate the parsed
+  // form against the allowlist, structure and integrity log; then write that
+  // same text and replace in-memory state with the plain parsed copy, so no
+  // hook survives. On any failure nothing is written.
   save() {
-    this.assertStorable();
+    let text, parsed;
+    try {
+      text = JSON.stringify(this.state);
+      parsed = JSON.parse(text);
+      for (const episode of parsed.episodes) validateEpisode(episode, { allowConsentedReal: this.allowConsentedReal });
+      this.verifyData(parsed);
+    } catch (error) {
+      // Roll back to the last state that was validated and persisted, so a
+      // refused write leaves memory and disk consistent and hook-free.
+      this.state = JSON.parse(this.lastGood);
+      throw error;
+    }
+    this.state = parsed;
+    this.lastGood = text;
     if (!this.file) return;
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     const temp = this.file + '.' + process.pid + '.tmp';
-    fs.writeFileSync(temp, JSON.stringify(this.state) + '\n', { mode: 0o600 });
+    fs.writeFileSync(temp, text + '\n', { mode: 0o600 });
     fs.renameSync(temp, this.file);
   }
 
