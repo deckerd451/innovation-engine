@@ -1623,6 +1623,14 @@ function _buildProjectsForYou({ userProfile, projects, memberships, maxItems }) 
  */
 const CAPABILITY_ATTEMPT_ITEMS = 2;
 
+function _attemptTasksAllDone(attempt, attemptTasks) {
+  if (attempt?.outcome_status !== 'planned' && attempt?.outcome_status !== 'in_progress') return false;
+  const taskIds = Array.isArray(attempt.task_ids) ? attempt.task_ids.map(String) : [];
+  if (!taskIds.length) return false;
+  const done = new Set((attemptTasks || []).filter(task => task?.id && task.completed_at).map(task => String(task.id)));
+  return taskIds.every(id => done.has(id));
+}
+
 const _ATTEMPT_COPY = {
   planned:       (title) => ({ headline: `You planned to try "${title}".`, subhead: 'Not started · self-reported' }),
   in_progress:   (title) => ({ headline: `You're trying "${title}".`, subhead: 'In progress · self-reported' }),
@@ -1643,7 +1651,7 @@ function _attemptCopy(attempt, title) {
   return (_ATTEMPT_COPY[outcome] || _ATTEMPT_COPY.planned)(title);
 }
 
-function _buildCapabilityEvidence({ userProfile, capabilityPackages, capabilityAttempts, community, projects, maxItems }) {
+function _buildCapabilityEvidence({ userProfile, capabilityPackages, capabilityAttempts, attemptTasks, community, projects, maxItems }) {
   if (!userProfile?.id) return [];
   const me = String(userProfile.id);
   const projectTitles = new Map((projects || []).filter(project => project?.id).map(project => [String(project.id), project.title || null]));
@@ -1667,6 +1675,9 @@ function _buildCapabilityEvidence({ userProfile, capabilityPackages, capabilityA
     triedPackageIds.add(packageId);
     const visible = visiblePackages.get(packageId);
     if (!visible) continue; // the package is no longer visible to the member
+    // An open attempt whose tasks are all done is shown once, in
+    // completed_work ("Record how it went"), not here as well.
+    if (_attemptTasksAllDone(attempt, attemptTasks)) continue;
     if (items.length >= CAPABILITY_ATTEMPT_ITEMS) continue;
     const title = _trunc(visible.pkg.title, 48);
     const { headline, subhead } = _attemptCopy(attempt, title);
@@ -1899,7 +1910,6 @@ function _buildCompletedWork({ userProfile, myCompletedTasks, attemptTasks, capa
   const items = [];
 
   // 1. Attempts ready for an outcome.
-  const done = new Set((attemptTasks || []).filter(task => task?.id && task.completed_at).map(task => String(task.id)));
   const packageTitles = new Map();
   for (const pkg of capabilityPackages || []) {
     if (capabilityPackageEvidence(pkg, { viewerId: me })) packageTitles.set(String(pkg.id), pkg.title);
@@ -1909,8 +1919,8 @@ function _buildCompletedWork({ userProfile, myCompletedTasks, attemptTasks, capa
     const evidence = capabilityAttemptEvidence(attempt, { viewerId: me });
     if (!evidence) continue;
     if (attempt.outcome_status !== 'planned' && attempt.outcome_status !== 'in_progress') continue;
-    const taskIds = Array.isArray(attempt.task_ids) ? attempt.task_ids.map(String) : [];
-    if (!taskIds.length || !taskIds.every(id => done.has(id))) continue;
+    if (!_attemptTasksAllDone(attempt, attemptTasks)) continue;
+    const taskIds = attempt.task_ids.map(String);
     const packageId = String(attempt.capability_id);
     const title = packageTitles.get(packageId);
     if (!title || seenPackages.has(packageId)) continue;
