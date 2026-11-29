@@ -171,6 +171,22 @@ for f in \
   "${PSQL[@]}" -d ie_zork_events -f "$ROOT/$f" >/dev/null
 done
 echo "   ok (including rollback)"
+echo "Capability Journey steps in product_events"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_capability_journey" >/dev/null
+CJ=("${PSQL[@]}" -d ie_capability_journey)
+"${CJ[@]}" -f "$ROOT/scripts/tests/fixtures/capability-journey-events-bootstrap.sql" >/dev/null
+if "${CJ[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a','capability_saved')" >/dev/null 2>&1; then
+  echo "   FAIL: fixture accepts capability_saved before the migration"; exit 1; fi
+"${CJ[@]}" -f "$ROOT/supabase/sql/migrations/20261129c_capability_journey_event_types.sql" >/dev/null
+"${CJ[@]}" -f "$ROOT/supabase/sql/migrations/20261129c_capability_journey_event_types.sql" >/dev/null
+"${CJ[@]}" -f "$ROOT/scripts/tests/capability-journey-events-db.sql" >/dev/null
+kept_before="$("${CJ[@]}" -At -c "SELECT count(*) FROM product_events WHERE event_type LIKE 'capability\_%'")"
+"${CJ[@]}" -f "$ROOT/supabase/sql/rollback/20261129c_capability_journey_event_types_rollback.sql" >/dev/null
+[ "$("${CJ[@]}" -At -c "SELECT count(*) FROM product_events WHERE event_type LIKE 'capability\_%'")" = "$kept_before" ] || { echo "   FAIL: rollback removed recorded rows"; exit 1; }
+if "${CJ[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a','capability_saved')" >/dev/null 2>&1; then
+  echo "   FAIL: rollback still accepts new capability rows"; exit 1; fi
+"${CJ[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a','message_sent')" >/dev/null
+echo "   ok (idempotent; rollback keeps $kept_before recorded rows and refuses new ones)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"
