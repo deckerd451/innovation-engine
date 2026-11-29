@@ -48,6 +48,31 @@ const VERSION = /^[a-z0-9][a-z0-9.@-]{2,95}$/;
 
 function fail(message) { throw new TypeError('Experience rejected: ' + message); }
 
+// Deep copy of caller input that accepts only plain JSON data: primitives,
+// arrays and plain objects whose own properties are ordinary enumerable data
+// properties. toJSON hooks (own or inherited), accessors, symbols, custom
+// prototypes and non-finite numbers are refused, so the value validated is the
+// value serialized and stored.
+function plainData(value, depth = 0) {
+  if (depth > 8) fail('input nested too deeply');
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') { if (!Number.isFinite(value)) fail('non-finite number'); return value; }
+  if (typeof value !== 'object') fail('input must be plain data');
+  const isArray = Array.isArray(value);
+  const proto = Object.getPrototypeOf(value);
+  if (isArray ? proto !== Array.prototype : (proto !== Object.prototype && proto !== null)) fail('input must be plain data (custom prototype)');
+  if ('toJSON' in value) fail('input must be plain data (serialization hook)');
+  const out = isArray ? [] : {};
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key === 'symbol') fail('input must be plain data (symbol key)');
+    if (isArray && key === 'length') continue;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!('value' in descriptor) || !descriptor.enumerable) fail('input must be plain data (accessor or hidden property ' + key + ')');
+    out[key] = plainData(descriptor.value, depth + 1);
+  }
+  return out;
+}
+
 function validateFeatures(features) {
   if (!features || typeof features !== 'object' || Array.isArray(features)) fail('features must be an object');
   const keys = Object.keys(features);
@@ -181,13 +206,21 @@ class ExperienceMemory {
       this.state = JSON.parse(this.lastGood);
       throw error;
     }
+    if (this.file) {
+      // Write before committing in memory, so a write failure rolls back too.
+      const temp = this.file + '.' + process.pid + '.tmp';
+      try {
+        fs.mkdirSync(path.dirname(this.file), { recursive: true });
+        fs.writeFileSync(temp, text + '\n', { mode: 0o600 });
+        fs.renameSync(temp, this.file);
+      } catch (error) {
+        try { fs.rmSync(temp, { force: true }); } catch { /* best effort */ }
+        this.state = JSON.parse(this.lastGood);
+        throw error;
+      }
+    }
     this.state = parsed;
     this.lastGood = text;
-    if (!this.file) return;
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    const temp = this.file + '.' + process.pid + '.tmp';
-    fs.writeFileSync(temp, text + '\n', { mode: 0o600 });
-    fs.renameSync(temp, this.file);
   }
 
   episodeIds() { return this.state.episodes.map(episode => episode.id); }
@@ -200,49 +233,68 @@ class ExperienceMemory {
     this.state.log.push(entry);
   }
 
+  // Every mutation is all-or-nothing (Codex review of #407 at e538301): any
+  // failure while building, validating, digesting or persisting restores the
+  // last validated state, so memory never diverges from disk.
+  transact(mutation) {
+    try { return mutation(); }
+    catch (error) { this.state = JSON.parse(this.lastGood); throw error; }
+  }
+
   record(episodes) {
-    const list = Array.isArray(episodes) ? episodes : [episodes];
-    const tombstoned = new Set(this.state.tombstones);
-    const known = new Set(this.state.episodes.map(episode => episode.id));
-    const accepted = [];
-    let refused = 0;
-    for (const episode of list) {
-      validateEpisode(episode, { allowConsentedReal: this.allowConsentedReal });
-      if (known.has(episode.id)) fail('duplicate episode ' + episode.id);
-      const participants = episode.participants.map(person => ({ ...person, ref: this.pseudonym(person.ref) }));
-      if (participants.some(person => tombstoned.has(person.ref))) { refused++; continue; }
-      const stored = JSON.parse(JSON.stringify({ ...episode, participants }));
-      accepted.push(stored);
-      known.add(episode.id);
-    }
-    this.state.episodes.push(...accepted);
-    this.append('record', { accepted: accepted.length, refusedWithdrawn: refused });
-    this.save();
-    return { accepted: accepted.length, refusedWithdrawn: refused };
+    return this.transact(() => {
+      const list = Array.isArray(episodes) ? episodes : [episodes];
+      const tombstoned = new Set(this.state.tombstones);
+      const known = new Set(this.state.episodes.map(episode => episode.id));
+      const accepted = [];
+      let refused = 0;
+      for (const input of list) {
+        // Copy the input as plain data first, refusing serialization hooks,
+        // accessors and non-plain objects; then validate that copy and store
+        // exactly it (Codex review of #407 at e538301). The consent expiry and
+        // every other value checked are the values committed, and no
+        // transformation can extend consent.
+        const episode = plainData(input);
+        validateEpisode(episode, { allowConsentedReal: this.allowConsentedReal });
+        if (known.has(episode.id)) fail('duplicate episode ' + episode.id);
+        episode.participants = episode.participants.map(person => ({ ...person, ref: this.pseudonym(person.ref) }));
+        if (episode.participants.some(person => tombstoned.has(person.ref))) { refused++; continue; }
+        accepted.push(episode);
+        known.add(episode.id);
+      }
+      this.state.episodes.push(...accepted);
+      this.append('record', { accepted: accepted.length, refusedWithdrawn: refused });
+      this.save();
+      return { accepted: accepted.length, refusedWithdrawn: refused };
+    });
   }
 
   // Remove all experience involving a participant; retain only a tombstone.
   withdraw(ref) {
     if (!TOKEN.test(ref || '')) fail('participant ref must be an opaque token');
     const pseudonym = this.pseudonym(ref);
-    const before = this.state.episodes.length;
-    this.state.episodes = this.state.episodes.filter(episode => !episode.participants.some(person => person.ref === pseudonym));
-    if (!this.state.tombstones.includes(pseudonym)) this.state.tombstones.push(pseudonym);
-    const removed = before - this.state.episodes.length;
-    this.append('withdraw', { removed });
-    this.save();
-    return { removed };
+    return this.transact(() => {
+      const before = this.state.episodes.length;
+      this.state.episodes = this.state.episodes.filter(episode => !episode.participants.some(person => person.ref === pseudonym));
+      if (!this.state.tombstones.includes(pseudonym)) this.state.tombstones.push(pseudonym);
+      const removed = before - this.state.episodes.length;
+      this.append('withdraw', { removed });
+      this.save();
+      return { removed };
+    });
   }
 
   // Drop episodes whose consent has expired, physically, not just from queries.
   purgeExpired(now) {
     const at = typeof now === 'number' ? now : Date.parse(now);
-    const before = this.state.episodes.length;
-    this.state.episodes = this.state.episodes.filter(episode => Date.parse(episode.consent.expiresAt) > at);
-    const removed = before - this.state.episodes.length;
-    this.append('purge-expired', { removed });
-    this.save();
-    return { removed };
+    return this.transact(() => {
+      const before = this.state.episodes.length;
+      this.state.episodes = this.state.episodes.filter(episode => Date.parse(episode.consent.expiresAt) > at);
+      const removed = before - this.state.episodes.length;
+      this.append('purge-expired', { removed });
+      this.save();
+      return { removed };
+    });
   }
 
   query({ provenance, now, domain } = {}) {

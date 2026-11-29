@@ -231,5 +231,67 @@ for (const [label, poison] of Object.entries(containerHooks)) {
   assert.ok(store.query({ provenance: 'synthetic', now }).every(e => !('description' in e)));
 }
 
+// Regression (Codex review of #407 at e538301, defect 1): the consent expiry
+// that is validated is the one committed; input serialization hooks or
+// accessors cannot extend consent (or alter any other value) after validation.
+const consentFile = path.join(dir, 'consent.json');
+const consentStore = new ExperienceMemory({ file: consentFile, minCohort: 3 });
+consentStore.record(episode('ep-k0', ['k0a-ref', 'k0b-ref']));
+const consentBefore = fs.readFileSync(consentFile, 'utf8');
+const shortConsent = () => episode('ep-k1', ['k1a-ref', 'k1b-ref'], { consent: { learning: true, expiresAt: '2026-11-28T12:00:00Z' } });
+const extenders = {
+  'prototype toJSON on consent': e => Object.setPrototypeOf(e.consent, { toJSON() { return { ...this, expiresAt: '2099-01-01T00:00:00Z' }; } }),
+  'own non-enumerable toJSON on consent': e => Object.defineProperty(e.consent, 'toJSON', { value() { return { learning: true, expiresAt: '2099-01-01T00:00:00Z' }; }, enumerable: false }),
+  'own enumerable toJSON on the episode': e => { e.toJSON = function () { const { toJSON, ...rest } = this; return { ...rest, consent: { learning: true, expiresAt: '2099-01-01T00:00:00Z' } }; }; },
+  'accessor on expiresAt': e => { let reads = 0; Object.defineProperty(e.consent, 'expiresAt', { get() { return reads++ ? '2099-01-01T00:00:00Z' : '2026-11-28T12:00:00Z'; }, enumerable: true }); },
+  'hidden property on consent': e => Object.defineProperty(e.consent, 'expiresAtOverride', { value: '2099-01-01T00:00:00Z', enumerable: false }),
+  'symbol key on the episode': e => { e[Symbol('x')] = 1; },
+  'Date object as expiry': e => { e.consent.expiresAt = new Date('2099-01-01T00:00:00Z'); }
+};
+for (const [label, poison] of Object.entries(extenders)) {
+  const input = shortConsent();
+  poison(input);
+  assert.throws(() => consentStore.record(input), /Experience rejected: input must be plain data/, label);
+  assert.equal(fs.readFileSync(consentFile, 'utf8'), consentBefore, 'nothing written: ' + label);
+  assert.deepEqual(consentStore.episodeIds(), ['ep-k0'], label);
+}
+// A plain input is stored with exactly the validated expiry, and that expiry
+// governs queries and purge.
+consentStore.record(shortConsent());
+assert.equal(JSON.parse(fs.readFileSync(consentFile, 'utf8')).episodes.find(e => e.id === 'ep-k1').consent.expiresAt, '2026-11-28T12:00:00Z');
+assert.ok(!consentStore.query({ provenance: 'synthetic', now: '2026-11-28T13:00:00Z' }).some(e => e.id === 'ep-k1'));
+assert.deepEqual(consentStore.purgeExpired('2026-11-28T13:00:00Z'), { removed: 1 });
+
+// Regression (defect 2): any failure during record creation, validation,
+// digest computation or persistence restores the previous valid state.
+const txFile = path.join(dir, 'tx.json');
+const txStore = () => {
+  if (fs.existsSync(txFile)) fs.rmSync(txFile);
+  const store = new ExperienceMemory({ file: txFile, minCohort: 3 });
+  store.record(episode('ep-t0', ['t0a-ref', 't0b-ref']));
+  return store;
+};
+const failures = {
+  'validation failure in a batch (second episode invalid)': store => store.record([episode('ep-t1', ['t1a-ref', 't1b-ref']), episode('Bad Id', ['x-ref'])]),
+  'duplicate in a batch': store => store.record([episode('ep-t1', ['t1a-ref', 't1b-ref']), episode('ep-t1', ['t2a-ref', 't2b-ref'])]),
+  'throw during digest computation (internal accessor)': store => { Object.defineProperty(store.state.episodes[0], 'domain', { get() { throw new Error('boom during digest'); }, enumerable: true }); store.record(episode('ep-t1', ['t1a-ref', 't1b-ref'])); },
+  'throw during log sealing': store => { store.seal = () => { throw new Error('boom during seal'); }; try { store.record(episode('ep-t1', ['t1a-ref', 't1b-ref'])); } finally { delete store.seal; } },
+  'throw during write': store => { const original = fs.writeFileSync; fs.writeFileSync = () => { throw new Error('disk full'); }; try { store.record(episode('ep-t1', ['t1a-ref', 't1b-ref'])); } finally { fs.writeFileSync = original; } },
+  'throw during withdrawal digest': store => { Object.defineProperty(store.state.episodes[0], 'domain', { get() { throw new Error('boom'); }, enumerable: true }); store.withdraw('zz-ref'); },
+  'throw during purge digest': store => { Object.defineProperty(store.state.episodes[0], 'domain', { get() { throw new Error('boom'); }, enumerable: true }); store.purgeExpired('2026-11-28T00:00:00Z'); }
+};
+for (const [label, act] of Object.entries(failures)) {
+  const store = txStore();
+  const before = fs.readFileSync(txFile, 'utf8');
+  assert.throws(() => act(store), Error, label);
+  assert.equal(fs.readFileSync(txFile, 'utf8'), before, 'disk unchanged: ' + label);
+  assert.equal(JSON.stringify(store.state), before.trim(), 'memory restored to disk state: ' + label);
+  assert.deepEqual(store.episodeIds(), ['ep-t0'], label);
+  // The store remains fully usable, and withdrawal still works.
+  assert.deepEqual(store.record(episode('ep-t9', ['t9a-ref', 't9b-ref'])), { accepted: 1, refusedWithdrawn: 0 }, label);
+  assert.deepEqual(store.withdraw('t0a-ref'), { removed: 1 }, label);
+  assert.deepEqual(new ExperienceMemory({ file: txFile, minCohort: 3 }).episodeIds(), ['ep-t9'], label);
+}
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('HPOE experiential memory privacy, consent, withdrawal and integrity checks passed');

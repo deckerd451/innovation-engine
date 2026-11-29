@@ -107,6 +107,16 @@ Work independently reproduced two defects in `ExperienceMemory` at `0b465f67`. B
      - the withdraw and purge paths
      - in-memory stores
 
+4. **Consent expiry integrity** (Codex review at `e538301`). `record()` validated the caller's object but stored its serialized form, so a `toJSON` hook or accessor could extend `consent.expiresAt` after validation.
+   - Input is now copied as plain data first.
+   - Serialization hooks (own or inherited), accessors, hidden or symbol properties and custom prototypes are refused.
+   - The copy is then validated and stored exactly, so the expiry that was checked is the expiry committed.
+5. **Atomic rollback** (Codex review at `e538301`). A failure during digest computation, which happens before `save()`'s own rollback, left a new episode in memory while disk was unchanged.
+   - `record()`, `withdraw()` and `purgeExpired()` are now all-or-nothing: any failure restores the last validated state.
+   - The fix also closed an adjacent gap found while testing: a failure while writing the file now rolls back too, because memory is committed only after the write succeeds.
+
+Not changed, and recorded for reviewers: before this series, `purgeExpired()` with an unparseable `now` removed every episode. Fixing that is outside the requested scope.
+
 ### Small-cell suppression: assessment and change
 
 Work noted that a minimum *total* cohort does not hide small funnel counts. For example, 12 episodes with `reuseReported` = 1 would reveal one person's outcome.
