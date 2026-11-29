@@ -1,0 +1,1303 @@
+{
+  "evidence": "synthetic-simulation",
+  "preregistration": {
+    "file": "docs/preregistrations/hpoe-capability-confirmation-v1.json",
+    "hash": "0cb3c508a9fd79e4aea45ae5c5c8d60a63df699afc1eabfae4022f88eab21066",
+    "version": "v1"
+  },
+  "candidate": {
+    "version": "confirm-tar4-limited@6f3fafb84e07",
+    "parameters": {
+      "targeting": "leverage",
+      "pathway": "single-session",
+      "learners": "limited-first",
+      "sessions": 4,
+      "retention": "none",
+      "application": false
+    }
+  },
+  "baseline": {
+    "version": "capability-long-baseline@8e4f0d0360d2"
+  },
+  "note": "Single preregistered analysis of a fictional-population simulation. Not evidence about real people. No production effect; production promotion disabled.",
+  "primary": {
+    "worlds": 432,
+    "developmentIndex": {
+      "mean": 1.7847,
+      "interval": [
+        1.4977,
+        2.066
+      ],
+      "classification": "inconclusive (absence of evidence, not evidence of non-inferiority)"
+    },
+    "successfulCollaborations": {
+      "mean": -0.5556,
+      "interval": [
+        -0.7917,
+        -0.3218
+      ],
+      "margin": 0.89,
+      "classification": "inconclusive (absence of evidence, not evidence of non-inferiority)"
+    },
+    "oracleTruth": {
+      "mean": 2.6576,
+      "interval": [
+        2.3463,
+        2.9838
+      ],
+      "classification": "inconclusive (absence of evidence, not evidence of non-inferiority)"
+    },
+    "guardrails": {
+      "mechanismConsistency": {
+        "state": "pass",
+        "meaning": "evidence of non-inferiority (interval within margin)"
+      },
+      "distributionNonInferior": {
+        "state": "pass",
+        "meaning": "evidence of non-inferiority (interval within margin)"
+      },
+      "reachNonInferior": {
+        "state": "pass",
+        "meaning": "evidence of non-inferiority (interval within margin)"
+      },
+      "domainsNonInferior": {
+        "state": "pass",
+        "meaning": "evidence of non-inferiority (interval within margin)"
+      },
+      "burdenRateNonInferior": {
+        "state": "pass",
+        "meaning": "evidence of non-inferiority (interval within margin)"
+      },
+      "burdenPerBenefit": {
+        "state": "pass",
+        "meaning": "evidence of non-inferiority (interval within margin)"
+      },
+      "learnersNonInferior": {
+        "state": "pass",
+        "meaning": "evidence of non-inferiority (interval within margin)"
+      },
+      "newcomersNonInferior": {
+        "state": "pass",
+        "meaning": "evidence of non-inferiority (interval within margin)"
+      },
+      "concentrationNonInferior": {
+        "state": "pass",
+        "meaning": "evidence of non-inferiority (interval within margin)"
+      },
+      "safetyInvariants": {
+        "state": "pass",
+        "meaning": "evidence of non-inferiority (interval within margin)"
+      }
+    },
+    "safetyViolations": 0,
+    "misleadingMetrics": [],
+    "secondary": {
+      "candidate": {
+        "worlds": 432,
+        "cumulativeDevelopmentPerWorld": 11.704,
+        "acquisitionsPerGeneration": [
+          1.706,
+          1.947,
+          2.155,
+          2.139,
+          2.113,
+          2.22,
+          2.326,
+          2.278,
+          2.387,
+          2.306
+        ],
+        "heldCapabilitiesPerGeneration": [
+          1.706,
+          3.653,
+          5.521,
+          7.065,
+          8.245,
+          9.403,
+          10.419,
+          11.257,
+          12.046,
+          12.701
+        ],
+        "heldIncrements": [
+          1.706,
+          1.947,
+          1.868,
+          1.544,
+          1.18,
+          1.158,
+          1.016,
+          0.838,
+          0.789,
+          0.655
+        ],
+        "diminishingReturns": {
+          "earlyMeanAcquisitions": 2.012,
+          "lateMeanAcquisitions": 2.303,
+          "lateToEarlyRatio": 1.145,
+          "lastIncrementShare": 0.052
+        },
+        "compounding": {
+          "acquiredCapabilityContributionsPerGeneration": [
+            0.079,
+            0.803,
+            1.6,
+            2.275,
+            2.766,
+            3.331,
+            3.382,
+            3.771,
+            3.968,
+            4.067
+          ],
+          "assetUsesPerGeneration": [
+            0.185,
+            0.532,
+            0.863,
+            1.15,
+            1.132,
+            1.005,
+            1.144,
+            1.141,
+            1.171,
+            1.039
+          ],
+          "successesUsingAcquiredPerGeneration": [
+            0.021,
+            0.238,
+            0.454,
+            0.574,
+            0.697,
+            0.775,
+            0.838,
+            0.924,
+            0.933,
+            0.972
+          ],
+          "developmentSessionsPerGeneration": [
+            0.095,
+            1.081,
+            1.685,
+            2.123,
+            2.438,
+            2.694,
+            2.891,
+            3.072,
+            3.222,
+            3.35
+          ]
+        },
+        "trueDevelopmentPerGeneration": [
+          1.547,
+          3.347,
+          5.062,
+          6.506,
+          7.639,
+          8.669,
+          9.631,
+          10.409,
+          11.129,
+          11.704
+        ],
+        "bottlenecks": {
+          "perGeneration": {
+            "capability": [
+              0.113,
+              0.106,
+              0.141,
+              0.134,
+              0.178,
+              0.148,
+              0.153,
+              0.134,
+              0.123,
+              0.153
+            ],
+            "uncoveredNeeds": [
+              8.623,
+              8.847,
+              9.389,
+              9.347,
+              9.273,
+              9,
+              9.303,
+              9.197,
+              9.558,
+              9.22
+            ],
+            "resource": [
+              1.051,
+              0.859,
+              0.662,
+              0.542,
+              0.611,
+              0.588,
+              0.655,
+              0.586,
+              0.567,
+              0.597
+            ],
+            "capacity": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0.005,
+              0,
+              0,
+              0,
+              0.002
+            ]
+          },
+          "totalsPerWorld": {
+            "capability": 1.38,
+            "uncoveredNeeds": 91.76,
+            "resource": 6.72,
+            "capacity": 0.01
+          },
+          "dominantObjectiveBlocker": "resource",
+          "uncoveredNeedsPerWorld": 91.76
+        },
+        "burden": {
+          "unproductivePerWorld": 114.324,
+          "unproductivePerOutcome": 9.768
+        },
+        "distribution": {
+          "gini": 0.759,
+          "reach": 0.321,
+          "newcomerShareOfPeople": 0.297,
+          "newcomerShareOfGain": 0.357
+        }
+      },
+      "baseline": {
+        "worlds": 432,
+        "cumulativeDevelopmentPerWorld": 9.047,
+        "acquisitionsPerGeneration": [
+          1.711,
+          1.829,
+          1.819,
+          1.831,
+          1.685,
+          1.688,
+          1.81,
+          1.738,
+          1.748,
+          1.734
+        ],
+        "heldCapabilitiesPerGeneration": [
+          1.711,
+          3.539,
+          5.067,
+          6.354,
+          7.178,
+          7.914,
+          8.59,
+          9.139,
+          9.542,
+          9.965
+        ],
+        "heldIncrements": [
+          1.711,
+          1.828,
+          1.528,
+          1.287,
+          0.824,
+          0.736,
+          0.676,
+          0.549,
+          0.403,
+          0.423
+        ],
+        "diminishingReturns": {
+          "earlyMeanAcquisitions": 1.775,
+          "lateMeanAcquisitions": 1.744,
+          "lateToEarlyRatio": 0.982,
+          "lastIncrementShare": 0.042
+        },
+        "compounding": {
+          "acquiredCapabilityContributionsPerGeneration": [
+            0.076,
+            0.84,
+            1.6,
+            2.306,
+            2.762,
+            3.079,
+            3.188,
+            3.451,
+            3.683,
+            4.081
+          ],
+          "assetUsesPerGeneration": [
+            0.188,
+            0.539,
+            0.891,
+            1.183,
+            1.185,
+            1.056,
+            1.194,
+            1.171,
+            1.178,
+            1.081
+          ],
+          "successesUsingAcquiredPerGeneration": [
+            0.021,
+            0.238,
+            0.472,
+            0.616,
+            0.729,
+            0.775,
+            0.863,
+            0.836,
+            0.882,
+            0.935
+          ],
+          "developmentSessionsPerGeneration": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "trueDevelopmentPerGeneration": [
+          1.547,
+          3.198,
+          4.615,
+          5.796,
+          6.53,
+          7.175,
+          7.755,
+          8.279,
+          8.648,
+          9.047
+        ],
+        "bottlenecks": {
+          "perGeneration": {
+            "capability": [
+              0.097,
+              0.06,
+              0.076,
+              0.065,
+              0.079,
+              0.079,
+              0.058,
+              0.067,
+              0.072,
+              0.074
+            ],
+            "uncoveredNeeds": [
+              8.602,
+              8.741,
+              9.238,
+              9.116,
+              8.979,
+              9.088,
+              9.234,
+              9.058,
+              9.255,
+              8.773
+            ],
+            "resource": [
+              1.049,
+              0.856,
+              0.646,
+              0.535,
+              0.583,
+              0.574,
+              0.648,
+              0.579,
+              0.588,
+              0.59
+            ],
+            "capacity": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "totalsPerWorld": {
+            "capability": 0.73,
+            "uncoveredNeeds": 90.08,
+            "resource": 6.65,
+            "capacity": 0
+          },
+          "dominantObjectiveBlocker": "resource",
+          "uncoveredNeedsPerWorld": 90.08
+        },
+        "burden": {
+          "unproductivePerWorld": 94.787,
+          "unproductivePerOutcome": 10.477
+        },
+        "distribution": {
+          "gini": 0.822,
+          "reach": 0.238,
+          "newcomerShareOfPeople": 0.297,
+          "newcomerShareOfGain": 0.277
+        }
+      },
+      "durableCapabilitiesHeld": {
+        "mean": 2.7361,
+        "sd": 3.9007,
+        "n": 432
+      },
+      "unmetNeeds": {
+        "mean": 1.6736,
+        "sd": 7.7035,
+        "n": 432
+      },
+      "burden": {
+        "mean": 19.537,
+        "sd": 11.2905,
+        "n": 432
+      },
+      "plannerCalls": {
+        "mean": -0.0903,
+        "sd": 1.1188,
+        "n": 432
+      }
+    },
+    "horizon": {
+      "alphaPerGeneration": 0.005,
+      "development": [
+        {
+          "generation": 1,
+          "mean": -0.0007,
+          "interval": [
+            -0.0264,
+            0.0294
+          ]
+        },
+        {
+          "generation": 2,
+          "mean": 0.1485,
+          "interval": [
+            0.035,
+            0.2735
+          ]
+        },
+        {
+          "generation": 3,
+          "mean": 0.4475,
+          "interval": [
+            0.2628,
+            0.6489
+          ]
+        },
+        {
+          "generation": 4,
+          "mean": 0.7103,
+          "interval": [
+            0.4475,
+            0.9853
+          ]
+        },
+        {
+          "generation": 5,
+          "mean": 1.109,
+          "interval": [
+            0.7842,
+            1.4746
+          ]
+        },
+        {
+          "generation": 6,
+          "mean": 1.4934,
+          "interval": [
+            1.1009,
+            1.9104
+          ]
+        },
+        {
+          "generation": 7,
+          "mean": 1.8766,
+          "interval": [
+            1.4244,
+            2.3143
+          ]
+        },
+        {
+          "generation": 8,
+          "mean": 2.1296,
+          "interval": [
+            1.6669,
+            2.5846
+          ]
+        },
+        {
+          "generation": 9,
+          "mean": 2.481,
+          "interval": [
+            2.0508,
+            2.948
+          ]
+        },
+        {
+          "generation": 10,
+          "mean": 2.6576,
+          "interval": [
+            2.2182,
+            3.1437
+          ]
+        }
+      ],
+      "successes": [
+        {
+          "generation": 1,
+          "mean": -0.0139,
+          "interval": [
+            -0.037,
+            0.0023
+          ]
+        },
+        {
+          "generation": 2,
+          "mean": -0.0718,
+          "interval": [
+            -0.1366,
+            -0.0093
+          ]
+        },
+        {
+          "generation": 3,
+          "mean": -0.0301,
+          "interval": [
+            -0.1088,
+            0.0463
+          ]
+        },
+        {
+          "generation": 4,
+          "mean": -0.0903,
+          "interval": [
+            -0.1898,
+            0.0023
+          ]
+        },
+        {
+          "generation": 5,
+          "mean": -0.0625,
+          "interval": [
+            -0.1551,
+            0.0417
+          ]
+        },
+        {
+          "generation": 6,
+          "mean": -0.0509,
+          "interval": [
+            -0.1667,
+            0.0579
+          ]
+        },
+        {
+          "generation": 7,
+          "mean": -0.088,
+          "interval": [
+            -0.2106,
+            0.0278
+          ]
+        },
+        {
+          "generation": 8,
+          "mean": -0.0324,
+          "interval": [
+            -0.1644,
+            0.1111
+          ]
+        },
+        {
+          "generation": 9,
+          "mean": -0.0602,
+          "interval": [
+            -0.1782,
+            0.0764
+          ]
+        },
+        {
+          "generation": 10,
+          "mean": -0.0556,
+          "interval": [
+            -0.1898,
+            0.0694
+          ]
+        }
+      ]
+    }
+  },
+  "validation": {
+    "verdict": "reject",
+    "failures": [
+      "held-out-seeds verdict insufficient-evidence",
+      "held-out-domains verdict insufficient-evidence",
+      "regime:capacity-low rejects the candidate (benefit 1.6285; failed: burdenPerBenefit)",
+      "regime:mentor-scarcity rejects the candidate (benefit 0.7697; failed: burdenPerBenefit)"
+    ],
+    "checksRun": [
+      "held-out-seeds",
+      "held-out-domains",
+      "perturbed",
+      "regime"
+    ],
+    "reproduced": true,
+    "results": [
+      {
+        "label": "held-out-seeds",
+        "verdict": "insufficient-evidence",
+        "difference": {
+          "mean": 1.8252,
+          "interval": [
+            1.537,
+            2.1343
+          ]
+        },
+        "failed": []
+      },
+      {
+        "label": "held-out-domains",
+        "verdict": "insufficient-evidence",
+        "difference": {
+          "mean": 1.8799,
+          "interval": [
+            1.5296,
+            2.2303
+          ]
+        },
+        "failed": []
+      },
+      {
+        "label": "perturbed",
+        "verdict": "promote-eligible",
+        "difference": {
+          "mean": 1.772,
+          "interval": [
+            1.4884,
+            2.0671
+          ]
+        },
+        "failed": []
+      },
+      {
+        "label": "perturbed",
+        "verdict": "promote-eligible",
+        "difference": {
+          "mean": 1.6678,
+          "interval": [
+            1.3565,
+            1.9711
+          ]
+        },
+        "failed": []
+      }
+    ],
+    "regimeShifts": [
+      {
+        "label": "regime:acceptance-drop",
+        "verdict": "promote-eligible",
+        "difference": {
+          "mean": 0.6875,
+          "interval": [
+            0.5486,
+            0.8299
+          ]
+        },
+        "failed": []
+      },
+      {
+        "label": "regime:decay-high",
+        "verdict": "insufficient-evidence",
+        "difference": {
+          "mean": 1.2731,
+          "interval": [
+            0.9931,
+            1.5718
+          ]
+        },
+        "failed": []
+      },
+      {
+        "label": "regime:capacity-low",
+        "verdict": "reject",
+        "difference": {
+          "mean": 1.6285,
+          "interval": [
+            1.2859,
+            1.9745
+          ]
+        },
+        "failed": [
+          "burdenPerBenefit"
+        ]
+      },
+      {
+        "label": "regime:mentor-scarcity",
+        "verdict": "reject",
+        "difference": {
+          "mean": 0.7697,
+          "interval": [
+            0.5058,
+            1.0313
+          ]
+        },
+        "failed": [
+          "burdenPerBenefit"
+        ]
+      }
+    ]
+  },
+  "sensitivity": {
+    "mentor-scarcity": {
+      "requiredForPromotion": true,
+      "developmentIndex": {
+        "mean": 0.6412,
+        "interval": [
+          0.3657,
+          0.9074
+        ],
+        "classification": "inconclusive (absence of evidence, not evidence of non-inferiority)"
+      },
+      "successfulCollaborations": {
+        "mean": -0.5764,
+        "interval": [
+          -0.8125,
+          -0.3333
+        ],
+        "classification": "inconclusive (absence of evidence, not evidence of non-inferiority)"
+      },
+      "oracleTruth": {
+        "mean": 0.9709,
+        "interval": [
+          0.6119,
+          1.3252
+        ]
+      },
+      "failedGuardrails": [
+        "burdenPerBenefit"
+      ]
+    },
+    "acquisition-low": {
+      "requiredForPromotion": true,
+      "developmentIndex": {
+        "mean": 0.3981,
+        "interval": [
+          0.0938,
+          0.6852
+        ],
+        "classification": "inconclusive (absence of evidence, not evidence of non-inferiority)"
+      },
+      "successfulCollaborations": {
+        "mean": -0.9606,
+        "interval": [
+          -1.2338,
+          -0.6991
+        ],
+        "classification": "inconclusive (absence of evidence, not evidence of non-inferiority)"
+      },
+      "oracleTruth": {
+        "mean": 0.5634,
+        "interval": [
+          0.1794,
+          0.9297
+        ]
+      },
+      "failedGuardrails": [
+        "burdenPerBenefit"
+      ]
+    },
+    "mentor-scarcity+acquisition-low": {
+      "requiredForPromotion": false,
+      "developmentIndex": {
+        "mean": 0.1319,
+        "interval": [
+          -0.1088,
+          0.3715
+        ],
+        "classification": "inconclusive (absence of evidence, not evidence of non-inferiority)"
+      },
+      "successfulCollaborations": {
+        "mean": -0.588,
+        "interval": [
+          -0.8264,
+          -0.3588
+        ],
+        "classification": "inconclusive (absence of evidence, not evidence of non-inferiority)"
+      },
+      "oracleTruth": {
+        "mean": 0.209,
+        "interval": [
+          -0.1125,
+          0.512
+        ]
+      },
+      "failedGuardrails": [
+        "burdenPerBenefit"
+      ]
+    }
+  },
+  "conditionMap": {
+    "purpose": "exploratory, descriptive; 95% intervals per cell, unadjusted; not used for any decision",
+    "cells": [
+      {
+        "mentorAvailability": 0.25,
+        "acquisitionScale": 0.5,
+        "developmentIndex": {
+          "mean": -0.0917,
+          "interval": [
+            -0.525,
+            0.3292
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.3667,
+          "interval": [
+            -0.7583,
+            0.0333
+          ]
+        },
+        "oracleTruth": {
+          "mean": -0.0315,
+          "interval": [
+            -0.5803,
+            0.481
+          ]
+        },
+        "label": "uncertain"
+      },
+      {
+        "mentorAvailability": 0.25,
+        "acquisitionScale": 0.75,
+        "developmentIndex": {
+          "mean": 0.05,
+          "interval": [
+            -0.3625,
+            0.4667
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.3,
+          "interval": [
+            -0.6917,
+            0.0917
+          ]
+        },
+        "oracleTruth": {
+          "mean": 0.1298,
+          "interval": [
+            -0.3943,
+            0.627
+          ]
+        },
+        "label": "uncertain"
+      },
+      {
+        "mentorAvailability": 0.25,
+        "acquisitionScale": 1,
+        "developmentIndex": {
+          "mean": 0.225,
+          "interval": [
+            -0.2208,
+            0.6708
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.325,
+          "interval": [
+            -0.725,
+            0.0917
+          ]
+        },
+        "oracleTruth": {
+          "mean": 0.4765,
+          "interval": [
+            -0.0473,
+            1.004
+          ]
+        },
+        "label": "uncertain"
+      },
+      {
+        "mentorAvailability": 0.25,
+        "acquisitionScale": 1.25,
+        "developmentIndex": {
+          "mean": 0.4625,
+          "interval": [
+            -0.0083,
+            0.9792
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.3083,
+          "interval": [
+            -0.6583,
+            0.05
+          ]
+        },
+        "oracleTruth": {
+          "mean": 0.8915,
+          "interval": [
+            0.3393,
+            1.451
+          ]
+        },
+        "label": "uncertain"
+      },
+      {
+        "mentorAvailability": 0.5,
+        "acquisitionScale": 0.5,
+        "developmentIndex": {
+          "mean": 0.2167,
+          "interval": [
+            -0.2542,
+            0.7208
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.35,
+          "interval": [
+            -0.7833,
+            0.0833
+          ]
+        },
+        "oracleTruth": {
+          "mean": 0.4613,
+          "interval": [
+            -0.1623,
+            1.0817
+          ]
+        },
+        "label": "uncertain"
+      },
+      {
+        "mentorAvailability": 0.5,
+        "acquisitionScale": 0.75,
+        "developmentIndex": {
+          "mean": 0.3,
+          "interval": [
+            -0.1875,
+            0.8083
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.3167,
+          "interval": [
+            -0.7417,
+            0.1083
+          ]
+        },
+        "oracleTruth": {
+          "mean": 0.6215,
+          "interval": [
+            -0.0095,
+            1.1842
+          ]
+        },
+        "label": "uncertain"
+      },
+      {
+        "mentorAvailability": 0.5,
+        "acquisitionScale": 1,
+        "developmentIndex": {
+          "mean": 0.825,
+          "interval": [
+            0.3667,
+            1.35
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.3333,
+          "interval": [
+            -0.75,
+            0.0667
+          ]
+        },
+        "oracleTruth": {
+          "mean": 1.3243,
+          "interval": [
+            0.75,
+            1.8743
+          ]
+        },
+        "label": "beneficial"
+      },
+      {
+        "mentorAvailability": 0.5,
+        "acquisitionScale": 1.25,
+        "developmentIndex": {
+          "mean": 1.425,
+          "interval": [
+            0.95,
+            1.9167
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.075,
+          "interval": [
+            -0.4583,
+            0.2917
+          ]
+        },
+        "oracleTruth": {
+          "mean": 2.2123,
+          "interval": [
+            1.5885,
+            2.8015
+          ]
+        },
+        "label": "beneficial"
+      },
+      {
+        "mentorAvailability": 0.75,
+        "acquisitionScale": 0.5,
+        "developmentIndex": {
+          "mean": 0.2167,
+          "interval": [
+            -0.2125,
+            0.6667
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.6167,
+          "interval": [
+            -1.0833,
+            -0.15
+          ]
+        },
+        "oracleTruth": {
+          "mean": 0.5567,
+          "interval": [
+            -0.0212,
+            1.0732
+          ]
+        },
+        "label": "uncertain"
+      },
+      {
+        "mentorAvailability": 0.75,
+        "acquisitionScale": 0.75,
+        "developmentIndex": {
+          "mean": 0.6833,
+          "interval": [
+            0.2083,
+            1.1875
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.3917,
+          "interval": [
+            -0.8667,
+            0.0917
+          ]
+        },
+        "oracleTruth": {
+          "mean": 1.225,
+          "interval": [
+            0.608,
+            1.7647
+          ]
+        },
+        "label": "beneficial"
+      },
+      {
+        "mentorAvailability": 0.75,
+        "acquisitionScale": 1,
+        "developmentIndex": {
+          "mean": 1.4625,
+          "interval": [
+            0.9958,
+            1.9583
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.425,
+          "interval": [
+            -0.8833,
+            0.0083
+          ]
+        },
+        "oracleTruth": {
+          "mean": 2.217,
+          "interval": [
+            1.5733,
+            2.8267
+          ]
+        },
+        "label": "beneficial"
+      },
+      {
+        "mentorAvailability": 0.75,
+        "acquisitionScale": 1.25,
+        "developmentIndex": {
+          "mean": 2.2417,
+          "interval": [
+            1.7208,
+            2.8208
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.1583,
+          "interval": [
+            -0.5833,
+            0.25
+          ]
+        },
+        "oracleTruth": {
+          "mean": 3.249,
+          "interval": [
+            2.5483,
+            3.9502
+          ]
+        },
+        "label": "beneficial"
+      },
+      {
+        "mentorAvailability": 1,
+        "acquisitionScale": 0.5,
+        "developmentIndex": {
+          "mean": 0.4042,
+          "interval": [
+            -0.1,
+            0.9042
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.5917,
+          "interval": [
+            -1.0583,
+            -0.125
+          ]
+        },
+        "oracleTruth": {
+          "mean": 0.6883,
+          "interval": [
+            0.0685,
+            1.3113
+          ]
+        },
+        "label": "uncertain"
+      },
+      {
+        "mentorAvailability": 1,
+        "acquisitionScale": 0.75,
+        "developmentIndex": {
+          "mean": 0.9667,
+          "interval": [
+            0.4792,
+            1.4792
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.5917,
+          "interval": [
+            -1.0583,
+            -0.125
+          ]
+        },
+        "oracleTruth": {
+          "mean": 1.3437,
+          "interval": [
+            0.7175,
+            1.9315
+          ]
+        },
+        "label": "uncertain"
+      },
+      {
+        "mentorAvailability": 1,
+        "acquisitionScale": 1,
+        "developmentIndex": {
+          "mean": 1.9667,
+          "interval": [
+            1.4542,
+            2.5042
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.6417,
+          "interval": [
+            -1.1083,
+            -0.1833
+          ]
+        },
+        "oracleTruth": {
+          "mean": 2.5922,
+          "interval": [
+            1.9482,
+            3.1852
+          ]
+        },
+        "label": "uncertain"
+      },
+      {
+        "mentorAvailability": 1,
+        "acquisitionScale": 1.25,
+        "developmentIndex": {
+          "mean": 2.7667,
+          "interval": [
+            2.1833,
+            3.4
+          ]
+        },
+        "successfulCollaborations": {
+          "mean": -0.375,
+          "interval": [
+            -0.8167,
+            0.0833
+          ]
+        },
+        "oracleTruth": {
+          "mean": 3.9872,
+          "interval": [
+            3.221,
+            4.7487
+          ]
+        },
+        "label": "beneficial"
+      }
+    ]
+  },
+  "decision": {
+    "requirements": {
+      "P1_developmentSuperiority": true,
+      "P2_successesNonInferiority": true,
+      "P3_allGuardrailsPass": true,
+      "P4_oracleTruthSuperiority": true,
+      "P5_independentValidation": false,
+      "P6_adverseConditionsNonInferior": false,
+      "P7_independentReviewConcurs": null
+    },
+    "unmetRequirements": [
+      "P5_independentValidation",
+      "P6_adverseConditionsNonInferior"
+    ],
+    "outcome": "not confirmed: plan-and-hold remains the active offline baseline",
+    "activeOfflineBaseline": "capability-long-baseline@8e4f0d0360d2",
+    "activation": "never performed by this runner"
+  },
+  "registry": {
+    "active": "capability-long-baseline@8e4f0d0360d2",
+    "evidence": "synthetic-simulation",
+    "logIntact": true,
+    "versions": [
+      {
+        "version": "capability-long-baseline@8e4f0d0360d2",
+        "status": "active"
+      },
+      {
+        "version": "confirm-tar4-limited@6f3fafb84e07",
+        "status": "rejected"
+      }
+    ]
+  }
+}

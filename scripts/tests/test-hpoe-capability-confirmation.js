@@ -16,6 +16,9 @@ assert.equal(m.classify({ low: -0.4, high: 0.3 }, 0.5), 'non-inferior');
 assert.match(m.classify({ low: -0.7, high: 0.3 }, 0.5), /^inconclusive \(absence of evidence/);
 assert.match(m.classify({ low: -0.9, high: -0.1 }, 0.5), /^inconclusive: worse/);
 assert.match(m.classify({ low: -1.2, high: -0.6 }, 0.5), /^inferior/);
+// The shape the runner actually passes (regression for the v1 labelling defect).
+assert.equal(m.classify({ mean: 1.78, interval: [1.5, 2.07] }, 0.34), 'superior');
+assert.equal(m.classify({ mean: -0.56, interval: [-0.79, -0.32] }, 0.89), 'non-inferior');
 
 // Power arithmetic matches textbook values.
 assert.ok(Math.abs(m.zOf(0.975) - 1.959964) < 1e-5 && Math.abs(m.zOf(0.1) + 1.281552) < 1e-5);
@@ -50,6 +53,7 @@ assert.throws(() => scenarios.run('capability-long', cand, suite, { perturbation
 // Smoke run exercises every path and never activates.
 const s = m.smoke(prereg);
 assert.equal(s.confirmatory, false);
+assert.ok(!/^inconclusive \(absence/.test(s.primary.oracleTruth.classification) || s.primary.oracleTruth.interval[0] <= 0);
 assert.ok(s.primary && s.validation && s.sensitivity['mentor-scarcity'] && s.conditionMap.cells.length === 1);
 assert.equal(s.decision.requirements.P7_independentReviewConcurs, null);
 assert.equal(s.decision.activation, 'never performed by this runner');

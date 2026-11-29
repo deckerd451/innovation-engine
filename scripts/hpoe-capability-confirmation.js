@@ -106,7 +106,12 @@ function pilot(prereg) {
   return out;
 }
 
-const classify = (ci, margin) => ci.low > 0 ? 'superior' : ci.low > -margin ? 'non-inferior' : ci.high < -margin ? 'inferior (evidence of harm beyond margin)'
+// Accepts {low, high} or a paired-difference summary {mean, interval: [low, high]}.
+// (Post-run defect, disclosed under S4: v1 passed interval summaries, so every
+// label read 'inconclusive'; the P1–P6 decision used the intervals directly
+// and was unaffected.)
+const classify = (summary, margin) => { const ci = Array.isArray(summary.interval) ? { low: summary.interval[0], high: summary.interval[1] } : summary; return classifyInterval(ci, margin); };
+const classifyInterval = (ci, margin) => ci.low > 0 ? 'superior' : ci.low > -margin ? 'non-inferior' : ci.high < -margin ? 'inferior (evidence of harm beyond margin)'
   : ci.high < 0 ? 'inconclusive: worse than baseline, not shown beyond margin' : 'inconclusive (absence of evidence, not evidence of non-inferiority)';
 // Guardrail states as implemented by evaluatePaired (methodology review):
 // 'fail' can be triggered by a point estimate beyond the margin (and
