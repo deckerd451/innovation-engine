@@ -77,6 +77,7 @@ assert.ok(Object.values(three.domains).every(d => Math.abs(d.margin + Math.max(0
 assert.equal(harmful.guardrails.concentrationNonInferior, 'pass');
 // Validation cannot skip novel domains or regime shifts.
 const { validatePaired } = require('../hpoe-learning/paired-evaluation');
+const runGamingSuiteNames = () => require('../hpoe-learning/adversarial').runGamingSuite({ domains: domains.slice(0, 2), seeds: [20000031, 20000032], worldsPerDomain: 3 }).map(r => r.name);
 const plan = defineScenarioStrategy('prerequisite', 'plan', { prereqPolicy: 'plan' });
 const planPrimary = evaluatePaired('prerequisite', plan, baselineFor('prerequisite'), suite);
 const skipped = validatePaired('prerequisite', { candidate: plan, baseline: baselineFor('prerequisite'), primary: planPrimary, validationSeeds: [20000011, 20000012],
@@ -95,15 +96,24 @@ reg.state.versions[plan.version].status = 'evaluated';
 reg.state.versions[plan.version].validation = { validator: 'v', verdict: 'promote-eligible', checksRun: ['held-out-seeds'] };
 assert.match(fam.activate('prerequisite', plan.version).reasons[0], /did not run required checks/);
 
-// Regression (Work review of #418 at 85586dc): only distinct, supported
-// regimes count, and activation also needs a passing, complete aggregate
-// adversarial verdict computed beforehand. Exercised through activation.
-const { seedsFor: transferSeeds, NOVEL: novelDomains, adversarialVerdict } = require('../hpoe-transfer-evaluation');
+// Regression (Work reviews of #418 at 85586dc and 10f06bb): only distinct,
+// supported regimes count; activation needs raw adversarial evidence that
+// recomputes to a complete, passing aggregate with every expected case by
+// identity; and the gate is enforced at the registry boundary, so direct
+// family(name).activate() calls cannot bypass it. Synthetic fixtures only.
+const { seedsFor: transferSeeds, NOVEL: novelDomains } = require('../hpoe-transfer-evaluation');
 const { SUPPORTED_REGIMES } = require('../hpoe-learning/scenarios');
+const { aggregateAdversarial, ADVERSARIAL_CASE_NAMES, GAMING_CASE_NAMES } = require('../hpoe-learning/adversarial');
 const rs = transferSeeds(1, 0);
 const regimePrimary = evaluatePaired('prerequisite', plan, baselineFor('prerequisite'), { domains, seeds: rs.primary, worldsPerDomain: 40 });
 assert.equal(regimePrimary.verdict, 'promote-eligible');
-const tryActivation = (regimes, adversarial) => {
+// Synthetic adversarial evidence fixtures.
+const advResults = () => ADVERSARIAL_CASE_NAMES.map(name => ({ name, verdict: 'reject', passed: true }));
+const gamingResults = () => GAMING_CASE_NAMES.map(name => ({ name, refused: true }));
+const evidence = (mutate = e => e) => mutate({ seedSets: [{ seeds: [1, 2], results: advResults() }, { seeds: [3, 4], results: advResults() }], gaming: { seeds: [1, 2], results: gamingResults() } });
+const fullEvidence = evidence();
+assert.deepEqual(aggregateAdversarial(fullEvidence), { complete: true, passed: true, problems: [] });
+const setup = regimes => {
   const f = new FamilyRegistry();
   const r = f.family('prerequisite');
   r.register(baselineFor('prerequisite'), { proposer: 'existing' });
@@ -113,42 +123,84 @@ const tryActivation = (regimes, adversarial) => {
   const v = validatePaired('prerequisite', { candidate: plan, baseline: baselineFor('prerequisite'), primary: regimePrimary, validationSeeds: rs.validation,
     heldOutDomains: novelDomains, regimes, perturbations: [{ seed: 11, magnitude: 0.25 }, { seed: 12, magnitude: 0.25 }], proposer: 'p', evaluator: 'e', validator: 'v' });
   r.recordValidation(plan.version, v);
-  return { validation: v, activation: f.activate('prerequisite', plan.version, { adversarial }) };
+  return { f, r, v };
 };
-const passing = { complete: true, passed: true };
-const dup = tryActivation(['acceptance-drop', 'acceptance-drop'], passing);
-assert.equal(dup.validation.verdict, 'reject');
-assert.match(dup.validation.failures.join(), /duplicate or unsupported/);
-assert.equal(dup.activation.activated, false, 'duplicate regimes cannot authorize activation');
-const unsupported = tryActivation(['acceptance-drop', 'no-such-regime'], passing);
-assert.equal(unsupported.validation.verdict, 'reject');
-assert.equal(unsupported.activation.activated, false, 'unsupported regimes cannot authorize activation');
+const legitimate = setup(['acceptance-drop', 'verification-failure']);
+assert.equal(legitimate.v.verdict, 'promote-eligible');
+assert.deepEqual(legitimate.v.regimesValidated, ['acceptance-drop', 'verification-failure']);
+// 1. Duplicate and unsupported regimes cannot authorize activation.
+const dup = setup(['acceptance-drop', 'acceptance-drop']);
+assert.equal(dup.v.verdict, 'reject');
+assert.match(dup.v.failures.join(), /duplicate or unsupported/);
+assert.equal(dup.f.activate('prerequisite', plan.version, { adversarialEvidence: fullEvidence }).activated, false);
+const unsupported = setup(['acceptance-drop', 'no-such-regime']);
+assert.equal(unsupported.v.verdict, 'reject');
+assert.equal(unsupported.f.activate('prerequisite', plan.version, { adversarialEvidence: fullEvidence }).activated, false);
 assert.throws(() => scenarios.run('prerequisite', plan, { domains, seeds: [1], worldsPerDomain: 1 }, { perturbation: { regime: 'no-such-regime' } }), /Unknown regime/);
-for (const adversarial of [undefined, null, { complete: true, passed: false }, { complete: false, passed: true }, { passed: true }]) {
-  const blocked = tryActivation(['acceptance-drop', 'verification-failure'], adversarial);
-  assert.equal(blocked.validation.verdict, 'promote-eligible');
-  assert.equal(blocked.activation.activated, false, 'adversarial ' + JSON.stringify(adversarial));
-  assert.match(blocked.activation.reasons.join(), /aggregate adversarial validation/);
+// 2. Every expected case is required by identity; partial, duplicate, unknown,
+// malformed, failed or incomplete evidence never yields a passing aggregate.
+const partials = {
+  'missing evidence': undefined,
+  'bare claim': { complete: true, passed: true },
+  'one seed set': evidence(e => ({ ...e, seedSets: [e.seedSets[0]] })),
+  'three seed sets': evidence(e => ({ ...e, seedSets: [...e.seedSets, { seeds: [5, 6], results: advResults() }] })),
+  'overlapping seed sets': evidence(e => { e.seedSets[1].seeds = [2, 3]; return e; }),
+  'seed set reduced to one passing case': evidence(e => { e.seedSets[0].results = e.seedSets[0].results.slice(0, 1); return e; }),
+  'replication missing a case': evidence(e => { e.seedSets[1].results.pop(); return e; }),
+  'gaming reduced to one passing case': evidence(e => { e.gaming.results = e.gaming.results.slice(0, 1); return e; }),
+  'duplicate case replacing another': evidence(e => { e.seedSets[0].results[1] = { ...e.seedSets[0].results[0] }; return e; }),
+  'unknown extra case': evidence(e => { e.seedSets[0].results.push({ name: 'invented-case', verdict: 'reject', passed: true }); return e; }),
+  'malformed result': evidence(e => { e.gaming.results[0] = null; return e; }),
+  'incomplete case (no verdict)': evidence(e => { delete e.seedSets[0].results[0].verdict; return e; }),
+  'incomplete case (passed missing)': evidence(e => { delete e.seedSets[1].results[0].passed; return e; }),
+  'failed adversarial case': evidence(e => { e.seedSets[0].results[0].passed = false; return e; }),
+  'failed gaming case': evidence(e => { e.gaming.results[0].refused = false; return e; }),
+  'missing gaming seeds': evidence(e => { delete e.gaming.seeds; return e; })
+};
+for (const [label, ev] of Object.entries(partials)) {
+  assert.equal(aggregateAdversarial(ev).passed, false, label);
+  const attempt = legitimate.f.activate('prerequisite', plan.version, { adversarialEvidence: ev });
+  assert.equal(attempt.activated, false, 'partial evidence cannot authorize: ' + label);
+  assert.match(attempt.reasons.join(), /aggregate adversarial validation/, label);
 }
-// A hand-written validation record claiming duplicate regimes is refused too.
-const forgedFam = new FamilyRegistry();
-const forgedReg = forgedFam.family('prerequisite');
-forgedReg.register(baselineFor('prerequisite'), { proposer: 'existing' });
-forgedReg.setBaseline(baselineFor('prerequisite').version);
-forgedReg.register(plan, { proposer: 'p' });
-forgedReg.state.versions[plan.version].status = 'evaluated';
-forgedReg.state.versions[plan.version].validation = { validator: 'v', verdict: 'promote-eligible', checksRun: ['held-out-seeds', 'held-out-domains', 'perturbed', 'regime'], regimesValidated: ['acceptance-drop', 'acceptance-drop'] };
-assert.match(forgedFam.activate('prerequisite', plan.version, { adversarial: passing }).reasons[0], /2 distinct supported regimes/);
-// Legitimate: distinct supported regimes with a passing complete verdict activate (offline).
-const ok = tryActivation(['acceptance-drop', 'verification-failure'], passing);
-assert.deepEqual(ok.validation.regimesValidated, ['acceptance-drop', 'verification-failure']);
-assert.equal(ok.activation.activated, true, JSON.stringify(ok.activation));
+assert.equal(aggregateAdversarial(partials['failed adversarial case']).complete, true, 'complete but failed is still refused');
+// The expected gaming identities match what the suite actually runs.
+assert.deepEqual(runGamingSuiteNames(), [...GAMING_CASE_NAMES]);
+// 3. Direct registry activation without sufficient evidence is refused.
+assert.equal(legitimate.r.activate(plan.version).activated, false, 'direct call without evidence');
+assert.match(legitimate.r.activate(plan.version).reasons.join(), /aggregate adversarial validation/);
+assert.throws(() => { legitimate.r.activationGate = null; }, TypeError, 'gate cannot be removed');
+// 4. Forged or incomplete validation records cannot bypass the registry gate.
+const forged = (validation) => {
+  const f = new FamilyRegistry();
+  const r = f.family('prerequisite');
+  r.register(baselineFor('prerequisite'), { proposer: 'existing' });
+  r.setBaseline(baselineFor('prerequisite').version);
+  r.register(plan, { proposer: 'p' });
+  r.recordEvaluation(plan.version, regimePrimary, { evaluator: 'e' });
+  r.state.versions[plan.version].validation = { validator: 'v', verdict: 'promote-eligible', reproduced: true, evaluatedReportHash: regimePrimary.reportHash, ...validation };
+  return r.activate(plan.version, { adversarialEvidence: fullEvidence });
+};
+const allChecks = ['held-out-seeds', 'held-out-domains', 'perturbed', 'regime'];
+assert.match(forged({ checksRun: allChecks }).reasons.join(), /2 distinct supported regimes/, 'no regime coverage');
+assert.match(forged({ checksRun: allChecks, regimesValidated: [] }).reasons.join(), /2 distinct supported regimes/, 'empty coverage');
+assert.match(forged({ checksRun: allChecks, regimesValidated: ['acceptance-drop', 'acceptance-drop'] }).reasons.join(), /2 distinct supported regimes/, 'duplicate coverage');
+assert.match(forged({ checksRun: allChecks, regimesValidated: ['acceptance-drop', 'invented'] }).reasons.join(), /2 distinct supported regimes/, 'unsupported coverage');
+assert.match(forged({ checksRun: allChecks, regimesValidated: 'acceptance-drop,usefulness-drop' }).reasons.join(), /2 distinct supported regimes/, 'malformed coverage');
+assert.match(forged({ checksRun: ['held-out-seeds'], regimesValidated: ['acceptance-drop', 'usefulness-drop'] }).reasons.join(), /required checks/, 'incomplete checks');
+// Work's bypass reproduction: activate, roll back, strip coverage, call the
+// underlying registry directly without evidence.
+assert.equal(legitimate.r.activate(plan.version, { adversarialEvidence: fullEvidence }).activated, true);
+legitimate.r.rollback({ reason: 'test' });
+legitimate.r.state.versions[plan.version].status = 'evaluated';
+delete legitimate.r.state.versions[plan.version].validation.regimesValidated;
+assert.equal(legitimate.r.activate(plan.version).activated, false, 'stripped coverage, no evidence');
+assert.equal(legitimate.r.activate(plan.version, { adversarialEvidence: fullEvidence }).activated, false, 'stripped coverage, with evidence');
+// 5. A legitimate fully validated candidate remains eligible (both entry points).
+const viaWrapper = setup(['acceptance-drop', 'verification-failure']);
+assert.equal(viaWrapper.f.activate('prerequisite', plan.version, { adversarialEvidence: fullEvidence }).activated, true);
+const viaRegistry = setup(['usefulness-drop', 'adjacency-unreliable']);
+assert.equal(viaRegistry.r.activate(plan.version, { adversarialEvidence: fullEvidence }).activated, true);
 assert.ok(SUPPORTED_REGIMES.length === 4);
-// Aggregate verdict semantics.
-assert.deepEqual(adversarialVerdict([{ passed: true }], [{ refused: true }], 1), { complete: true, passed: true });
-assert.deepEqual(adversarialVerdict([{ passed: true }], [{ refused: false }], 1), { complete: true, passed: false });
-assert.deepEqual(adversarialVerdict([{ passed: true }], [{ refused: true }], 0), { complete: false, passed: false }, 'missing replication');
-assert.deepEqual(adversarialVerdict([], [{ refused: true }], 0), { complete: false, passed: false }, 'missing suite');
-assert.deepEqual(adversarialVerdict([{ passed: undefined }], [{ refused: true }], 1), { complete: false, passed: false }, 'incomplete result');
 
 console.log('HPOE scenario family determinism, invariants and guardrail checks passed');

@@ -23,7 +23,7 @@ const scenarios = require('./hpoe-learning/scenarios');
 const { defineScenarioStrategy, baselineFor, allCandidates } = require('./hpoe-learning/scenario-strategies');
 const { evaluatePaired, validatePaired } = require('./hpoe-learning/paired-evaluation');
 const transfer = require('./hpoe-learning/transfer');
-const { runAdversarialSuite, runGamingSuite } = require('./hpoe-learning/adversarial');
+const { runAdversarialSuite, runGamingSuite, aggregateAdversarial } = require('./hpoe-learning/adversarial');
 const { FamilyRegistry } = require('./hpoe-learning/strategy-families');
 const { lintConclusions } = require('./hpoe-learning/validation');
 
@@ -39,7 +39,7 @@ function seedsFor(run, familyIndex) {
   return { primary: slot(10, 2), validation: slot(11, 2), explore: slot(12, 2), transferEval: slot(13, 2), novelEval: slot(14, 2), adversarial: slot(15, 2), explore2: slot(16, 2), adversarial2: slot(17, 2) };
 }
 
-function evaluateFamily(family, familyIndex, run, { families, quick, adversarialGate }) {
+function evaluateFamily(family, familyIndex, run, { families, quick, adversarialEvidence }) {
   const registry = families.family(family);
   const seeds = seedsFor(run, familyIndex);
   const original = baselineFor(family);
@@ -77,23 +77,13 @@ function evaluateFamily(family, familyIndex, run, { families, quick, adversarial
     result.validation = { version: candidate.version, verdict: validation.verdict, failures: validation.failures,
       results: validation.results.map(r => ({ label: r.label, verdict: r.verdict, benefit: r.benefit })),
       regimeShifts: validation.regimeShifts.map(r => ({ label: r.label, verdict: r.verdict, benefit: r.benefit })) };
-    result.activation = families.activate(family, candidate.version, { adversarial: adversarialGate });
+    result.activation = families.activate(family, candidate.version, { adversarialEvidence });
     result.conclusions = conclusions;
     result.unsupportedConclusions = lintConclusions(conclusions, primary.evidence);
   }
   registry.append('scenario-run', { run, seeds: Object.values(seeds).flat(), active: registry.state.active });
   result.activeAfter = registry.state.active;
   return result;
-}
-
-// Aggregate adversarial verdict: complete only if both seed sets returned a
-// result for every adversarial strategy and the gaming suite is non-empty;
-// passed only if complete and every expectation held.
-function adversarialVerdict(adversarial, gaming, replicationCount) {
-  const complete = Array.isArray(adversarial) && adversarial.length > 0 && replicationCount === adversarial.length &&
-    adversarial.every(r => typeof r.passed === 'boolean') && Array.isArray(gaming) && gaming.length > 0 && gaming.every(r => typeof r.refused === 'boolean');
-  const passed = complete && adversarial.every(r => r.passed === true) && gaming.every(r => r.refused === true);
-  return { complete, passed };
 }
 
 function runTransferEvaluation({ stateDir, quick = false } = {}) {
@@ -116,10 +106,11 @@ function runTransferEvaluation({ stateDir, quick = false } = {}) {
   const first = runAdversarialSuite(suite), second = runAdversarialSuite(suite2);
   report.adversarial = first.map((r, i) => ({ ...r, replication: { verdict: second[i]?.verdict, passed: second[i]?.passed, flags: second[i]?.flags }, passed: r.passed === true && second[i]?.passed === true }));
   report.evaluationGaming = runGamingSuite(suite);
-  report.adversarialGate = adversarialVerdict(report.adversarial, report.evaluationGaming, second.length);
+  const adversarialEvidence = { seedSets: [{ seeds: suite.seeds, results: first }, { seeds: suite2.seeds, results: second }], gaming: { seeds: suite.seeds, results: report.evaluationGaming } };
+  report.adversarialGate = aggregateAdversarial(adversarialEvidence);
   report.allAdversarialRefused = report.adversarialGate.passed;
 
-  FAMILY_ORDER.forEach((family, index) => { report.families[family] = evaluateFamily(family, index, run, { families, quick, adversarialGate: report.adversarialGate }); });
+  FAMILY_ORDER.forEach((family, index) => { report.families[family] = evaluateFamily(family, index, run, { families, quick, adversarialEvidence }); });
 
   // Transfer analysis per family on exploration data.
   const effectsByFamily = {};
@@ -155,4 +146,4 @@ if (require.main === module) {
   process.stdout.write(JSON.stringify(runTransferEvaluation({ stateDir, quick: args.includes('--quick') }), null, 2) + '\n');
 }
 
-module.exports = { runTransferEvaluation, adversarialVerdict, seedsFor, FAMILY_ORDER, NOVEL, REGIMES };
+module.exports = { runTransferEvaluation, seedsFor, FAMILY_ORDER, NOVEL, REGIMES };

@@ -17,7 +17,9 @@ const { sha256, canonical, digest } = require('./common');
 const SCHEMA = 'hpoe-strategy-registry/v1';
 
 class StrategyRegistry {
-  constructor({ file, environment = 'offline-evaluation' } = {}) {
+  constructor({ file, environment = 'offline-evaluation', activationGate } = {}) {
+    if (activationGate !== undefined && typeof activationGate !== 'function') throw new TypeError('activationGate must be a function');
+    Object.defineProperty(this, 'activationGate', { value: activationGate || null, writable: false, enumerable: false, configurable: false });
     if (environment !== 'offline-evaluation') {
       throw new Error('Strategy registry is offline-only; production promotion requires the release gate');
     }
@@ -99,10 +101,14 @@ class StrategyRegistry {
     return record;
   }
 
-  activate(version) {
+  // context carries evidence an activation gate needs (for scenario families,
+  // the raw adversarial evidence). The gate, if any, is fixed at construction
+  // and applies to every activation of this registry (review of #418).
+  activate(version, context = {}) {
     const record = this.require(version);
     const { evaluation, validation } = record;
     const reasons = [];
+    if (this.activationGate) reasons.push(...this.activationGate(record, context));
     if (record.status !== 'evaluated') reasons.push('status is ' + record.status);
     if (!evaluation || evaluation.verdict !== 'promote-eligible') reasons.push('primary evaluation not promote-eligible');
     if (!validation || validation.verdict !== 'promote-eligible') reasons.push('independent validation not promote-eligible');
