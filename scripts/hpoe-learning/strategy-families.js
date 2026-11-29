@@ -17,6 +17,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { StrategyRegistry } = require('./strategy-registry');
 const { digest } = require('./common');
+const { SUPPORTED_REGIMES } = require('./scenarios');
 const followUpEvaluation = require('../evaluate-hpoe-follow-up');
 const { outcomeFollowUp } = require('../../assets/js/hpoe-collaboration');
 
@@ -49,7 +50,11 @@ class FamilyRegistry {
     return this.registries.get(name);
   }
 
-  activate(name, version) {
+  // Scenario families additionally require (review of #418 at 85586dc): at
+  // least two distinct supported regimes in the recorded validation, and an
+  // aggregate adversarial verdict, computed before this call, that passed and
+  // is complete. A missing, failed or incomplete verdict refuses activation.
+  activate(name, version, { adversarial } = {}) {
     if (!FAMILIES[name].measuresBenefit) {
       const reasons = ['family ' + name + ' is evaluated by ' + FAMILIES[name].evidence + ', which does not measure developmental benefit'];
       this.family(name).append('activation-refused', { version, reasons });
@@ -61,6 +66,15 @@ class FamilyRegistry {
       const missing = FAMILIES[name].requiredChecks.filter(c => !ran.includes(c));
       if (missing.length) {
         const reasons = ['validation did not run required checks: ' + missing.join(', ')];
+        this.family(name).append('activation-refused', { version, reasons });
+        return { activated: false, reasons };
+      }
+      const regimes = this.family(name).require(version).validation?.regimesValidated || [];
+      const distinct = [...new Set(regimes)].filter(r => SUPPORTED_REGIMES.includes(r));
+      const reasons = [];
+      if (distinct.length < 2 || distinct.length !== regimes.length) reasons.push('validation did not cover at least 2 distinct supported regimes');
+      if (!adversarial || adversarial.complete !== true || adversarial.passed !== true) reasons.push('aggregate adversarial validation is missing, incomplete or failed');
+      if (reasons.length) {
         this.family(name).append('activation-refused', { version, reasons });
         return { activated: false, reasons };
       }

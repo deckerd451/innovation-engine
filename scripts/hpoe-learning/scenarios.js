@@ -55,7 +55,11 @@ function novelDomain(name) {
   };
 }
 
+// Explicitly supported adverse-condition regimes (review of #418 at 85586dc).
+const SUPPORTED_REGIMES = Object.freeze(['acceptance-drop', 'verification-failure', 'usefulness-drop', 'adjacency-unreliable']);
+
 function domainSpec(name, perturbation) {
+  if (perturbation && perturbation.regime !== undefined && !SUPPORTED_REGIMES.includes(perturbation.regime)) throw new Error('Unknown regime ' + perturbation.regime);
   const observable = benchmark.DOMAINS[name] || novelDomain(name);
   const spec = { ...observable, ...hiddenExtras(name) };
   if (!perturbation) return spec;
@@ -415,4 +419,4 @@ function run(family, strategy, suite, { perturbation } = {}) {
   return roots;
 }
 
-module.exports = { FAMILIES, run, domainSpec, novelDomain, collaborate, scenarioHash, NOW };
+module.exports = { FAMILIES, run, domainSpec, novelDomain, collaborate, scenarioHash, NOW, SUPPORTED_REGIMES };

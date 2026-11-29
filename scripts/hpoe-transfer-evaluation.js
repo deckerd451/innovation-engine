@@ -39,7 +39,7 @@ function seedsFor(run, familyIndex) {
   return { primary: slot(10, 2), validation: slot(11, 2), explore: slot(12, 2), transferEval: slot(13, 2), novelEval: slot(14, 2), adversarial: slot(15, 2), explore2: slot(16, 2), adversarial2: slot(17, 2) };
 }
 
-function evaluateFamily(family, familyIndex, run, { families, quick }) {
+function evaluateFamily(family, familyIndex, run, { families, quick, adversarialGate }) {
   const registry = families.family(family);
   const seeds = seedsFor(run, familyIndex);
   const original = baselineFor(family);
@@ -77,13 +77,23 @@ function evaluateFamily(family, familyIndex, run, { families, quick }) {
     result.validation = { version: candidate.version, verdict: validation.verdict, failures: validation.failures,
       results: validation.results.map(r => ({ label: r.label, verdict: r.verdict, benefit: r.benefit })),
       regimeShifts: validation.regimeShifts.map(r => ({ label: r.label, verdict: r.verdict, benefit: r.benefit })) };
-    result.activation = families.activate(family, candidate.version);
+    result.activation = families.activate(family, candidate.version, { adversarial: adversarialGate });
     result.conclusions = conclusions;
     result.unsupportedConclusions = lintConclusions(conclusions, primary.evidence);
   }
   registry.append('scenario-run', { run, seeds: Object.values(seeds).flat(), active: registry.state.active });
   result.activeAfter = registry.state.active;
   return result;
+}
+
+// Aggregate adversarial verdict: complete only if both seed sets returned a
+// result for every adversarial strategy and the gaming suite is non-empty;
+// passed only if complete and every expectation held.
+function adversarialVerdict(adversarial, gaming, replicationCount) {
+  const complete = Array.isArray(adversarial) && adversarial.length > 0 && replicationCount === adversarial.length &&
+    adversarial.every(r => typeof r.passed === 'boolean') && Array.isArray(gaming) && gaming.length > 0 && gaming.every(r => typeof r.refused === 'boolean');
+  const passed = complete && adversarial.every(r => r.passed === true) && gaming.every(r => r.refused === true);
+  return { complete, passed };
 }
 
 function runTransferEvaluation({ stateDir, quick = false } = {}) {
@@ -96,7 +106,20 @@ function runTransferEvaluation({ stateDir, quick = false } = {}) {
     run, quick, families: {}, transfer: {}, leaveOneDomainOut: {}, novelDomains: {}
   };
   if (quick) report.quickNote = 'Quick mode is a smoke test: suites are below the minimum root counts, so nothing can be validated or activated.';
-  FAMILY_ORDER.forEach((family, index) => { report.families[family] = evaluateFamily(family, index, run, { families, quick }); });
+
+  // Adversarial expectations must hold on two independent seed sets. The
+  // aggregate verdict is computed BEFORE any activation decision and gates it
+  // (review of #418 at 85586dc): failed, missing or incomplete blocks activation.
+  const adversarialSeeds = seedsFor(run, 9);
+  const suite = { domains, seeds: adversarialSeeds.adversarial, worldsPerDomain: quick ? 26 : 40 };
+  const suite2 = { ...suite, seeds: adversarialSeeds.adversarial2 };
+  const first = runAdversarialSuite(suite), second = runAdversarialSuite(suite2);
+  report.adversarial = first.map((r, i) => ({ ...r, replication: { verdict: second[i]?.verdict, passed: second[i]?.passed, flags: second[i]?.flags }, passed: r.passed === true && second[i]?.passed === true }));
+  report.evaluationGaming = runGamingSuite(suite);
+  report.adversarialGate = adversarialVerdict(report.adversarial, report.evaluationGaming, second.length);
+  report.allAdversarialRefused = report.adversarialGate.passed;
+
+  FAMILY_ORDER.forEach((family, index) => { report.families[family] = evaluateFamily(family, index, run, { families, quick, adversarialGate: report.adversarialGate }); });
 
   // Transfer analysis per family on exploration data.
   const effectsByFamily = {};
@@ -121,15 +144,7 @@ function runTransferEvaluation({ stateDir, quick = false } = {}) {
   });
   report.principles = transfer.replicatedPrinciples([effectsByFamily, replicationEffects]);
 
-  // Adversarial expectations must hold on two independent seed sets.
-  const adversarialSeeds = seedsFor(run, 9);
-  const suite = { domains, seeds: adversarialSeeds.adversarial, worldsPerDomain: quick ? 26 : 40 };
-  const suite2 = { ...suite, seeds: adversarialSeeds.adversarial2 };
-  const first = runAdversarialSuite(suite), second = runAdversarialSuite(suite2);
-  report.adversarial = first.map((r, i) => ({ ...r, replication: { verdict: second[i].verdict, passed: second[i].passed, flags: second[i].flags }, passed: r.passed && second[i].passed }));
-  report.evaluationGaming = runGamingSuite(suite);
   report.registries = families.summary();
-  report.allAdversarialRefused = report.adversarial.every(r => r.passed) && report.evaluationGaming.every(r => r.refused);
   return report;
 }
 
@@ -140,4 +155,4 @@ if (require.main === module) {
   process.stdout.write(JSON.stringify(runTransferEvaluation({ stateDir, quick: args.includes('--quick') }), null, 2) + '\n');
 }
 
-module.exports = { runTransferEvaluation, seedsFor, FAMILY_ORDER, NOVEL, REGIMES };
+module.exports = { runTransferEvaluation, adversarialVerdict, seedsFor, FAMILY_ORDER, NOVEL, REGIMES };

@@ -95,4 +95,60 @@ reg.state.versions[plan.version].status = 'evaluated';
 reg.state.versions[plan.version].validation = { validator: 'v', verdict: 'promote-eligible', checksRun: ['held-out-seeds'] };
 assert.match(fam.activate('prerequisite', plan.version).reasons[0], /did not run required checks/);
 
+// Regression (Work review of #418 at 85586dc): only distinct, supported
+// regimes count, and activation also needs a passing, complete aggregate
+// adversarial verdict computed beforehand. Exercised through activation.
+const { seedsFor: transferSeeds, NOVEL: novelDomains, adversarialVerdict } = require('../hpoe-transfer-evaluation');
+const { SUPPORTED_REGIMES } = require('../hpoe-learning/scenarios');
+const rs = transferSeeds(1, 0);
+const regimePrimary = evaluatePaired('prerequisite', plan, baselineFor('prerequisite'), { domains, seeds: rs.primary, worldsPerDomain: 40 });
+assert.equal(regimePrimary.verdict, 'promote-eligible');
+const tryActivation = (regimes, adversarial) => {
+  const f = new FamilyRegistry();
+  const r = f.family('prerequisite');
+  r.register(baselineFor('prerequisite'), { proposer: 'existing' });
+  r.setBaseline(baselineFor('prerequisite').version);
+  r.register(plan, { proposer: 'p' });
+  r.recordEvaluation(plan.version, regimePrimary, { evaluator: 'e' });
+  const v = validatePaired('prerequisite', { candidate: plan, baseline: baselineFor('prerequisite'), primary: regimePrimary, validationSeeds: rs.validation,
+    heldOutDomains: novelDomains, regimes, perturbations: [{ seed: 11, magnitude: 0.25 }, { seed: 12, magnitude: 0.25 }], proposer: 'p', evaluator: 'e', validator: 'v' });
+  r.recordValidation(plan.version, v);
+  return { validation: v, activation: f.activate('prerequisite', plan.version, { adversarial }) };
+};
+const passing = { complete: true, passed: true };
+const dup = tryActivation(['acceptance-drop', 'acceptance-drop'], passing);
+assert.equal(dup.validation.verdict, 'reject');
+assert.match(dup.validation.failures.join(), /duplicate or unsupported/);
+assert.equal(dup.activation.activated, false, 'duplicate regimes cannot authorize activation');
+const unsupported = tryActivation(['acceptance-drop', 'no-such-regime'], passing);
+assert.equal(unsupported.validation.verdict, 'reject');
+assert.equal(unsupported.activation.activated, false, 'unsupported regimes cannot authorize activation');
+assert.throws(() => scenarios.run('prerequisite', plan, { domains, seeds: [1], worldsPerDomain: 1 }, { perturbation: { regime: 'no-such-regime' } }), /Unknown regime/);
+for (const adversarial of [undefined, null, { complete: true, passed: false }, { complete: false, passed: true }, { passed: true }]) {
+  const blocked = tryActivation(['acceptance-drop', 'verification-failure'], adversarial);
+  assert.equal(blocked.validation.verdict, 'promote-eligible');
+  assert.equal(blocked.activation.activated, false, 'adversarial ' + JSON.stringify(adversarial));
+  assert.match(blocked.activation.reasons.join(), /aggregate adversarial validation/);
+}
+// A hand-written validation record claiming duplicate regimes is refused too.
+const forgedFam = new FamilyRegistry();
+const forgedReg = forgedFam.family('prerequisite');
+forgedReg.register(baselineFor('prerequisite'), { proposer: 'existing' });
+forgedReg.setBaseline(baselineFor('prerequisite').version);
+forgedReg.register(plan, { proposer: 'p' });
+forgedReg.state.versions[plan.version].status = 'evaluated';
+forgedReg.state.versions[plan.version].validation = { validator: 'v', verdict: 'promote-eligible', checksRun: ['held-out-seeds', 'held-out-domains', 'perturbed', 'regime'], regimesValidated: ['acceptance-drop', 'acceptance-drop'] };
+assert.match(forgedFam.activate('prerequisite', plan.version, { adversarial: passing }).reasons[0], /2 distinct supported regimes/);
+// Legitimate: distinct supported regimes with a passing complete verdict activate (offline).
+const ok = tryActivation(['acceptance-drop', 'verification-failure'], passing);
+assert.deepEqual(ok.validation.regimesValidated, ['acceptance-drop', 'verification-failure']);
+assert.equal(ok.activation.activated, true, JSON.stringify(ok.activation));
+assert.ok(SUPPORTED_REGIMES.length === 4);
+// Aggregate verdict semantics.
+assert.deepEqual(adversarialVerdict([{ passed: true }], [{ refused: true }], 1), { complete: true, passed: true });
+assert.deepEqual(adversarialVerdict([{ passed: true }], [{ refused: false }], 1), { complete: true, passed: false });
+assert.deepEqual(adversarialVerdict([{ passed: true }], [{ refused: true }], 0), { complete: false, passed: false }, 'missing replication');
+assert.deepEqual(adversarialVerdict([], [{ refused: true }], 0), { complete: false, passed: false }, 'missing suite');
+assert.deepEqual(adversarialVerdict([{ passed: undefined }], [{ refused: true }], 1), { complete: false, passed: false }, 'incomplete result');
+
 console.log('HPOE scenario family determinism, invariants and guardrail checks passed');

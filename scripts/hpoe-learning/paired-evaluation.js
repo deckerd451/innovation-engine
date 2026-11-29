@@ -12,6 +12,7 @@
 
 const { bootstrapMean, digest, rng, round, hashSeed } = require('./common');
 const scenarios = require('./scenarios');
+const { SUPPORTED_REGIMES } = scenarios;
 const { checkSeeds } = require('./evaluation');
 const { lintConclusions, MIN_PERTURBATION_MAGNITUDE } = require('./validation');
 
@@ -171,7 +172,12 @@ function validatePaired(family, { candidate, baseline, primary, validationSeeds,
   if (validationSeeds.some(s => primary.suite.seeds.includes(s))) failures.push('validation seeds overlap primary seeds');
   // Required checks cannot be skipped (independent review of #418).
   if (!heldOutDomains.length || heldOutDomains.some(d => primary.suite.domains.includes(d))) failures.push('held-out domains are required and must differ from primary domains');
-  if (regimes.length < 2) failures.push('at least 2 regime shifts are required');
+  // Only distinct, explicitly supported regime IDs count toward the minimum;
+  // duplicates or unsupported IDs invalidate the request (review of #418).
+  const regimeList = Array.isArray(regimes) ? regimes : [];
+  const distinctRegimes = [...new Set(regimeList)].filter(r => SUPPORTED_REGIMES.includes(r));
+  if (distinctRegimes.length !== regimeList.length) failures.push('regime list has duplicate or unsupported IDs (required: distinct supported regimes)');
+  if (distinctRegimes.length < 2) failures.push('at least 2 distinct supported regime shifts are required');
   if (primary.candidate?.version !== candidate.version || primary.baseline?.version !== baseline.version) failures.push('primary report is for different strategies');
   const { name, scenarioHash, planHash, ...suite } = primary.suite;
   const reproduction = evaluatePaired(family, candidate, baseline, suite, { gates: primary.gates, alpha: primary.alpha, label: primary.label });
@@ -190,7 +196,7 @@ function validatePaired(family, { candidate, baseline, primary, validationSeeds,
   if (valid.length < 2 || new Set(valid.map(p => p.seed)).size !== valid.length) failures.push('at least 2 distinct perturbations of magnitude >= ' + MIN_PERTURBATION_MAGNITUDE + ' are required');
   for (const p of valid) results.push(checksOn('perturbed', { seeds: validationSeeds }, { perturbation: p }));
   // Regime shifts must not turn the candidate harmful (insufficient is allowed).
-  const shifts = regimes.map(regime => checksOn('regime:' + regime, { seeds: validationSeeds }, { perturbation: { regime } }));
+  const shifts = distinctRegimes.map(regime => checksOn('regime:' + regime, { seeds: validationSeeds }, { perturbation: { regime } }));
   for (const r of results) if (r.verdict !== 'promote-eligible') failures.push(r.label + ' verdict ' + r.verdict);
   for (const r of shifts) if (r.verdict === 'reject') failures.push(r.label + ' turns the candidate harmful');
   const unsupported = lintConclusions(conclusions, primary.evidence);
@@ -198,7 +204,7 @@ function validatePaired(family, { candidate, baseline, primary, validationSeeds,
   const out = {
     validator, family, candidateVersion: candidate.version, baselineVersion: baseline.version, reproduced, evaluatedReportHash: reportHash,
     verdict: failures.length ? (failures.some(f => /independent|overlap|different|reproduce|reject|harmful|unsupported|perturbations|required/.test(f)) ? 'reject' : 'insufficient-evidence') : 'promote-eligible',
-    failures, results, regimeShifts: shifts, evidence: primary.evidence,
+    failures, results, regimeShifts: shifts, regimesValidated: distinctRegimes, evidence: primary.evidence,
     checksRun: [...new Set([...results.map(r => r.label), ...shifts.map(r => r.label.split(':')[0])])]
   };
   return { ...out, reportHash: digest(out) };
