@@ -636,6 +636,7 @@ function renderDailyBriefBlock(brief, excludePersonId = null) {
     // assets/js/intelligence/evidence-adapter.js.
     { key: 'capability_evidence',   title: 'Capability Memory',     icon: '🧭' },
     { key: 'needs_and_offers',      title: 'Your requests and offers', icon: '🤝' },
+    { key: 'completed_work',        title: 'Work you finished',     icon: '✅' },
   ];
 
   const wrapper = document.createElement('div');
