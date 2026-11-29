@@ -54,7 +54,7 @@ assert.equal(episodesFromSnapshot([row(6, { initiatorRef: '123e4567-e89b-12d3-a4
 assert.equal(episodesFromSnapshot([row(7, { initiatorRef: 'member-a7' })], options).excluded.invalidRow, 1);
 
 // Episodes satisfy the memory's validation and pattern recognition's outcome.
-const memory = new ExperienceMemory({ minCohort: 1 });
+const memory = new ExperienceMemory({ minCohort: 2 });
 assert.equal(memory.record(episodes).accepted, 5);
 assert.equal(analyze(memory.query({ provenance: 'synthetic', now }), { minSupport: 1 }).length > 0, true);
 
