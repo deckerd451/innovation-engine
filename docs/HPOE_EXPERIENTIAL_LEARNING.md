@@ -22,7 +22,7 @@ Run: `node scripts/hpoe-self-improvement.js [--rounds N] [--state DIR] [--quick]
 
 | Module | Responsibility |
 | --- | --- |
-| `experience-memory.js` | Persistent episode store. Allowlisted structured fields only (free text rejected), salted-hash participant pseudonyms, required learning consent with expiry, withdrawal that deletes all of a participant's episodes and tombstones them against re-import, physical purge of expired consent, single-provenance queries, cohort suppression, and a hash-chained mutation log that detects tampering. `consented-real` records are refused unless a store is explicitly opened for them; no caller in this repository does so. |
+| `experience-memory.js` | Persistent episode store. Allowlisted structured fields only (free text rejected), salted-hash participant pseudonyms, required learning consent with expiry, withdrawal that deletes all of a participant's episodes and tombstones them against re-import, physical purge of expired consent, single-provenance queries, cohort suppression, and a hash-chained mutation log that detects tampering. `consented-real` records are refused unless a store is explicitly opened for them: on record, query/aggregate **and reopen** (a default reopen of a file holding real rows is refused), with the opt-in fixed at construction. Query results are detached copies and every save revalidates all stored episodes, so nothing outside the allowlist can persist. Aggregates suppress small funnel cells as well as small cohorts (see below). No caller in this repository opens a store for real data. |
 | `strategies.js` | Versioned, content-addressed strategies: a declarative parameter set around the real `compose()` planner (learner slot, team cap, scoped hold policy, authorized reuse, minimum coverage, invitation breadth). Strategies return decisions; they never send invitations. Includes the baseline (current planner behaviour) and an engagement-maximizing negative control. |
 | `patterns.js` | Recognizes successful/unsuccessful patterns as domain-stratified risk differences with Bonferroni-adjusted intervals and minimum support. Detects Simpson's-paradox reversals. Outcome = at least one **independently confirmed** developmental outcome; acceptances and self-reports do not count. Results are labelled associations, never causal. |
 | `strategy-learner.js` | Maps conclusive patterns to parameter changes, each citing its pattern and interval. Changes are limited to the subset the evidence was measured in. Proposes one candidate per change plus their combination. Cannot evaluate or activate. |
@@ -104,3 +104,64 @@ See `docs/HPOE_EXPERIENCE_DATA_CONTRACT.md` (proposed, awaiting Work) and `docs/
 1. A reviewed migration and RLS-protected table for learning-consented, de-identified episodes, written only from the existing confirmation and reuse-report flows, with withdrawal cascading from existing consent withdrawal.
 2. A trusted read-only adapter emitting the `experience-memory` episode shape with `provenance: 'consented-real'`. The adapter needs schema agreement with the P1 propagation owner.
 3. Pre-registered evaluation of an offline-validated strategy against real episodes, with cohort suppression, before any production planner change.
+
+
+## Privacy remediation after Work's review of #407 (2026-11-29)
+
+Work independently reproduced two defects in `ExperienceMemory` at `0b465f67`. Both are fixed, and each has a regression test in `scripts/tests/test-hpoe-learning-memory.js`.
+
+1. **Consented-real opt-in was enforced only by `record()`.** A store written with the opt-in could be reopened with defaults and queried for consented-real rows.
+   - Reopening is now refused if the file holds consented-real records, unless the opt-in is the literal `true`. A default store never holds real rows in memory.
+   - `query()` and `aggregate()` refuse the consented-real provenance without the opt-in.
+   - The opt-in is a read-only property fixed at construction.
+2. **`query()` returned live references.** Mutating a returned row and then making an ordinary write persisted a field outside the allowlist, under a valid log digest.
+   - `query()` now returns detached copies.
+   - Independently, every save revalidates every stored episode against the allowlist and writes nothing on failure.
+   - Every load does the same, so a file rewritten with a disallowed field and a recomputed unkeyed digest chain is refused.
+
+**Boundaries verified by tests:**
+- Default reopen, a truthy-but-not-`true` opt-in, query, aggregate and later toggling of the opt-in all refuse consented-real access.
+- Synthetic and real rows are never mixed.
+- Mutation of query results, mutation of internal state, and forged files cannot persist disallowed fields.
+- The existing withdrawal, expiry, tamper and integrity-key checks still pass.
+
+3. **Serialization hooks could add fields after validation** (Codex review at `bd2058b`). A `toJSON` on an internal episode, nested object or prototype could add a field outside the allowlist after the in-memory check, and `save()` then wrote it to disk.
+   - `save()` now serializes once, so every `toJSON` hook, accessor and proxy has already run. It parses that text back into plain data and validates the parsed form: the episode allowlist, the top-level structure, tombstones, count-only log details, the hash chain and the content digest. It then writes **that same text**.
+   - On any failure nothing is written, and memory rolls back to the last validated state, so memory and disk stay consistent and free of hooks.
+   - Regression tests cover:
+     - hooks on episodes, participants, consent, stages, features, the state root, the episodes array, log entries and tombstones
+     - accessors and proxies
+     - the withdraw and purge paths
+     - in-memory stores
+
+4. **Consent expiry integrity** (Codex review at `e538301`). `record()` validated the caller's object but stored its serialized form, so a `toJSON` hook or accessor could extend `consent.expiresAt` after validation.
+   - Input is now copied as plain data first.
+   - Serialization hooks (own or inherited), accessors, hidden or symbol properties and custom prototypes are refused.
+   - The copy is then validated and stored exactly, so the expiry that was checked is the expiry committed.
+5. **Atomic rollback** (Codex review at `e538301`). A failure during digest computation, which happens before `save()`'s own rollback, left a new episode in memory while disk was unchanged.
+   - `record()`, `withdraw()` and `purgeExpired()` are now all-or-nothing: any failure restores the last validated state.
+   - The fix also closed an adjacent gap found while testing: a failure while writing the file now rolls back too, because memory is committed only after the write succeeds.
+
+6. **An invalid date in `purgeExpired()` deleted every record.** Before this fix, an unparseable `now` (NaN) removed every episode.
+   - `purgeExpired()` and `query()` now reject any invalid instant before any state change.
+   - Accepted values are a strict ISO 8601 UTC timestamp with `Z`, or finite epoch milliseconds.
+8. **Stale rollback snapshot after reload** (Work review at `ec02b6c`, still present at `06c32f2`, fixed in `8e6ed79`). `load()` replaced the state without updating the rollback snapshot. After an updated store was reloaded, a rejected write rolled memory back to the older state, and the next write overwrote newer valid contents on disk. Every successful load now sets the snapshot; a failed load changes neither the state nor the snapshot.
+7. **A bounded consistency review found one related consent-integrity defect.**
+   - Episode `recordedAt` and `consent.expiresAt` were accepted in any format `Date.parse` understands.
+   - That included zone-less forms, which are read in *local* time, so a consent expiry depended on the server's time zone. It also included invalid dates that roll over (2026-02-30 became 2 March).
+   - Both fields now require strict ISO 8601 UTC. Every caller in the repository already uses `toISOString()` output.
+   - The other invariants were reviewed and found intact: input validated before state changes; atomic `record`, `withdraw` and `purgeExpired`; memory and disk consistent; last valid state preserved on failure.
+
+### Small-cell suppression: assessment and change
+
+Work noted that a minimum *total* cohort does not hide small funnel counts. For example, 12 episodes with `reuseReported` = 1 would reveal one person's outcome.
+
+`aggregate()` now releases a stage count only if both the count and its complement (episodes in the cohort that did not reach the stage) are at least `minCohort`. Otherwise the cell is `null` and listed in `suppressedCells`. Zero counts are suppressed too, because "nobody" is also disclosive. `minCohort` must be an integer of at least 2; the default is 10, matching `HPE_OUTCOME_PROTOCOL.md`.
+
+**What this does not solve.** Per-query suppression cannot prevent differencing. Two overlapping queries can be subtracted to recover a suppressed cell, for example the same cohort at two `now` values a day apart, or with and without a `domain` filter. The memory has no consented-real caller and remains offline. Before any real-mode release, the following would also be needed:
+- a reviewed release process that fixes the query set in advance (for example, preregistered windows only)
+- tracking of released cells, with secondary suppression across overlapping cohorts
+- disclosure review by a steward, as `HPE_OUTCOME_PROTOCOL.md` already requires for small cells and overlapping cohorts
+- consideration of noise addition, if repeated releases are expected
+
+Nothing here enables research or changes production behaviour.
