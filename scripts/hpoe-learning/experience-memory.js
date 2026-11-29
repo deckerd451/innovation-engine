@@ -13,8 +13,17 @@
 //   a salted-hash tombstone, so the same participant cannot be re-imported.
 // - Synthetic and consented-real provenance are never mixed in one query, and
 //   consented-real records are refused unless the caller opts in explicitly
-//   (no caller in this repository does).
-// - Aggregates below a minimum cohort size are suppressed.
+//   (no caller in this repository does). The opt-in is enforced on every
+//   path: record(), query()/aggregate(), and reopening a store from disk, which
+//   is refused if the file holds consented-real records (Work review of #407).
+// - query() returns detached copies, and every save revalidates every stored
+//   episode against the allowlist, so a field outside it can never persist
+//   (Work review of #407).
+// - Aggregates are suppressed below a minimum cohort, and so is every funnel
+//   cell (and its complement) below the minimum, so a small count cannot be
+//   read from an otherwise large cohort. Per-query suppression does not stop
+//   differencing across overlapping queries; real-mode use needs a reviewed
+//   release process (see docs).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -30,6 +39,8 @@ const EPISODE_KEYS = new Set(['id', 'recordedAt', 'provenance', 'domain', 'strat
 const CONSENT_KEYS = new Set(['learning', 'expiresAt', 'recordRef']);
 const PARTICIPANT_KEYS = new Set(['ref', 'role', 'invited', 'accepted', 'developmentalOutcome', 'confirmation']);
 const TOKEN = /^[a-z0-9][a-z0-9-]{2,63}$/;
+const REAL_REFUSED = 'consented-real experience requires an explicitly enabled, reviewed production adapter';
+const detach = value => JSON.parse(JSON.stringify(value));
 const VERSION = /^[a-z0-9][a-z0-9.@-]{2,95}$/;
 
 function fail(message) { throw new TypeError('Experience rejected: ' + message); }
@@ -53,7 +64,7 @@ function validateEpisode(episode, { allowConsentedReal }) {
   if (!TOKEN.test(episode.id || '')) fail('id must be an opaque token');
   if (!PROVENANCE.has(episode.provenance)) fail('unknown provenance');
   if (episode.provenance === 'consented-real' && allowConsentedReal !== true) {
-    fail('consented-real experience requires an explicitly enabled, reviewed production adapter');
+    fail(REAL_REFUSED);
   }
   if (!TOKEN.test(episode.domain || '')) fail('domain must be a token');
   if (!VERSION.test(episode.strategyVersion || '')) fail('strategyVersion must be a version token');
@@ -91,7 +102,9 @@ class ExperienceMemory {
   constructor({ file, allowConsentedReal = false, minCohort = 10, integrityKey } = {}) {
     this.file = file || null;
     this.integrityKey = integrityKey || null;
-    this.allowConsentedReal = allowConsentedReal === true;
+    // Fixed at construction: the opt-in cannot be switched on afterwards.
+    Object.defineProperty(this, 'allowConsentedReal', { value: allowConsentedReal === true, writable: false, enumerable: true, configurable: false });
+    if (!Number.isInteger(minCohort) || minCohort < 2) throw new TypeError('minCohort must be an integer >= 2');
     this.minCohort = minCohort;
     this.state = { schema: SCHEMA, salt: randomBytes(16).toString('hex'), episodes: [], tombstones: [], log: [] };
     if (this.file && fs.existsSync(this.file)) this.load();
@@ -119,16 +132,32 @@ class ExperienceMemory {
     if (data.log[data.log.length - 1].stateDigest !== this.contentDigest(data)) {
       throw new Error('Experience memory contents do not match the log');
     }
+    // Reopening is gated like recording: a store holding consented-real
+    // records cannot be opened without the explicit opt-in, so a default
+    // reopen never holds real rows in memory at all.
+    if (!this.allowConsentedReal && data.episodes.some(episode => episode.provenance === 'consented-real')) {
+      throw new Error('Experience memory holds consented-real records; ' + REAL_REFUSED);
+    }
+    // Every stored episode must still satisfy the allowlist.
+    for (const episode of data.episodes) validateEpisode(episode, { allowConsentedReal: this.allowConsentedReal });
     this.state = data;
   }
 
+  // Revalidate everything before persisting, whatever path changed the state.
+  assertStorable() {
+    for (const episode of this.state.episodes) validateEpisode(episode, { allowConsentedReal: this.allowConsentedReal });
+  }
+
   save() {
+    this.assertStorable();
     if (!this.file) return;
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     const temp = this.file + '.' + process.pid + '.tmp';
     fs.writeFileSync(temp, JSON.stringify(this.state) + '\n', { mode: 0o600 });
     fs.renameSync(temp, this.file);
   }
+
+  episodeIds() { return this.state.episodes.map(episode => episode.id); }
 
   append(action, detail) {
     const previous = this.state.log.length ? this.state.log[this.state.log.length - 1].hash : 'genesis';
@@ -185,19 +214,31 @@ class ExperienceMemory {
 
   query({ provenance, now, domain } = {}) {
     if (!PROVENANCE.has(provenance)) throw new TypeError('query requires a single provenance');
+    if (provenance === 'consented-real' && !this.allowConsentedReal) throw new TypeError(REAL_REFUSED);
     const at = typeof now === 'number' ? now : Date.parse(now);
     if (!Number.isFinite(at)) throw new TypeError('query requires now');
-    return this.state.episodes.filter(episode => episode.provenance === provenance &&
+    // Detached copies: mutating a result can never reach stored state.
+    return detach(this.state.episodes.filter(episode => episode.provenance === provenance &&
       Date.parse(episode.consent.expiresAt) > at && Date.parse(episode.recordedAt) <= at &&
-      (!domain || episode.domain === domain));
+      (!domain || episode.domain === domain)));
   }
 
   // Cohort-suppressed counts; never returns individual episodes.
   aggregate(options) {
     const episodes = this.query(options);
     if (episodes.length < this.minCohort) return { suppressed: true, minCohort: this.minCohort };
-    const funnel = Object.fromEntries(STAGES.map(stage => [stage, episodes.filter(episode => episode.stages[stage]).length]));
-    return { suppressed: false, episodes: episodes.length, funnel };
+    // Per-cell suppression: a stage count is released only if both it and its
+    // complement (episodes that did not reach the stage) meet the minimum;
+    // otherwise the cell is null, since the complement of a small cell reveals
+    // it just as well. Zero is a count too, so 0 is also suppressed.
+    const funnel = {}, suppressedCells = [];
+    for (const stage of STAGES) {
+      const count = episodes.filter(episode => episode.stages[stage]).length;
+      const releasable = count >= this.minCohort && episodes.length - count >= this.minCohort;
+      funnel[stage] = releasable ? count : null;
+      if (!releasable) suppressedCells.push(stage);
+    }
+    return { suppressed: false, episodes: episodes.length, funnel, suppressedCells, minCohort: this.minCohort };
   }
 
   digest() { return this.contentDigest(); }

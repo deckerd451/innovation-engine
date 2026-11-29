@@ -51,7 +51,10 @@ assert.throws(() => memory.record(episode('ep-one', ['z-ref'])), /duplicate/);
 assert.equal(memory.aggregate({ provenance: 'synthetic', now }).episodes, 3);
 assert.equal(memory.aggregate({ provenance: 'synthetic', now, domain: 'adult-education' }).suppressed, true);
 assert.throws(() => memory.query({ now }), /single provenance/);
-assert.equal(memory.query({ provenance: 'consented-real', now }).length, 0);
+assert.throws(() => memory.query({ provenance: 'consented-real', now }), /consented-real/, 'default store cannot query consented-real');
+assert.throws(() => memory.aggregate({ provenance: 'consented-real', now }), /consented-real/);
+assert.throws(() => { memory.allowConsentedReal = true; }, TypeError, 'opt-in cannot be switched on later');
+assert.equal(memory.allowConsentedReal, false);
 
 // Withdrawal removes every episode involving the participant, persists, and
 // blocks re-import of that participant.
@@ -100,6 +103,63 @@ const keyed = path.join(dir, 'keyed.json');
 new ExperienceMemory({ file: keyed, integrityKey: 'operator-held-key' }).record(episode('ep-k', ['k1-ref', 'k2-ref']));
 assert.equal(new ExperienceMemory({ file: keyed, integrityKey: 'operator-held-key' }).query({ provenance: 'synthetic', now }).length, 1);
 assert.throws(() => new ExperienceMemory({ file: keyed }), /chain is broken/);
+
+// Regression (Work review of #407, defect 1): the consented-real opt-in is
+// enforced when a store is reopened, not only when records are written.
+const realFile = path.join(dir, 'real.json');
+const realWriter = new ExperienceMemory({ file: realFile, allowConsentedReal: true, minCohort: 3 });
+realWriter.record([episode('ep-rr1', ['r1-ref', 'r2-ref'], { provenance: 'consented-real', consent: { learning: true, expiresAt: '2027-01-01T00:00:00Z', recordRef: 'consent-777' } }), episode('ep-rs1', ['r3-ref', 'r4-ref'])]);
+assert.throws(() => new ExperienceMemory({ file: realFile }), /holds consented-real records/, 'default reopen refused');
+assert.throws(() => new ExperienceMemory({ file: realFile, allowConsentedReal: 'yes' }), /holds consented-real records/, 'only literal true opts in');
+const realReader = new ExperienceMemory({ file: realFile, allowConsentedReal: true });
+assert.deepEqual(realReader.query({ provenance: 'consented-real', now }).map(e => e.id), ['ep-rr1']);
+assert.deepEqual(realReader.query({ provenance: 'synthetic', now }).map(e => e.id), ['ep-rs1'], 'never mixed');
+
+// Regression (Work review of #407, defect 2): query() results are detached,
+// and nothing outside the allowlist can persist through any later write.
+const isoFile = path.join(dir, 'iso.json');
+const iso = new ExperienceMemory({ file: isoFile, minCohort: 3 });
+iso.record([episode('ep-i1', ['i1-ref', 'i2-ref']), episode('ep-i2', ['i3-ref', 'i4-ref'])]);
+const rows = iso.query({ provenance: 'synthetic', now });
+rows[0].description = 'Help Alice with her private plan';
+rows[0].participants[0].name = 'Alice Smith';
+rows[0].features.note = 'free text';
+rows[0].stages.reuseReported = 'yes';
+iso.record(episode('ep-i3', ['i5-ref', 'i6-ref']));
+const isoDisk = fs.readFileSync(isoFile, 'utf8');
+for (const leaked of ['description', 'Alice', 'free text', '"note"', '"name"']) assert.ok(!isoDisk.includes(leaked), 'persisted outside allowlist: ' + leaked);
+const fresh = new ExperienceMemory({ file: isoFile, minCohort: 3 }).query({ provenance: 'synthetic', now });
+assert.deepEqual(fresh.map(e => e.id), ['ep-i1', 'ep-i2', 'ep-i3']);
+assert.ok(fresh.every(e => !('description' in e) && e.stages.reuseReported === false));
+// Even a direct mutation of internal state cannot be saved: every save
+// revalidates every stored episode, and the file is left unchanged.
+const before = fs.readFileSync(isoFile, 'utf8');
+iso.state.episodes[0].description = 'smuggled';
+assert.throws(() => iso.record(episode('ep-i4', ['i7-ref', 'i8-ref'])), /unknown field description/);
+assert.equal(fs.readFileSync(isoFile, 'utf8'), before, 'nothing written');
+// A file rewritten with a disallowed field and a recomputed (unkeyed) digest
+// chain passes the integrity check but is still refused on load.
+const forged = new ExperienceMemory({ minCohort: 3 });
+forged.record(episode('ep-f1', ['f1-ref', 'f2-ref']));
+forged.state.episodes[0].description = 'smuggled';
+forged.append('record', { accepted: 0 });
+fs.writeFileSync(isoFile, JSON.stringify(forged.state));
+assert.throws(() => new ExperienceMemory({ file: isoFile, minCohort: 3 }), /unknown field description/);
+assert.throws(() => new ExperienceMemory({ minCohort: 1 }), /minCohort/);
+
+// Per-cell suppression: a small stage count (or a small complement) is not
+// released even when the cohort as a whole meets the minimum.
+const cells = new ExperienceMemory({ minCohort: 3 });
+const stagesAt = n => Object.fromEntries(['proposed', 'invited', 'accepted', 'jointActionConfirmed', 'outcomeConfirmed', 'reuseReported'].map((k, i) => [k, i < n]));
+cells.record([1, 2, 3, 4, 5, 6, 7].map(i => episode('ep-c' + i, ['c' + i + 'a-ref', 'c' + i + 'b-ref'], { stages: stagesAt(i === 1 ? 6 : i <= 4 ? 4 : 3) })));
+const agg = cells.aggregate({ provenance: 'synthetic', now });
+assert.equal(agg.suppressed, false);
+assert.equal(agg.episodes, 7);
+assert.equal(agg.funnel.proposed, null, 'complement 0 suppressed');
+assert.equal(agg.funnel.jointActionConfirmed, 4, 'count 4 and complement 3 released');
+assert.equal(agg.funnel.outcomeConfirmed, null, 'count 1 suppressed');
+assert.equal(agg.funnel.reuseReported, null, 'count 1 suppressed');
+assert.deepEqual(agg.suppressedCells, ['proposed', 'invited', 'accepted', 'outcomeConfirmed', 'reuseReported']);
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('HPOE experiential memory privacy, consent, withdrawal and integrity checks passed');
