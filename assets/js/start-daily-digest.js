@@ -155,7 +155,7 @@ function _getConciergeCandidate(brief, profile) {
  */
 async function _loadBriefEngine() {
   if (!_briefEnginePromise) {
-    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=home-community-20261027';
+    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=nearify-gate-20261129';
     _briefEnginePromise = import(url).catch(err => {
       _briefEnginePromise = null;   // allow retry
       throw err;
@@ -632,6 +632,12 @@ function renderDailyBriefBlock(brief, excludePersonId = null) {
     { key: 'people_worth_knowing',  title: 'People to meet',         icon: '👥' },
     { key: 'signals_moving',        title: 'Recently Active',       icon: '⚡' },
     { key: 'your_pattern',          title: 'Your Pattern (this device)', icon: '📊' },
+    // Labelled by evidence level (self-reported vs verified); see
+    // assets/js/intelligence/evidence-adapter.js.
+    { key: 'capability_evidence',   title: 'Capability Memory',     icon: '🧭' },
+    { key: 'needs_and_offers',      title: 'Your requests and offers', icon: '🤝' },
+    { key: 'completed_work',        title: 'Work you finished',     icon: '✅' },
+    { key: 'collaboration',         title: 'Your collaborations',   icon: '🧩' },
   ];
 
   const wrapper = document.createElement('div');

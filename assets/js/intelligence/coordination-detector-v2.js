@@ -333,88 +333,12 @@ export class CoordinationDetectorV2 {
    * Detect momentum shifts with timing analysis
    */
   async detectMomentumShifts(profile, context, signals) {
-    const moments = [];
-    const recentCutoff = new Date(Date.now() - this.recentActivityWindow * 24 * 60 * 60 * 1000);
-    const olderCutoff = new Date(Date.now() - (this.recentActivityWindow * 2) * 24 * 60 * 60 * 1000);
-    
-    // Check project momentum for user's projects
-    for (const projectId of context.projectIds || []) {
-      // Count recent vs older activity
-      // Note: Uses generated column project_id (from details->>'project_id')
-      const { data: recentActivity, error: recentError } = await window.supabase
-        .from('activity_log')
-        .select('id, action_type, created_at')
-        .eq('project_id', projectId)
-        .gte('created_at', recentCutoff.toISOString());
-      
-      if (recentError) {
-        console.warn(`⚠️ Momentum detection query failed for project ${projectId}:`, recentError.message);
-        continue;
-      }
-      
-      const { data: olderActivity, error: olderError } = await window.supabase
-        .from('activity_log')
-        .select('id')
-        .eq('project_id', projectId)
-        .gte('created_at', olderCutoff.toISOString())
-        .lt('created_at', recentCutoff.toISOString());
-      
-      if (olderError) {
-        console.warn(`⚠️ Momentum detection query failed for project ${projectId}:`, olderError.message);
-        continue;
-      }
-      
-      const recentCount = recentActivity?.length || 0;
-      const olderCount = olderActivity?.length || 0;
-      
-      // Log query result (one-time per project)
-      if (recentCount > 0 || olderCount > 0) {
-        console.log(`📊 activity_log query ok for project ${projectId.slice(0, 8)}..., recent=${recentCount}, older=${olderCount}`);
-      }
-      
-      // Detect momentum shift (activity doubled)
-      if (recentCount >= 5 && recentCount >= olderCount * 1.5) {
-        const { data: project } = await window.supabase
-          .from('projects')
-          .select('id, title, description')
-          .eq('id', projectId)
-          .single();
-        
-        if (project) {
-          const reasons = [];
-          
-          // Timing reason
-          reasons.push(`Activity increased ${Math.round((recentCount / Math.max(olderCount, 1)) * 100)}% in last ${this.recentActivityWindow} days`);
-          
-          // Momentum reason
-          reasons.push(`${recentCount} recent actions`);
-          
-          // Why now reason
-          reasons.push('Momentum building - time to engage');
-          
-          moments.push({
-            suggestion_type: 'coordination',
-            subtype: 'momentum_shift',
-            target_id: projectId,
-            score: 65 + Math.min(recentCount * 3, 30),
-            why: reasons,
-            source: 'coordination',
-            data: {
-              suggestionType: 'project',
-              title: project.title,
-              description: project.description,
-              action: 'Check In',
-              message: `"${project.title}" gaining momentum`,
-              detail: `Activity accelerating - ${recentCount} actions in ${this.recentActivityWindow} days`,
-              recent_activity: recentCount,
-              growth_rate: Math.round((recentCount / Math.max(olderCount, 1)) * 100)
-            }
-          });
-        }
-      }
-    }
-    
-    return moments;
+    // Disabled: momentum shifts were counted from activity_log, a
+    // self-authored client log whose rows have not been reliably bound to
+    // their author. Untrusted rows must not produce recommendations.
+    // Re-enable only from a trusted source, such as
+    // project_tasks.completed_at.
+    return [];
   }
 
   /**
