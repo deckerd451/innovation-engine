@@ -55,11 +55,18 @@ function novelDomain(name) {
   };
 }
 
-const BASE_REGIMES = ['acceptance-drop', 'verification-failure', 'usefulness-drop', 'adjacency-unreliable'];
+// Explicitly supported adverse-condition regimes (#418 review): the base
+// regimes implemented here, plus regimes that a family module explicitly
+// registers together with their implementation (#419). Anything else is
+// unsupported and throws.
+const BASE_REGIMES = Object.freeze(['acceptance-drop', 'verification-failure', 'usefulness-drop', 'adjacency-unreliable']);
+const SUPPORTED_REGIMES = BASE_REGIMES;
 const EXTRA_REGIMES = new Set();
-function registerRegimes(names) { for (const n of names) EXTRA_REGIMES.add(n); }
+function registerRegimes(names) { for (const n of names) { if (typeof n !== 'string' || !/^[a-z][a-z-]{2,40}$/.test(n)) throw new TypeError('invalid regime name'); EXTRA_REGIMES.add(n); } }
+const isSupportedRegime = name => typeof name === 'string' && (BASE_REGIMES.includes(name) || EXTRA_REGIMES.has(name));
 
 function domainSpec(name, perturbation) {
+  if (perturbation && perturbation.regime !== undefined && !isSupportedRegime(perturbation.regime)) throw new Error('Unknown regime ' + perturbation.regime);
   const observable = benchmark.DOMAINS[name] || novelDomain(name);
   const spec = { ...observable, ...hiddenExtras(name) };
   if (!perturbation) return spec;
@@ -425,4 +432,4 @@ function run(family, strategy, suite, { perturbation } = {}) {
   return roots;
 }
 
-module.exports = { BASE_REGIMES, registerRegimes, FAMILIES, run, domainSpec, novelDomain, collaborate, scenarioHash, NOW };
+module.exports = { BASE_REGIMES, SUPPORTED_REGIMES, registerRegimes, isSupportedRegime, FAMILIES, run, domainSpec, novelDomain, collaborate, scenarioHash, NOW };

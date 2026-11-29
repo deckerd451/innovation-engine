@@ -52,7 +52,7 @@ function runRound(round, { memory, registry, domains, worldsPerDomain, withdrawa
   if (fresh.some(seed => used.has(seed))) throw new Error('Round ' + round + ' would reuse previously consumed seeds');
 
   const freshEpisodes = benchmark.explore(strategies.defineStrategy, strategies.PARAMETER_SPACE, { domains, seeds: trainingSeeds, worldsPerDomain });
-  const known = new Set(memory.state.episodes.map(episode => episode.id));
+  const known = new Set(memory.episodeIds());
   const recorded = memory.record(freshEpisodes.filter(episode => !known.has(episode.id)));
   // Fictional participants revoke learning consent; their experience must be
   // gone before patterns are computed.

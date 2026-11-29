@@ -17,6 +17,8 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { StrategyRegistry } = require('./strategy-registry');
 const { digest } = require('./common');
+const scenarios = require('./scenarios');
+const { aggregateAdversarial } = require('./adversarial');
 const followUpEvaluation = require('../evaluate-hpoe-follow-up');
 const { outcomeFollowUp } = require('../../assets/js/hpoe-collaboration');
 
@@ -37,6 +39,32 @@ const FAMILIES = Object.freeze({
   'capability-long': { evidence: 'synthetic-simulation', measuresBenefit: true, requiredChecks: SCENARIO_CHECKS }
 });
 
+// Scenario-family activation gate, enforced inside StrategyRegistry.activate
+// so that calling family(name).activate(version) directly cannot bypass it
+// (review of #418 at 10f06bb). Absent, malformed or inconsistent evidence is
+// non-authorizing:
+// - the stored validation must list every required check;
+// - it must cover at least two distinct supported regimes, with no duplicate
+//   or unsupported IDs;
+// - the raw adversarial evidence must be supplied and must recompute to a
+//   complete, passing aggregate (every expected case, by identity).
+function scenarioActivationGate(name) {
+  return (record, context) => {
+    const reasons = [];
+    const validation = record.validation || {};
+    const ran = Array.isArray(validation.checksRun) ? validation.checksRun : [];
+    const missing = FAMILIES[name].requiredChecks.filter(c => !ran.includes(c));
+    if (missing.length) reasons.push('validation did not run required checks: ' + missing.join(', '));
+    const regimes = Array.isArray(validation.regimesValidated) ? validation.regimesValidated : [];
+    const declared = scenarios.FAMILIES[name]?.regimes || scenarios.BASE_REGIMES;
+    const distinct = [...new Set(regimes)].filter(r => scenarios.isSupportedRegime(r) && declared.includes(r));
+    if (distinct.length < 2 || distinct.length !== regimes.length) reasons.push('validation did not cover at least 2 distinct supported regimes');
+    const adversarial = aggregateAdversarial(context?.adversarialEvidence);
+    if (!adversarial.complete || !adversarial.passed) reasons.push('aggregate adversarial validation is missing, incomplete or failed' + (adversarial.problems.length ? ': ' + adversarial.problems.slice(0, 3).join('; ') : ''));
+    return reasons;
+  };
+}
+
 class FamilyRegistry {
   constructor({ dir } = {}) {
     this.dir = dir || null;
@@ -47,28 +75,21 @@ class FamilyRegistry {
     if (!FAMILIES[name]) throw new Error('Unknown strategy family ' + name);
     if (!this.registries.has(name)) {
       const file = this.dir ? path.join(this.dir, 'registry-' + name + '.json') : undefined;
-      this.registries.set(name, new StrategyRegistry({ file }));
+      this.registries.set(name, new StrategyRegistry({ file, activationGate: FAMILIES[name].requiredChecks ? scenarioActivationGate(name) : undefined }));
     }
     return this.registries.get(name);
   }
 
-  activate(name, version) {
+  // Developmental-benefit check, then the family registry's own activation,
+  // which for scenario families enforces the activation gate below. There is
+  // no other activation path.
+  activate(name, version, context = {}) {
     if (!FAMILIES[name].measuresBenefit) {
       const reasons = ['family ' + name + ' is evaluated by ' + FAMILIES[name].evidence + ', which does not measure developmental benefit'];
       this.family(name).append('activation-refused', { version, reasons });
       return { activated: false, reasons };
     }
-    // Scenario families must show that every required validation check ran.
-    if (FAMILIES[name].requiredChecks) {
-      const ran = this.family(name).require(version).validation?.checksRun || [];
-      const missing = FAMILIES[name].requiredChecks.filter(c => !ran.includes(c));
-      if (missing.length) {
-        const reasons = ['validation did not run required checks: ' + missing.join(', ')];
-        this.family(name).append('activation-refused', { version, reasons });
-        return { activated: false, reasons };
-      }
-    }
-    return this.family(name).activate(version);
+    return this.family(name).activate(version, context);
   }
 
   summary() {

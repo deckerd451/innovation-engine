@@ -37,6 +37,21 @@ assert.equal(episodes[3].participants[1].accepted, false);
 assert.equal(episodes[4].strategyVersion, 'unattributed@legacy');
 assert.equal(episodes[0].features.authorizedPredecessor, false);
 assert.equal(episodes[4].features.authorizedPredecessor, true);
+// Regression (Work review of #412 at 08ebec7): a row whose initiator and
+// invitee are the same person is rejected before any record is created, so it
+// cannot produce two "independent" confirmations, end to end through memory.
+const selfRow = (id, extra = {}) => row(id, { initiatorRef: 'fixture-member-same' + id, inviteeRef: 'fixture-member-same' + id, ...extra });
+const selfResult = episodesFromSnapshot([selfRow(90), selfRow(91, { outcome: { kind: 'asset', confirmed: true, proposerIsInitiator: false, initiatorReportedReuse: true, inviteeReportedReuse: false } }), row(92)], options);
+assert.equal(selfResult.excluded.invalidRow, 2, 'same-person rows rejected');
+assert.deepEqual(selfResult.episodes.map(e => e.id), [episodesFromSnapshot([row(92)], options).episodes[0].id], 'only the distinct-person row remains');
+assert.ok(selfResult.episodes.every(e => new Set(e.participants.map(p => p.ref)).size === e.participants.length), 'participants are distinct people');
+const e2eMemory = new ExperienceMemory({ minCohort: 2 });
+assert.equal(e2eMemory.record(selfResult.episodes).accepted, 1);
+const stored = e2eMemory.query({ provenance: 'synthetic', now });
+const independent = stored.flatMap(e => e.participants).filter(p => p.confirmation === 'independent').length;
+assert.equal(independent, 2, 'only the genuine pair contributes independent confirmations');
+assert.ok(stored.every(e => new Set(e.participants.map(p => p.ref)).size === e.participants.length));
+
 // Target-only and no arms in v1: source facts and evaluation arms are refused.
 assert.equal(episodesFromSnapshot([row(8, { followOnOf: { sourceConfirmed: true } })], options).excluded.invalidRow + episodesFromSnapshot([row(8, { followOnOf: { sourceConfirmed: true } })], options).excluded.forbiddenContent, 1);
 assert.equal(episodesFromSnapshot([row(9, { evaluationArm: 'control' })], options).excluded.invalidRow, 1);
@@ -54,17 +69,26 @@ assert.equal(episodesFromSnapshot([row(6, { initiatorRef: '123e4567-e89b-12d3-a4
 assert.equal(episodesFromSnapshot([row(7, { initiatorRef: 'member-a7' })], options).excluded.invalidRow, 1);
 
 // Episodes satisfy the memory's validation and pattern recognition's outcome.
-const memory = new ExperienceMemory({ minCohort: 1 });
+const memory = new ExperienceMemory({ minCohort: 2 });
 assert.equal(memory.record(episodes).accepted, 5);
 assert.equal(analyze(memory.query({ provenance: 'synthetic', now }), { minSupport: 1 }).length > 0, true);
 
 // Endpoint timing uses the contract's timestamps.
 const timed = (days) => row(40 + days, { acceptedAt: '2026-11-01T00:00:00Z', outcome: { kind: 'asset', confirmed: true, proposerIsInitiator: true,
   initiatorReportedReuse: true, inviteeReportedReuse: true, initiatorReuseAt: '2026-11-05T00:00:00Z', inviteeReuseAt: new Date(Date.parse('2026-11-01T00:00:00Z') + days * 86400000).toISOString() } });
-const [within, late] = episodesFromSnapshot([timed(20), timed(40)], options).episodes;
+const [within, late] = episodesFromSnapshot([timed(20), timed(40)], { ...options, now: '2026-12-15T00:00:00Z' }).episodes;
 assert.equal(within.features.jointReuseWithin30Days, true);
 assert.equal(late.features.jointReuseWithin30Days, false);
 assert.equal('jointReuseWithin30Days' in episodes[0].features, false, 'not computed without timestamps');
+
+const missingTimestamp = timed(20);
+missingTimestamp.outcome.inviteeReuseAt = null;
+const missingFlag = timed(20);
+missingFlag.outcome.inviteeReportedReuse = false;
+assert.equal('jointReuseWithin30Days' in episodesFromSnapshot([missingTimestamp], options).episodes[0].features, false);
+assert.equal('jointReuseWithin30Days' in episodesFromSnapshot([timed(40)], options).episodes[0].features, false);
+assert.equal(episodesFromSnapshot([missingFlag], options).episodes[0].features.jointReuseWithin30Days, false);
+assert.equal(episodesFromSnapshot([row(80, { createdAt: '2027-01-01T00:00:00Z' })], options).excluded.invalidRow, 1);
 
 // Pair consent: either member lacking valid consent excludes the episode.
 const lacking = [
@@ -97,6 +121,10 @@ for (const bad of ['123e4567-e89b-12d3-a456-426614174000', '123e4567e89b12d3a456
   'urn:uuid:123e4567-e89b-12d3-a456-426614174000', 'fixture-member', 'hpv2_person_' + hex('a'), 'hpv1_collab_' + hex('a'), 'hpv1_person_' + hex('A')]) {
   assert.equal(episodesFromSnapshot(snapshot([realRow(31, { initiatorRef: bad })]), { ...options, mode: 'consented-real', key }).excluded.invalidRow, 1, bad);
 }
+// The same-person check also applies to pre-pseudonymized consented-real rows.
+const realSelf = realRow(34);
+realSelf.inviteeRef = realSelf.initiatorRef;
+assert.equal(episodesFromSnapshot(snapshot([realSelf]), { ...options, mode: 'consented-real', key }).excluded.invalidRow, 1, 'same-person real row rejected');
 const real = episodesFromSnapshot(snapshot([realRow(32)]), { ...options, mode: 'consented-real', key }).episodes[0];
 assert.equal(real.provenance, 'consented-real');
 assert.match(real.consent.recordRef, /^consent-v1$/);

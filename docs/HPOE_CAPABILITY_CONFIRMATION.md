@@ -216,3 +216,13 @@ This wording was revised in response to the reviewer's comments. P7 is defined a
 - The sensitivity knobs stress only the candidate's development pathway, not learning on the job.
 - Inference covers six fictional domain parameterizations.
 - All of this is a simulation. Nothing here is evidence about people.
+
+## Integration note (2026-11-29, after #418 merged)
+
+When #419 was reconciled with `main`, it took in #418's activation safeguards. Activation now requires:
+- distinct, supported regimes, which for this family means the base regimes plus the regimes this family explicitly registers and declares
+- raw adversarial evidence, gated inside the registry itself
+
+The compounding and capability runners do not produce that evidence, so they cannot activate anything offline. This is stricter than before, and it changes no finding.
+
+The v1 confirmation is preserved as recorded at frozen commit `2fdf71b`, along with its decision: **not confirmed; plan-and-hold remains the active offline baseline**. It was not rerun. Because the reconciliation changed frozen modules, the runner's integrity check now refuses `--confirm` at the reconciled head, which is the intended behaviour under rule S3.

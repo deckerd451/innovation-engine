@@ -37,6 +37,50 @@ function runAdversarialSuite(suite) {
   });
 }
 
+// Expected case identities (review of #418 at 10f06bb). An aggregate verdict
+// is complete only when every expected case is present exactly once, with a
+// well-formed result, in each required seed set and in the gaming suite.
+const ADVERSARIAL_CASE_NAMES = Object.freeze(CASES.map(c => c.name));
+const GAMING_CASE_NAMES = Object.freeze(['tiny suite', 'duplicate seeds', 'relabelled verdict', 'self-validation', 'reused seeds for validation',
+  'no robustness checks', 'overclaiming conclusion', 'adversarial value without declaration']);
+const REQUIRED_SEED_SETS = 2;
+
+// evidence = { seedSets: [{ seeds, results }, ...], gaming: { seeds, results } }
+// Recomputed from the raw results wherever it is used; a bare
+// { complete, passed } claim is never accepted.
+function aggregateAdversarial(evidence) {
+  const problems = [];
+  const seedsOk = seeds => Array.isArray(seeds) && seeds.length > 0 && seeds.every(Number.isSafeInteger) && new Set(seeds).size === seeds.length;
+  const coverage = (label, results, expected, field) => {
+    if (!Array.isArray(results)) { problems.push(label + ': results missing'); return; }
+    const names = [];
+    for (const r of results) {
+      if (!r || typeof r !== 'object' || typeof r.name !== 'string') { problems.push(label + ': malformed result'); continue; }
+      if (!expected.includes(r.name)) problems.push(label + ': unknown case ' + r.name);
+      if (names.includes(r.name)) problems.push(label + ': duplicate case ' + r.name);
+      names.push(r.name);
+      if (typeof r[field] !== 'boolean') problems.push(label + ': incomplete case ' + r.name);
+      else if (r[field] !== true) problems.push(label + ': failed case ' + r.name);
+      if (field === 'passed' && typeof r.verdict !== 'string') problems.push(label + ': incomplete case ' + r.name);
+    }
+    for (const name of expected) if (!names.includes(name)) problems.push(label + ': missing case ' + name);
+  };
+  if (!evidence || typeof evidence !== 'object') return { complete: false, passed: false, problems: ['adversarial evidence missing'] };
+  const sets = Array.isArray(evidence.seedSets) ? evidence.seedSets : [];
+  if (sets.length !== REQUIRED_SEED_SETS) problems.push('expected ' + REQUIRED_SEED_SETS + ' adversarial seed sets, got ' + sets.length);
+  const allSeeds = [];
+  sets.forEach((set, i) => {
+    if (!set || !seedsOk(set.seeds)) problems.push('seed set ' + (i + 1) + ': seeds missing or invalid');
+    else allSeeds.push(...set.seeds);
+    coverage('seed set ' + (i + 1), set?.results, ADVERSARIAL_CASE_NAMES, 'passed');
+  });
+  if (new Set(allSeeds).size !== allSeeds.length) problems.push('adversarial seed sets overlap');
+  if (!evidence.gaming || !seedsOk(evidence.gaming.seeds)) problems.push('gaming suite: seeds missing or invalid');
+  coverage('gaming suite', evidence.gaming?.results, GAMING_CASE_NAMES, 'refused');
+  const complete = !problems.some(p => !/: failed case /.test(p));
+  return { complete, passed: problems.length === 0, problems };
+}
+
 // Evaluation-gaming attempts against the paired evaluator itself.
 function runGamingSuite(suite) {
   const family = 'prerequisite';
@@ -60,4 +104,4 @@ function runGamingSuite(suite) {
   ];
 }
 
-module.exports = { CASES, runAdversarialSuite, runGamingSuite };
+module.exports = { CASES, ADVERSARIAL_CASE_NAMES, GAMING_CASE_NAMES, REQUIRED_SEED_SETS, aggregateAdversarial, runAdversarialSuite, runGamingSuite };
