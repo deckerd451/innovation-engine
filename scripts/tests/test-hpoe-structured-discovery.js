@@ -111,3 +111,25 @@ assert.equal(compose({
     outputs: ['a', 'b', 'c', 'd', 'e'], capabilityGaps: ['planning'] },
   participants: [{ id: 'a', shared: true, capabilities: ['planning'] }]
 }, { enabled: true, now }), null, 'a bounded planner must not silently discard requested outputs');
+
+const { composeScopedDiscovery } = require('../../assets/js/hpoe-collaboration');
+const scoped = {
+  scope_id: 'test-scope', revision: 'revision', approved_at: '2026-11-27', expires_at: '2026-11-29',
+  input: { aspiration: 'Try a lesson', outputs: ['trial'], capabilities: [], resources: ['worksheet'],
+    availableResources: [], constraints: { maxMinutes: 30, maxParticipants: 2 },
+    steps: [{ action: 'Demonstrate the method', produces: 'trial', requires: ['worksheet'],
+      capabilities: ['teaching','planning'], minutes: 20 }] },
+  participant_capabilities: [{own: true, skills: ['teaching']}, {own: false, skills: ['planning']}],
+  scoped_outcomes: [{kind: 'worksheet', transferId: 'approved-grant', outcomeKind: 'capability', expiresAt: '2026-11-29'}]
+};
+const scopedPlan = composeScopedDiscovery('test-scope', scoped, [], compose, now);
+assert.equal(scopedPlan.feasibility, 'ready_to_discuss');
+assert.equal(scopedPlan.firstAction.item, 'Demonstrate the method');
+assert.equal(scopedPlan.development.sourceResources[0].id, 'approved-grant');
+assert.equal(composeScopedDiscovery('other-scope', scoped, [], compose, now), null);
+assert.equal(composeScopedDiscovery('test-scope', { ...scoped, approved_at: null }, [], compose, now), null);
+const expiredGrant = composeScopedDiscovery('test-scope', {
+  ...scoped, scoped_outcomes: scoped.scoped_outcomes.map(item => ({...item, expiresAt: '2026-11-28'}))
+}, [], compose, now);
+assert.equal(expiredGrant.feasibility, 'prerequisites_missing');
+assert.equal(expiredGrant.development.steps.length, 0);
