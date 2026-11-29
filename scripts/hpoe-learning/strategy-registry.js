@@ -80,7 +80,7 @@ class StrategyRegistry {
     if (evaluator === record.proposer) throw new Error('Evaluator must differ from the proposer');
     this.checkReport(report, version, 'evaluation');
     record.evaluation = { evaluator, verdict: report.verdict, reportHash: report.reportHash, suite: report.suite };
-    record.status = report.verdict === 'promote-eligible' ? 'evaluated' : 'rejected';
+    record.status = report.verdict === 'promote-eligible' ? 'evaluated' : report.verdict === 'reject' ? 'rejected' : 'not-eligible';
     this.append('evaluate', { version, evaluator, verdict: report.verdict, reportHash: report.reportHash });
     return record;
   }

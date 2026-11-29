@@ -72,7 +72,34 @@ Trust boundary: without an `integrityKey`, the hash chains detect accidental cor
 - The round-3 → round-4 sequence involves repeated looks over rounds. Fresh seeds per round, held-out validation and a canary mitigate but do not eliminate this; real data would need a pre-registered sequential design.
 - Nothing here writes to Supabase, changes collaboration schemas, adapters or UI, or changes production planner behaviour. Activating a strategy in production requires a separate PR changing the planner, the existing release gate and human review.
 
+## Strategy families (#412)
+
+`scripts/hpoe-learning/strategy-families.js` gives each family its own offline registry (`registry-<family>.json`). Run `node scripts/hpoe-strategy-families.js [--state DIR]`.
+
+- **composition:** this document's loop.
+- **propagation** (`propagation.js`): whether to plan a distinct follow-on that reuses an authorized outcome (`never`, `after-confirmation`, `after-joint-reuse`), and whether the follow-on keeps a learner slot.
+  - A two-generation benchmark scores total independently confirmed outcomes across source and follow-on. Asset usefulness is hidden, and joint reuse is an imperfect signal of it.
+  - Source authorization and target acceptance are invariants, not parameters.
+  - The burden guardrail uses the unproductive-acceptance *rate*, so creating more collaborations is not penalized by itself.
+  - Current synthetic result: after-confirmation follow-on is promote-eligible against no follow-on (+0.010 benefit per source objective). It passes independent validation on held-out seeds and two usefulness-prior perturbations, and is activated in the offline propagation registry only. After-joint-reuse fires about 40% as often, and its effect is not distinguishable at this size.
+- **follow-up** (#404 fixtures): recorded as `fixture-aligned`. Activation is refused because fixture alignment does not measure developmental benefit.
+
+## Independent review of #412 (2026-11-28)
+
+A second reviewer agent confirmed seven defects. It also verified that propagation strategies never see hidden usefulness, that the Newcombe, Wilson and sample-size formulas are correct, and that the contract's schema semantics are accurate. All seven are fixed, with tests:
+
+1. An analyst could pass a looser α or minimum cell, and a caller could supply its own "frozen" protocol. Parameters now come only from the plan, and `decide()` checks the module's own frozen plan.
+2. Withdrawals cascade-delete, so Manski bounds were degenerate. A non-cascading assignment ledger now supplies per-arm withdrawal counts, and they must reconcile with the snapshot.
+3. The 30-day endpoint was unmeasurable. The contract now adds outcome and reuse timestamps, and the adapter computes the window.
+4. Fixture mode accepted real UUIDs with unkeyed hashes. All modes now reject UUID-shaped references in any format, and fixture mode requires `fixture-` references.
+5. Arm-dependent eligibility. Randomization now happens before composition, with consent-restricted candidate pools in both arms.
+6. Robustness checks could be gamed with near-zero or duplicate perturbations, here and in the #407 validator. Each perturbation now needs magnitude ≥ 0.2 and a distinct seed.
+7. Lenient harm rules. A recipe point estimate below −0.05 now blocks support, and declines use the wider of the Newcombe and cluster-bootstrap intervals.
+
 ## Path to consented real evidence (not implemented; needs coordination)
+
+See `docs/HPOE_EXPERIENCE_DATA_CONTRACT.md` (proposed, awaiting Work) and `docs/HPOE_REAL_OUTCOME_PROTOCOL.md` (draft, unfrozen).
+
 
 1. A reviewed migration and RLS-protected table for learning-consented, de-identified episodes, written only from the existing confirmation and reuse-report flows, with withdrawal cascading from existing consent withdrawal.
 2. A trusted read-only adapter emitting the `experience-memory` episode shape with `provenance: 'consented-real'`. The adapter needs schema agreement with the P1 propagation owner.

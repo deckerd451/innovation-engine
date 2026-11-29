@@ -36,5 +36,15 @@ GitHub Issues are disabled. This backlog and the related pull requests are the c
 **Awaiting approval from a qualified separate reviewer on the exact head.** Integration order: #407, then #412, then #418, then #419.
 **Next eligible P2 work:** (a) a reviewed migration and RLS table for learning-consented, de-identified episodes, with the adapter emitting the `experience-memory` shape (needs coordination with the P1 propagation owner); (b) add `outcomeFollowUp` (#404) and propagation strategies to the registry as additional strategy families; (c) a pre-registered sequential design for real-data evaluation; (d) a separate, release-gated PR if a validated strategy is proposed for the production planner.
 
+**In review, PR #412 (2026-11-28, Claude Code session `session_01P7eC6Y7rZXQnDEfN7QGyJb`, branch `hpoe-consented-experience`, stacked on #407):** offline only.
+- **Proposed data contract.** `docs/HPOE_EXPERIENCE_DATA_CONTRACT.md` is **proposed, awaiting Work sign-off**. A consumer adapter gated on consent from both members is tested on fixtures.
+- **Strategy families.** Each family has its own offline registry:
+  - propagation: a two-generation benchmark. The after-confirmation follow-on was validated and activated offline only.
+  - follow-up (#404): fixture-aligned; activation is refused because fixtures do not measure benefit.
+- **Real-outcome protocol.** `docs/HPOE_REAL_OUTCOME_PROTOCOL.md` is **draft, unfrozen**. It has concealed assignment and 619 proposals per arm, sized for decline non-inferiority. It uses cluster-robust intervals, withdrawal bounds, and IPW with E-values for observational data. Its decision rule never promotes to production.
+
+No `supabase/**`, `assets/**` or UI edits.
+**Contract agreed (2026-11-28):** rows 1–3 (learning consent, server-assigned strategy and planner provenance, first-transition timestamps) form the initial additive migration, **owned by Work**. Rows 4–5 (withdrawal accounting, snapshot export) are deferred until their semantics and the Vault key lifecycle are verified. Follow-ons are target-only. See `docs/HPOE_EXPERIENCE_DATA_CONTRACT.md`. Open with Work: pseudonym format confirmation and a `previouslyConnected` boolean for the proxy safeguard. The protocol stays unfrozen until rows 4–5 exist.
+
 ## Agent claim format
 Record agent/session identifier, UTC timestamp, branch, task, paths to be edited, dependencies, acceptance criteria and current status in the relevant PR, or propose a short backlog change PR. Claims are advisory, not mutual exclusion. Keep agent sessions from editing overlapping files. After merge, update backlog and remove stale claims. 
