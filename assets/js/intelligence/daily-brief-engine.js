@@ -73,7 +73,8 @@ import {
   communityIntentEvidence,
   listedSkillEvidence,
   statedNeedEvidence,
-} from './evidence-adapter.js?v=needs-offers-20261129';
+  completedTaskEvidence,
+} from './evidence-adapter.js?v=completed-work-20261129';
 // The adapter's version must match the engine's (start-daily-digest.js and
 // command-dashboard.js load the engine with the same ?v= value), so a
 // browser never pairs a new engine with a cached older adapter.
@@ -687,6 +688,7 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
     capabilityPackages,
     capabilityAttempts,
     myIntents,
+    myCompletedTasks,
   ] = await Promise.all([
     _safe('connections', () => supabase
       .from('connections')
@@ -788,7 +790,7 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
     // or costs).
     _safe('capability_attempts', () => supabase
       .from('capability_attempts')
-      .select('id, capability_id, member_id, project_id, outcome_status, verification_status, updated_at')
+      .select('id, capability_id, member_id, project_id, task_ids, outcome_status, verification_status, updated_at')
       .eq('member_id', communityId)
       .order('updated_at', { ascending: false })
       .limit(50)
@@ -799,7 +801,31 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
       const { data, error } = await supabase.rpc('get_my_community_intents');
       return { data: data?.success && Array.isArray(data.intents) ? data.intents : [], error };
     }),
+    // Tasks assigned to the member that their project marked done recently
+    // (team-only RLS). Title only: no description or completion note.
+    _safe('project_tasks_completed', () => supabase
+      .from('project_tasks')
+      .select('id, project_id, title, owner_id, completed_at')
+      .eq('owner_id', communityId)
+      .not('completed_at', 'is', null)
+      .gte('completed_at', new Date(now.getTime() - COMPLETED_WORK_WINDOW_DAYS * 86400000).toISOString())
+      .order('completed_at', { ascending: false })
+      .limit(100)
+    ),
   ]);
+
+  // Completion state of the tasks in the member's open Capability Memory
+  // attempts (ids and completion time only; RLS limits rows to the team).
+  const openAttemptTaskIds = [...new Set((capabilityAttempts || [])
+    .filter(attempt => attempt?.outcome_status === 'planned' || attempt?.outcome_status === 'in_progress')
+    .flatMap(attempt => Array.isArray(attempt.task_ids) ? attempt.task_ids.map(String) : []))].slice(0, 200);
+  const attemptTasks = openAttemptTaskIds.length
+    ? await _safe('project_tasks_for_attempts', () => supabase
+      .from('project_tasks')
+      .select('id, completed_at')
+      .in('id', openAttemptTaskIds)
+    )
+    : [];
 
   // Opportunities: query public.opportunities directly (opportunities_with_org view does not exist).
   // Visibility: status=open, is_public=true, application_deadline null or in the future.
@@ -854,6 +880,8 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
     capabilityPackages,
     capabilityAttempts,
     myIntents,
+    myCompletedTasks,
+    attemptTasks,
     usedSources,
   };
 }
@@ -1566,6 +1594,14 @@ function _buildProjectsForYou({ userProfile, projects, memberships, maxItems }) 
  */
 const CAPABILITY_ATTEMPT_ITEMS = 2;
 
+function _attemptTasksAllDone(attempt, attemptTasks) {
+  if (attempt?.outcome_status !== 'planned' && attempt?.outcome_status !== 'in_progress') return false;
+  const taskIds = Array.isArray(attempt.task_ids) ? attempt.task_ids.map(String) : [];
+  if (!taskIds.length) return false;
+  const done = new Set((attemptTasks || []).filter(task => task?.id && task.completed_at).map(task => String(task.id)));
+  return taskIds.every(id => done.has(id));
+}
+
 const _ATTEMPT_COPY = {
   planned:       (title) => ({ headline: `You planned to try "${title}".`, subhead: 'Not started · self-reported' }),
   in_progress:   (title) => ({ headline: `You're trying "${title}".`, subhead: 'In progress · self-reported' }),
@@ -1586,7 +1622,7 @@ function _attemptCopy(attempt, title) {
   return (_ATTEMPT_COPY[outcome] || _ATTEMPT_COPY.planned)(title);
 }
 
-function _buildCapabilityEvidence({ userProfile, capabilityPackages, capabilityAttempts, community, projects, maxItems }) {
+function _buildCapabilityEvidence({ userProfile, capabilityPackages, capabilityAttempts, attemptTasks, community, projects, maxItems }) {
   if (!userProfile?.id) return [];
   const me = String(userProfile.id);
   const projectTitles = new Map((projects || []).filter(project => project?.id).map(project => [String(project.id), project.title || null]));
@@ -1610,6 +1646,9 @@ function _buildCapabilityEvidence({ userProfile, capabilityPackages, capabilityA
     triedPackageIds.add(packageId);
     const visible = visiblePackages.get(packageId);
     if (!visible) continue; // the package is no longer visible to the member
+    // An open attempt whose tasks are all done is shown once, in
+    // completed_work ("Record how it went"), not here as well.
+    if (_attemptTasksAllDone(attempt, attemptTasks)) continue;
     if (items.length >= CAPABILITY_ATTEMPT_ITEMS) continue;
     const title = _trunc(visible.pkg.title, 48);
     const { headline, subhead } = _attemptCopy(attempt, title);
@@ -1820,6 +1859,113 @@ function _buildNeedsAndOffers({ userProfile, myIntents, community, projects, opp
     });
   }
   return items.sort((a, b) => b.score - a.score).slice(0, maxItems);
+}
+
+/**
+ * 4f) completed_work — work the member's projects marked done.
+ *   - an open Capability Memory attempt whose tasks are all done: a prompt
+ *     to record how it went (closing the loop the attempt started)
+ *   - per project, tasks assigned to the member and marked done in the last
+ *     COMPLETED_WORK_WINDOW_DAYS days
+ * Source: project_tasks only (completed_at is set by the database). A
+ * completed task is "completed" evidence recorded by the team, never a
+ * verified contribution; activity_log is never used.
+ */
+const COMPLETED_WORK_WINDOW_DAYS = 30;
+
+function _buildCompletedWork({ userProfile, myCompletedTasks, attemptTasks, capabilityAttempts, capabilityPackages, projects, maxItems }) {
+  if (!userProfile?.id) return [];
+  const me = String(userProfile.id);
+  const projectTitles = new Map((projects || []).filter(project => project?.id).map(project => [String(project.id), project.title || null]));
+  const createdAt = new Date().toISOString();
+  const items = [];
+
+  // 1. Attempts ready for an outcome.
+  const packageTitles = new Map();
+  for (const pkg of capabilityPackages || []) {
+    if (capabilityPackageEvidence(pkg, { viewerId: me })) packageTitles.set(String(pkg.id), pkg.title);
+  }
+  const seenPackages = new Set();
+  for (const attempt of capabilityAttempts || []) {
+    const evidence = capabilityAttemptEvidence(attempt, { viewerId: me });
+    if (!evidence) continue;
+    if (attempt.outcome_status !== 'planned' && attempt.outcome_status !== 'in_progress') continue;
+    if (!_attemptTasksAllDone(attempt, attemptTasks)) continue;
+    const taskIds = attempt.task_ids.map(String);
+    const packageId = String(attempt.capability_id);
+    const title = packageTitles.get(packageId);
+    if (!title || seenPackages.has(packageId)) continue;
+    seenPackages.add(packageId);
+    const why_key = registerWhy({
+      label: 'capability_attempt_ready',
+      factors: [
+        `All ${taskIds.length} task${taskIds.length === 1 ? '' : 's'} from this attempt are marked done on the project`,
+        'Your attempt is still open in Capability Memory (self-reported)',
+        'Recording the outcome is how a playbook gains evidence',
+      ],
+      keywords: [],
+      paths: ['capability_memory', 'project_tasks'],
+      signals: { tasks: taskIds.length },
+      scores: {},
+    });
+    items.push({
+      id: _itemId('capability_attempt_ready', String(attempt.id)),
+      category: 'capability_attempt_ready',
+      headline: `Every task from "${_trunc(title, 45)}" is done. Record how it went.`,
+      subhead: `${taskIds.length} task${taskIds.length === 1 ? '' : 's'} marked done · your result stays self-reported until the playbook's author verifies it`,
+      evidence,
+      confidence: 1,
+      score: 10,
+      primary_refs: attempt.project_id ? [{ nodeType: 'project', nodeId: String(attempt.project_id), label: projectTitles.get(String(attempt.project_id)) || null }] : [],
+      why_key,
+      created_at: createdAt,
+    });
+  }
+
+  // 2. Completed tasks assigned to the member, grouped by project.
+  const byProject = new Map();
+  for (const task of myCompletedTasks || []) {
+    const evidence = completedTaskEvidence(task, { viewerId: me });
+    if (!evidence || task.project_id == null) continue;
+    const key = String(task.project_id);
+    if (!byProject.has(key)) byProject.set(key, []);
+    byProject.get(key).push({ task, evidence });
+  }
+  const groups = [...byProject.entries()]
+    .map(([projectId, rows]) => ({ projectId, rows: rows.sort((a, b) => String(b.task.completed_at).localeCompare(String(a.task.completed_at))) }))
+    .sort((a, b) => b.rows.length - a.rows.length || String(b.rows[0].task.completed_at).localeCompare(String(a.rows[0].task.completed_at)));
+  for (const { projectId, rows } of groups) {
+    const projectTitle = projectTitles.get(projectId);
+    const count = rows.length;
+    const where = projectTitle ? `on "${_trunc(projectTitle, 45)}"` : 'on a project';
+    const why_key = registerWhy({
+      label: 'completed_work',
+      factors: [
+        `${count} task${count === 1 ? '' : 's'} assigned to you marked done in the last ${COMPLETED_WORK_WINDOW_DAYS} days`,
+        'Source: the project’s task list (completion time set by the database)',
+        'Any project team member can mark a task done, so this is not independent verification',
+        'Visible to the project team',
+      ],
+      keywords: [],
+      paths: ['project_tasks'],
+      signals: { completed: count },
+      scores: {},
+    });
+    items.push({
+      id: _itemId('completed_work', projectId),
+      category: 'completed_work',
+      headline: `You finished ${count} task${count === 1 ? '' : 's'} ${where} in the last ${COMPLETED_WORK_WINDOW_DAYS} days.`,
+      subhead: `Latest: "${_trunc(rows[0].task.title || 'a task', 50)}" · marked done on the project's task list`,
+      evidence: rows[0].evidence,
+      supporting_evidence: rows.slice(1, 10).map(row => row.evidence),
+      confidence: 1,
+      score: count,
+      primary_refs: [{ nodeType: 'project', nodeId: projectId, label: projectTitle || null }],
+      why_key,
+      created_at: createdAt,
+    });
+  }
+  return items.slice(0, maxItems);
 }
 
 /**
@@ -2166,6 +2312,8 @@ export async function generateDailyBrief({
     capabilityPackages: graph.capabilityPackages,
     capabilityAttempts: graph.capabilityAttempts,
     myIntents:       graph.myIntents,
+    myCompletedTasks: graph.myCompletedTasks,
+    attemptTasks:    graph.attemptTasks,
     memberships,
     activityHitMap,
     now,
@@ -2182,6 +2330,7 @@ export async function generateDailyBrief({
     projects_for_you:           _buildProjectsForYou(sectionCtx),
     capability_evidence:        _buildCapabilityEvidence(sectionCtx),
     needs_and_offers:           _buildNeedsAndOffers(sectionCtx),
+    completed_work:             _buildCompletedWork(sectionCtx),
   };
 
   const elapsed = Date.now() - t0;
@@ -2226,4 +2375,4 @@ export { _buildProjectsForYou as __testBuildProjectsForYou, _buildOpportunitiesF
 // Test-only export of Home's "Happening in the community" builder.
 export { _buildCommunityOpen as __testBuildCommunityOpen, COMMUNITY_SKILL_MIN_MEMBERS };
 // Test-only export of the Capability Memory evidence builder.
-export { _buildCapabilityEvidence as __testBuildCapabilityEvidence, _buildNeedsAndOffers as __testBuildNeedsAndOffers };
+export { _buildCapabilityEvidence as __testBuildCapabilityEvidence, _buildNeedsAndOffers as __testBuildNeedsAndOffers, _buildCompletedWork as __testBuildCompletedWork };

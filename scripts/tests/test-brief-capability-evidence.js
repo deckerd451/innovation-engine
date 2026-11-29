@@ -147,7 +147,7 @@ const ME = 'me';
   const attemptSelect = source.match(/from\('capability_attempts'\)\s*\.select\('([^']+)'\)/);
   assert.ok(pkgSelect && attemptSelect, 'the brief reads both Capability Memory tables');
   for (const column of ['steps', 'tools', 'constraints', 'failure_notes']) assert.ok(!pkgSelect[1].split(/,\s*/).includes(column), `packages: ${column} is not read`);
-  for (const column of ['notes', 'goal', 'quality_note', 'baseline_hours', 'actual_hours', 'baseline_cost', 'actual_cost', 'task_ids']) assert.ok(!attemptSelect[1].split(/,\s*/).includes(column), `attempts: ${column} is not read`);
+  for (const column of ['notes', 'goal', 'quality_note', 'baseline_hours', 'actual_hours', 'baseline_cost', 'actual_cost']) assert.ok(!attemptSelect[1].split(/,\s*/).includes(column), `attempts: ${column} is not read`);
   assert.match(source, /from\('capability_attempts'\)[\s\S]{0,200}\.eq\('member_id', communityId\)/, 'only the member\'s own attempts are requested');
   assert.match(source, /capability_evidence:\s+_buildCapabilityEvidence\(sectionCtx\)/);
   const digest = fs.readFileSync(path.join(root, 'assets/js/start-daily-digest.js'), 'utf8');

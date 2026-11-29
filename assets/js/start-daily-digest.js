@@ -155,7 +155,7 @@ function _getConciergeCandidate(brief, profile) {
  */
 async function _loadBriefEngine() {
   if (!_briefEnginePromise) {
-    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=needs-offers-20261129';
+    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=completed-work-20261129';
     _briefEnginePromise = import(url).catch(err => {
       _briefEnginePromise = null;   // allow retry
       throw err;
@@ -636,6 +636,7 @@ function renderDailyBriefBlock(brief, excludePersonId = null) {
     // assets/js/intelligence/evidence-adapter.js.
     { key: 'capability_evidence',   title: 'Capability Memory',     icon: '🧭' },
     { key: 'needs_and_offers',      title: 'Your requests and offers', icon: '🤝' },
+    { key: 'completed_work',        title: 'Work you finished',     icon: '✅' },
   ];
 
   const wrapper = document.createElement('div');

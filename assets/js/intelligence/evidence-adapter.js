@@ -228,3 +228,36 @@ export function statedNeedEvidence(entity, { table, need } = {}) {
     expiresAt: entity.application_deadline || null,
   });
 }
+
+// ----------------------------------------------------------------
+// Project tasks (project_tasks; visible to the project team under RLS)
+// ----------------------------------------------------------------
+// completed_at is set by the database when a task's status becomes 'done'
+// (set_project_task_timestamps). Any non-pending team member can change a
+// task's status and the change is not attributed, so a completed task is
+// "completed" evidence recorded by the team, never a verified contribution.
+// activity_log is NOT used: its rows are not reliably bound to the caller
+// (docs/XP_UNTRUSTED_DISPLAY_DATA.md, "activity_log is not trusted either").
+
+/** A task assigned to the viewer that the project marked done. */
+export function completedTaskEvidence(task, { viewerId } = {}) {
+  if (!task?.id || !task.completed_at || viewerId == null) return null;
+  if (task.owner_id == null || String(task.owner_id) !== String(viewerId)) return null;
+  return evidenceRecord({
+    source: 'project_tasks',
+    sourceTable: 'project_tasks',
+    sourceId: task.id,
+    kind: 'completed_task',
+    level: 'completed',
+    subject: { type: 'member', id: String(viewerId) },
+    provenance: {
+      projectId: task.project_id != null ? String(task.project_id) : null,
+      completedAt: task.completed_at,
+      completedAtSetBy: 'database (set_project_task_timestamps)',
+      markedDoneBy: 'a project team member (not recorded)',
+      assignedTo: String(task.owner_id),
+    },
+    permissionBasis: 'project_team_member',
+    visibility: 'project_team',
+  });
+}
