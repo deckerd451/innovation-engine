@@ -6,20 +6,17 @@ Main at the start: `888d762`.
 
 ## Pull requests
 
-| PR | Change | Database change | Status |
+| PR | Change | Database change | Status (2026-11-29) |
 | --- | --- | --- | --- |
-| #424 | S1: `get_unread_notification_count(uuid)` made server-side only | Migration `20261129b` + rollback | Open; not applied |
-| #425 | Capability Journey steps stored through `telemetry.js`; `capability_saved` allowed | Migration `20261129c` (adds 6 `product_events` types) + rollback | Open; not applied |
-| #426 | I1: `award_xp` made server-side only; XP/level recorded as untrusted display data; `test-xp-not-evidence.js` | Migration `20261129d` + rollback | Open; not applied |
-| #427 | Evidence adapter (`intelligence/evidence-adapter.js`) + Capability Memory in the Daily Brief | None | Open |
-| #428 | Member's own needs and offers in the brief (stacked on #427) | None | Open |
-| #429 | Completed project tasks; prompt to record finished attempts (stacked on #428) | None | Open |
-| #430 | Member's own HPOE collaborations, pair-private (stacked on #429) | None | Open |
-| #431 | Nearify presence read only while authorization is active (stacked on #430) | None | Open |
-| #433 | `activity_log` write and read rules | Migration `20261129e` + rollback | Open; **applied to production 2026-11-29 with owner approval** and verified |
-| #434 | Recommendation logic stops reading `activity_log` (brief momentum, coordination momentum shifts) | None | Open |
+| #424 | S1: `get_unread_notification_count(uuid)` made server-side only | Migration `20261129b` + rollback | Merged (`77926df`); **migration not applied** |
+| #425 | Capability Journey steps stored through `telemetry.js`; `capability_saved` allowed | Migration `20261129c` + rollback | Merged (`87a37a6`); **migration not applied** (events are dropped until it is) |
+| #426 | I1: `award_xp` made server-side only; XP/level recorded as untrusted display data | Migration `20261129d` + rollback | Merged (`5e5ec91`); **migration not applied** |
+| #427–#431 | Daily Brief evidence adapter: Capability Memory, own needs/offers, completed tasks, own HPOE collaborations, Nearify presence gated on authorization | None | Merged in order (`f27d1f7` … `1f72273`); live on the site |
+| #433 | `activity_log` write and read rules | Migration `20261129e` + rollback | Merged (`1177a16`); **applied to production** with owner approval |
+| #434 | Recommendation logic stops reading `activity_log` | None | Merged (`d1c3dd1`) |
+| #435 / #436 | Member identity by account id in eight project/connection rules (two alternative approaches; both use prefix `20261129f`) | Migration + rollback | Open; owner to choose one; not applied |
 
-Stacked PRs (#428–#431) run full CI once retargeted to `main`; merge in order (#427 → #431). Each carries its own engine/adapter version (`?v=`), checked by a test. #434 and the stack touch one line in common (`_fetchCoreGraph` signature); #424/#425/#426/#433 each append a block to `run-db-tests.sh` (keep both). A merge simulation of all open PRs passed 115/115 tests, lint and the full DB suite.
+Every merge to `main` is published to the site by GitHub Pages, so a merge is a deployment. Migrations are never applied by CI; they are applied by hand only with owner approval.
 
 ## Verified facts (live, 2026-11-29)
 
