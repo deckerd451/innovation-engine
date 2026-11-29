@@ -70,7 +70,10 @@ import {
   capabilityAttemptEvidence,
   evidenceRank,
   PACKAGE_EVIDENCE_LABEL,
-} from './evidence-adapter.js';
+} from './evidence-adapter.js?v=capability-evidence-20261129';
+// The adapter's version must match the engine's (start-daily-digest.js and
+// command-dashboard.js load the engine with the same ?v= value), so a
+// browser never pairs a new engine with a cached older adapter.
 
 // ================================================================
 // INTERNAL TESTS (lightweight — run once on module load in debug)
