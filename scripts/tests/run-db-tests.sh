@@ -186,6 +186,24 @@ before="$(al_state)"
 "${AL[@]}" -f "$ROOT/supabase/sql/rollback/20261129e_activity_log_integrity_rollback.sql" >/dev/null
 [ "$(al_state)" = "$before" ] || { echo "   FAIL: rollback did not restore the original rules and privileges"; diff <(echo "$before") <(al_state) | head; exit 1; }
 echo "   ok (fabrication and role-based read reproduced, closed, idempotent, writers preserved, rollback exact)"
+echo "Signed-in member resolved by account id (get_community_id_from_auth)"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_identity" >/dev/null
+ID=("${PSQL[@]}" -d ie_identity)
+id_bob_renames_ana() { "${ID[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='b0000000-0000-4000-8000-00000000000b'; SET LOCAL request.jwt.claim.email='bob@example.test'; SET LOCAL ROLE authenticated; WITH u AS (UPDATE projects SET title = title WHERE id = 'a2000000-0000-4000-8000-00000000000a' RETURNING 1) SELECT count(*) FROM u; ROLLBACK;" | grep -E '^[0-9]+$'; }
+id_fn() { "${ID[@]}" -At -c "SELECT md5(pg_get_functiondef('public.get_community_id_from_auth()'::regprocedure)) || ' ' || coalesce(array_to_string(proconfig, ','), '-') || ' ' || prosecdef || ' ' || coalesce(proacl::text, '-') FROM pg_proc WHERE oid = 'public.get_community_id_from_auth()'::regprocedure"; }
+id_rules() { "${ID[@]}" -At -c "SELECT string_agg(tablename || ' ' || policyname || ' ' || cmd || ' ' || coalesce(qual, '') || ' ' || coalesce(with_check, ''), E'\n' ORDER BY tablename, policyname) FROM pg_policies WHERE tablename IN ('projects', 'connections', 'community')"; }
+"${ID[@]}" -f "$ROOT/scripts/tests/fixtures/identity-by-account-id-bootstrap.sql" >/dev/null
+[ "$(id_bob_renames_ana)" = "1" ] || { echo "   FAIL: fixture does not reproduce email-based resolution"; exit 1; }
+fn_before="$(id_fn)"; rules_before="$(id_rules)"
+"${ID[@]}" -f "$ROOT/supabase/sql/migrations/20261129f_identity_by_account_id.sql" >/dev/null
+"${ID[@]}" -f "$ROOT/supabase/sql/migrations/20261129f_identity_by_account_id.sql" >/dev/null
+[ "$(id_bob_renames_ana)" = "0" ] || { echo "   FAIL: email-based resolution still applies"; exit 1; }
+[ "$(id_rules)" = "$rules_before" ] || { echo "   FAIL: a project, connection or community rule changed"; exit 1; }
+"${ID[@]}" -f "$ROOT/scripts/tests/identity-by-account-id-db.sql" >/dev/null
+"${ID[@]}" -f "$ROOT/supabase/sql/rollback/20261129f_identity_by_account_id_rollback.sql" >/dev/null
+[ "$(id_fn)" = "$fn_before" ] || { echo "   FAIL: rollback did not restore the original function exactly"; echo "   before: $fn_before"; echo "   after:  $(id_fn)"; exit 1; }
+[ "$(id_bob_renames_ana)" = "1" ] || { echo "   FAIL: rollback did not restore the original behaviour"; exit 1; }
+echo "   ok (email resolution reproduced and closed, legacy accounts preserved, rules unchanged, idempotent, rollback exact)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"
