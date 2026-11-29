@@ -65,6 +65,16 @@ import {
   getRelationshipEvidence,
 } from '../relationship-evidence.js';
 
+import {
+  capabilityPackageEvidence,
+  capabilityAttemptEvidence,
+  evidenceRank,
+  PACKAGE_EVIDENCE_LABEL,
+} from './evidence-adapter.js?v=capability-evidence-20261129';
+// The adapter's version must match the engine's (start-daily-digest.js and
+// command-dashboard.js load the engine with the same ?v= value), so a
+// browser never pairs a new engine with a cached older adapter.
+
 // ================================================================
 // INTERNAL TESTS (lightweight — run once on module load in debug)
 // ================================================================
@@ -671,6 +681,8 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
     community,
     nearifyEventPresence,
     opportunityInterests,
+    capabilityPackages,
+    capabilityAttempts,
   ] = await Promise.all([
     _safe('connections', () => supabase
       .from('connections')
@@ -757,6 +769,26 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
       .eq('community_id', communityId)
       .limit(500)
     ),
+    // Capability Memory, read under the member's own permissions: packages
+    // their authors shared with the community, plus the member's own. RLS
+    // enforces the same rule; the filter keeps the request to what is used.
+    // Only labelling columns are read (no steps, notes, costs or tools).
+    _safe('capability_packages', () => supabase
+      .from('capability_packages')
+      .select('id, title, goal, summary, creator_id, project_id, permission_mode, evidence_status, updated_at')
+      .or(`permission_mode.eq.community,creator_id.eq.${communityId}`)
+      .order('updated_at', { ascending: false })
+      .limit(200)
+    ),
+    // The member's own attempts only (status columns; no goal, notes, hours
+    // or costs).
+    _safe('capability_attempts', () => supabase
+      .from('capability_attempts')
+      .select('id, capability_id, member_id, project_id, outcome_status, verification_status, updated_at')
+      .eq('member_id', communityId)
+      .order('updated_at', { ascending: false })
+      .limit(50)
+    ),
   ]);
 
   // Opportunities: query public.opportunities directly (opportunities_with_org view does not exist).
@@ -809,6 +841,8 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
     community,
     nearifyEventPresence,
     opportunityInterests,
+    capabilityPackages,
+    capabilityAttempts,
     usedSources,
   };
 }
@@ -1507,6 +1541,144 @@ function _buildProjectsForYou({ userProfile, projects, memberships, maxItems }) 
 }
 
 /**
+ * 4d) capability_evidence — what Capability Memory records, labelled.
+ *
+ * Two kinds of item, both built through evidence-adapter.js so each carries
+ * its evidence level, source, permission basis, visibility and expiry:
+ *   - the member's own attempts (at most 2): what they tried and whether the
+ *     result is self-reported or verified by the package's author
+ *   - shared playbooks (capability packages) that match terms the member
+ *     listed, labelled by the package's own evidence status
+ * A package is evidence about a method, not about its author; a match on
+ * listed terms is a declared-interest match, not a capability claim. Other
+ * members' attempts and private packages never appear here.
+ */
+const CAPABILITY_ATTEMPT_ITEMS = 2;
+
+const _ATTEMPT_COPY = {
+  planned:       (title) => ({ headline: `You planned to try "${title}".`, subhead: 'Not started · self-reported' }),
+  in_progress:   (title) => ({ headline: `You're trying "${title}".`, subhead: 'In progress · self-reported' }),
+  not_succeeded: (title) => ({ headline: `You tried "${title}"; it didn't work out this time.`, subhead: 'Self-reported result' }),
+};
+
+function _attemptCopy(attempt, title) {
+  const outcome = attempt.outcome_status;
+  const verification = attempt.verification_status;
+  if (verification === 'rejected') {
+    return { headline: `Your result with "${title}" was not confirmed.`, subhead: "The playbook's author did not verify it" };
+  }
+  if (outcome === 'succeeded') {
+    return verification === 'verified'
+      ? { headline: `Your success with "${title}" was verified.`, subhead: "Verified by the playbook's author" }
+      : { headline: `You reported success with "${title}".`, subhead: "Self-reported · not yet verified by the playbook's author" };
+  }
+  return (_ATTEMPT_COPY[outcome] || _ATTEMPT_COPY.planned)(title);
+}
+
+function _buildCapabilityEvidence({ userProfile, capabilityPackages, capabilityAttempts, community, projects, maxItems }) {
+  if (!userProfile?.id) return [];
+  const me = String(userProfile.id);
+  const projectTitles = new Map((projects || []).filter(project => project?.id).map(project => [String(project.id), project.title || null]));
+  const projectRef = (projectId) => (projectId ? [{ nodeType: 'project', nodeId: String(projectId), label: projectTitles.get(String(projectId)) || null }] : []);
+  const visiblePackages = new Map();
+  for (const pkg of capabilityPackages || []) {
+    const evidence = capabilityPackageEvidence(pkg, { viewerId: me });
+    if (evidence) visiblePackages.set(String(pkg.id), { pkg, evidence });
+  }
+  const memberNames = new Map((community || []).filter(person => person?.id).map(person => [String(person.id), person.name]));
+  const createdAt = new Date().toISOString();
+  const items = [];
+
+  // Own attempts: newest first, one per package.
+  const triedPackageIds = new Set();
+  for (const attempt of capabilityAttempts || []) {
+    const evidence = capabilityAttemptEvidence(attempt, { viewerId: me });
+    if (!evidence) continue;
+    const packageId = String(attempt.capability_id);
+    if (triedPackageIds.has(packageId)) continue;
+    triedPackageIds.add(packageId);
+    const visible = visiblePackages.get(packageId);
+    if (!visible) continue; // the package is no longer visible to the member
+    if (items.length >= CAPABILITY_ATTEMPT_ITEMS) continue;
+    const title = _trunc(visible.pkg.title, 48);
+    const { headline, subhead } = _attemptCopy(attempt, title);
+    const why_key = registerWhy({
+      label: 'capability_attempt',
+      factors: [
+        `Evidence level: ${evidence.level.replace(/_/g, ' ')}`,
+        `Outcome: ${evidence.provenance.outcomeStatus.replace(/_/g, ' ')}`,
+        `Verification: ${evidence.provenance.verificationStatus.replace(/_/g, ' ')}`,
+        'Source: your Capability Memory attempt',
+        'Visible to you and the playbook\'s author',
+      ],
+      keywords: [],
+      paths: ['capability_memory'],
+      signals: { level: evidence.level },
+      scores: {},
+    });
+    items.push({
+      id: _itemId('capability_attempt', String(attempt.id)),
+      category: 'capability_attempt',
+      headline,
+      subhead,
+      evidence,
+      confidence: 1,
+      score: 1 + evidenceRank(evidence.level),
+      primary_refs: projectRef(attempt.project_id),
+      why_key,
+      created_at: createdAt,
+    });
+  }
+
+  // Shared playbooks that match what the member listed, strongest evidence
+  // first. Never the member's own packages or ones they already tried.
+  const suggestions = [];
+  for (const [packageId, { pkg, evidence }] of visiblePackages) {
+    if (evidence.permissionBasis !== 'shared_by_author') continue;
+    if (triedPackageIds.has(packageId)) continue;
+    const terms = _listedTermMatches(userProfile, [pkg.title, pkg.goal, pkg.summary].filter(Boolean).join(' '));
+    if (!terms.length) continue;
+    suggestions.push({ pkg, evidence, terms });
+  }
+  suggestions.sort((a, b) =>
+    evidenceRank(b.evidence.level) - evidenceRank(a.evidence.level)
+    || b.terms.length - a.terms.length
+    || String(a.pkg.title).localeCompare(String(b.pkg.title)));
+
+  for (const { pkg, evidence, terms } of suggestions) {
+    if (items.length >= maxItems) break;
+    const evidenceLabel = PACKAGE_EVIDENCE_LABEL[evidence.level] || PACKAGE_EVIDENCE_LABEL.declared;
+    const author = memberNames.get(String(pkg.creator_id)) || 'a member';
+    const why_key = registerWhy({
+      label: 'capability_package',
+      factors: [
+        `Matches what you listed: ${terms.join(', ')}`,
+        `Evidence: ${evidenceLabel} (about the playbook, not about any person)`,
+        `Shared with the community by ${author}`,
+        'Source: Capability Memory',
+      ],
+      keywords: terms.slice(0, 5),
+      paths: ['capability_memory'],
+      signals: { level: evidence.level },
+      scores: {},
+    });
+    items.push({
+      id: _itemId('capability_package', String(pkg.id)),
+      category: 'capability_package',
+      headline: `A shared playbook may help: "${_trunc(pkg.title, 50)}"`,
+      subhead: `${evidenceLabel} · Matches what you listed: ${terms.slice(0, 3).join(', ')}`,
+      evidence,
+      confidence: _clamp01(0.3 + evidenceRank(evidence.level) * 0.1),
+      score: evidenceRank(evidence.level) + Math.min(terms.length, 3) / 3,
+      primary_refs: projectRef(pkg.project_id),
+      why_key,
+      created_at: createdAt,
+    });
+  }
+  return items.slice(0, maxItems);
+}
+
+/**
  * 4c) community — what is open in the community, for everyone (Home's
  * "Happening in the community"). Not personalized and not ranked by
  * popularity: built only from rows the graph already read under the member's
@@ -1847,6 +2019,8 @@ export async function generateDailyBrief({
     dailySuggestions: graph.dailySuggestions,
     nearifyEventPresence: graph.nearifyEventPresence,
     opportunityInterests: graph.opportunityInterests,
+    capabilityPackages: graph.capabilityPackages,
+    capabilityAttempts: graph.capabilityAttempts,
     memberships,
     activityHitMap,
     now,
@@ -1861,6 +2035,7 @@ export async function generateDailyBrief({
     people_worth_knowing:       _buildPeopleWorthKnowing(sectionCtx),
     opportunities_for_you:      _buildOpportunitiesForYou(sectionCtx),
     projects_for_you:           _buildProjectsForYou(sectionCtx),
+    capability_evidence:        _buildCapabilityEvidence(sectionCtx),
   };
 
   const elapsed = Date.now() - t0;
@@ -1904,3 +2079,5 @@ export { _buildPeopleWorthKnowing as __testBuildPeopleWorthKnowing };
 export { _buildProjectsForYou as __testBuildProjectsForYou, _buildOpportunitiesForYou as __testBuildOpportunitiesForYou, _buildMembershipMaps as __testBuildMembershipMaps };
 // Test-only export of Home's "Happening in the community" builder.
 export { _buildCommunityOpen as __testBuildCommunityOpen, COMMUNITY_SKILL_MIN_MEMBERS };
+// Test-only export of the Capability Memory evidence builder.
+export { _buildCapabilityEvidence as __testBuildCapabilityEvidence };
