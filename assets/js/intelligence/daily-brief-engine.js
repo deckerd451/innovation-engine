@@ -74,6 +74,8 @@ import {
   listedSkillEvidence,
   statedNeedEvidence,
   completedTaskEvidence,
+  hpoeCollaborationEvidence,
+  hpoeOutcomeEvidence,
 } from './evidence-adapter.js';
 
 // ================================================================
@@ -647,7 +649,7 @@ async function _fetchUserProfileByAuthId(supabase, userAuthId) {
  * Fetch the full graph snapshot in parallel batches.
  * Returns a raw data object.  All queries are read-only.
  */
-async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }) {
+async function _fetchCoreGraph(supabase, { communityId, userAuthId, windowDays, now, debug }) {
   const cutoffDate = new Date(now.getTime() - windowDays * 86400000).toISOString();
   const usedSources = [];
 
@@ -827,6 +829,8 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
     )
     : [];
 
+  const hpoe = await _fetchHpoe(_safe, supabase, userAuthId);
+
   // Opportunities: query public.opportunities directly (opportunities_with_org view does not exist).
   // Visibility: status=open, is_public=true, application_deadline null or in the future.
   let opportunities = [];
@@ -882,8 +886,30 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
     myIntents,
     myCompletedTasks,
     attemptTasks,
+    hpoe,
     usedSources,
   };
+}
+
+/**
+ * HPOE voluntary collaboration, read only through its consent-checked
+ * functions and only when the pilot is switched on in this page (the same
+ * flags the collaboration panel uses). Nothing is read for members who have
+ * not opted in, and nothing here invites anyone to opt in.
+ */
+async function _fetchHpoe(_safe, supabase, userAuthId) {
+  const empty = { status: null, collaborations: [], outcomes: [] };
+  const root = typeof window !== 'undefined' ? window : {};
+  if (root.HPOECollaborationPilot !== true || !userAuthId) return empty;
+  const statusRows = await _safe('hpoe_status', () => supabase.rpc('hpoe_status', { p_actor: userAuthId }));
+  const status = Array.isArray(statusRows) ? statusRows[0] || null : statusRows || null;
+  if (!status?.enrolled) return { ...empty, status };
+  const collaborations = await _safe('hpoe_my_collaborations', () => supabase.rpc('hpoe_my_collaborations', { p_actor: userAuthId, p_offset: 0 }));
+  const confirmedIds = (collaborations || []).filter(row => row?.jointly_confirmed === true).map(row => row.id).slice(0, 20);
+  const outcomes = root.HPOEReusableOutcomes === true && confirmedIds.length
+    ? await _safe('hpoe_my_reusable_outcomes', () => supabase.rpc('hpoe_my_reusable_outcomes', { p_collaborations: confirmedIds }))
+    : [];
+  return { status, collaborations: collaborations || [], outcomes: outcomes || [] };
 }
 
 // ================================================================
@@ -1959,6 +1985,102 @@ function _buildCompletedWork({ userProfile, myCompletedTasks, attemptTasks, capa
 }
 
 /**
+ * 4g) collaboration — the member's own HPOE collaborations (pair-private).
+ * Built only from the consent-checked HPOE functions (see _fetchHpoe):
+ *   - an invitation waiting for the member
+ *   - a started collaboration the member has not yet confirmed
+ *   - a collaboration both members confirmed (bilateral confirmation), with
+ *     its confirmed reusable outcome when there is one
+ * Never aggregated, never in the community summary, never about anyone
+ * other than the member and their collaborator.
+ */
+function _hpoeRecipeTitle(key) {
+  const title = typeof window !== 'undefined' ? window.HPOECollaboration?.recipeTitle?.(key) : null;
+  return title || 'a collaboration idea';
+}
+
+function _buildCollaboration({ userProfile, hpoe, community, maxItems }) {
+  if (!userProfile?.id || !hpoe?.status?.enrolled) return [];
+  const me = String(userProfile.id);
+  const names = new Map((community || []).filter(person => person?.id).map(person => [String(person.id), person.name]));
+  const outcomesByCollaboration = new Map();
+  for (const outcome of hpoe.outcomes || []) {
+    if (outcome?.confirmed !== true || outcomesByCollaboration.has(String(outcome.collaboration_id))) continue;
+    outcomesByCollaboration.set(String(outcome.collaboration_id), outcome);
+  }
+  const createdAt = new Date().toISOString();
+  const items = [];
+  const why = (factors, level) => registerWhy({
+    label: 'collaboration',
+    factors: [...factors, 'Source: your voluntary collaboration (HPOE pilot)', 'Visible only to you and your collaborator'],
+    keywords: [],
+    paths: ['hpoe'],
+    signals: { level },
+    scores: {},
+  });
+
+  for (const row of hpoe.collaborations || []) {
+    if (!row?.id) continue;
+    const title = _hpoeRecipeTitle(row.recipe);
+    const peerName = row.peer_profile_id != null ? names.get(String(row.peer_profile_id)) || null : null;
+    const refs = row.peer_profile_id != null ? [{ nodeType: 'person', nodeId: String(row.peer_profile_id), label: peerName }] : [];
+
+    if (row.phase === 'invited' && row.incoming === true) {
+      items.push({
+        id: _itemId('collaboration_invitation', String(row.id)),
+        category: 'collaboration_invitation',
+        headline: `A connection invited you to explore "${_trunc(title, 45)}".`,
+        subhead: 'Accept or decline on Home under "Review collaboration invitation" · accepting opens contact with them',
+        evidence: null,
+        provenance: { source: 'hpoe', sourceTable: 'hpoe_collaboration', sourceId: String(row.id), permissionBasis: 'hpoe_pilot_opt_in', visibility: 'you_and_collaborator', expiresAt: null },
+        confidence: 1,
+        score: 3,
+        primary_refs: [],
+        why_key: why(['You were invited by a connection who also opted in'], null),
+        created_at: createdAt,
+      });
+      continue;
+    }
+
+    const evidence = hpoeCollaborationEvidence(row, { viewerId: me });
+    if (!evidence) continue;
+    if (row.phase === 'started' && row.jointly_confirmed !== true && row.own_confirmed !== true) {
+      items.push({
+        id: _itemId('collaboration_confirm', String(row.id)),
+        category: 'collaboration_confirm',
+        headline: `When the first action of "${_trunc(title, 40)}" is done, confirm it.`,
+        subhead: `${peerName ? `With ${peerName} · ` : ''}it counts once you both confirm`,
+        evidence,
+        confidence: 1,
+        score: 2,
+        primary_refs: refs,
+        why_key: why(['You both started this collaboration', 'You have not confirmed the first action yet'], evidence.level),
+        created_at: createdAt,
+      });
+    } else if (row.jointly_confirmed === true) {
+      const outcome = outcomesByCollaboration.get(String(row.id));
+      const outcomeEvidence = outcome ? hpoeOutcomeEvidence(outcome, { viewerId: me }) : null;
+      items.push({
+        id: _itemId('collaboration_confirmed', String(row.id)),
+        category: 'collaboration_confirmed',
+        headline: `You${peerName ? ` and ${peerName}` : ' and your collaborator'} both confirmed the first action of "${_trunc(title, 40)}".`,
+        subhead: outcomeEvidence
+          ? `Confirmed outcome: ${String(outcome.kind || 'recorded').replace(/_/g, ' ')}${outcome.joint_reuse === true ? ' · both reported reusing it' : ''}`
+          : 'Confirmed by both of you',
+        evidence,
+        supporting_evidence: outcomeEvidence ? [outcomeEvidence] : [],
+        confidence: 1,
+        score: 1,
+        primary_refs: refs,
+        why_key: why(['Each of you confirmed the first action separately', outcomeEvidence ? 'You both confirmed a reusable outcome' : null].filter(Boolean), evidence.level),
+        created_at: createdAt,
+      });
+    }
+  }
+  return items.sort((a, b) => b.score - a.score).slice(0, maxItems);
+}
+
+/**
  * 4c) community — what is open in the community, for everyone (Home's
  * "Happening in the community"). Not personalized and not ranked by
  * popularity: built only from rows the graph already read under the member's
@@ -2256,7 +2378,7 @@ export async function generateDailyBrief({
   if (debug) console.log('[IE] Community id:', communityId);
 
   if (debug) console.log('[IE] Fetching core graph…');
-  const graph = await _fetchCoreGraph(supabase, { communityId, windowDays, now, debug });
+  const graph = await _fetchCoreGraph(supabase, { communityId, userAuthId, windowDays, now, debug });
 
   // Build supporting data structures
   const memberships = _buildMembershipMaps({
@@ -2304,6 +2426,7 @@ export async function generateDailyBrief({
     myIntents:       graph.myIntents,
     myCompletedTasks: graph.myCompletedTasks,
     attemptTasks:    graph.attemptTasks,
+    hpoe:            graph.hpoe,
     memberships,
     activityHitMap,
     now,
@@ -2321,6 +2444,7 @@ export async function generateDailyBrief({
     capability_evidence:        _buildCapabilityEvidence(sectionCtx),
     needs_and_offers:           _buildNeedsAndOffers(sectionCtx),
     completed_work:             _buildCompletedWork(sectionCtx),
+    collaboration:              _buildCollaboration(sectionCtx),
   };
 
   const elapsed = Date.now() - t0;
@@ -2365,4 +2489,4 @@ export { _buildProjectsForYou as __testBuildProjectsForYou, _buildOpportunitiesF
 // Test-only export of Home's "Happening in the community" builder.
 export { _buildCommunityOpen as __testBuildCommunityOpen, COMMUNITY_SKILL_MIN_MEMBERS };
 // Test-only export of the Capability Memory evidence builder.
-export { _buildCapabilityEvidence as __testBuildCapabilityEvidence, _buildNeedsAndOffers as __testBuildNeedsAndOffers, _buildCompletedWork as __testBuildCompletedWork };
+export { _buildCapabilityEvidence as __testBuildCapabilityEvidence, _buildNeedsAndOffers as __testBuildNeedsAndOffers, _buildCompletedWork as __testBuildCompletedWork, _buildCollaboration as __testBuildCollaboration };

@@ -637,6 +637,7 @@ function renderDailyBriefBlock(brief, excludePersonId = null) {
     { key: 'capability_evidence',   title: 'Capability Memory',     icon: '🧭' },
     { key: 'needs_and_offers',      title: 'Your requests and offers', icon: '🤝' },
     { key: 'completed_work',        title: 'Work you finished',     icon: '✅' },
+    { key: 'collaboration',         title: 'Your collaborations',   icon: '🧩' },
   ];
 
   const wrapper = document.createElement('div');
