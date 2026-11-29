@@ -331,5 +331,35 @@ const tzBefore = JSON.stringify(tzStore.state);
 for (const ref of ['', 'A', 'Alice Smith', null, 42]) assert.throws(() => tzStore.withdraw(ref), /opaque token/);
 assert.equal(JSON.stringify(tzStore.state), tzBefore);
 
+// Regression (Work review of #407 at ec02b6c): a successful reload updates
+// the authoritative rollback snapshot, so later failed and successful writes
+// preserve the latest valid state instead of a stale one.
+const reloadFile = path.join(dir, 'reload.json');
+const writerA = new ExperienceMemory({ file: reloadFile, minCohort: 3 });
+writerA.record(episode('ep-l1', ['l1a-ref', 'l1b-ref']));
+const writerB = new ExperienceMemory({ file: reloadFile, minCohort: 3 });
+writerB.record(episode('ep-l2', ['l2a-ref', 'l2b-ref'])); // disk now newer than writerA's memory
+writerA.load();
+assert.deepEqual(writerA.episodeIds(), ['ep-l1', 'ep-l2']);
+const reloadDisk = fs.readFileSync(reloadFile, 'utf8');
+// Failed write after reload: rejected input, then a failure during digest.
+assert.throws(() => writerA.record(episode('ep-lbad', ['l3a-ref', 'l3b-ref'], { consent: { learning: false, expiresAt: '2027-01-01T00:00:00Z' } })), /learning consent/);
+assert.deepEqual(writerA.episodeIds(), ['ep-l1', 'ep-l2'], 'rollback keeps the reloaded state');
+assert.equal(JSON.stringify(writerA.state), reloadDisk.trim(), 'memory equals the latest disk state');
+Object.defineProperty(writerA.state.episodes[0], 'domain', { get() { throw new Error('boom'); }, enumerable: true });
+assert.throws(() => writerA.record(episode('ep-l3', ['l3a-ref', 'l3b-ref'])), /boom/);
+assert.equal(JSON.stringify(writerA.state), reloadDisk.trim(), 'rollback after digest failure keeps the reloaded state');
+assert.equal(fs.readFileSync(reloadFile, 'utf8'), reloadDisk, 'disk unchanged by failed writes');
+// The next successful write builds on the latest valid state; nothing is lost.
+writerA.record(episode('ep-l4', ['l4a-ref', 'l4b-ref']));
+assert.deepEqual(new ExperienceMemory({ file: reloadFile, minCohort: 3 }).episodeIds(), ['ep-l1', 'ep-l2', 'ep-l4']);
+// A failed reload (tampered file) leaves both state and snapshot untouched.
+const goodState = JSON.stringify(writerA.state);
+fs.writeFileSync(reloadFile, fs.readFileSync(reloadFile, 'utf8').replace('ep-l4', 'ep-lx'));
+assert.throws(() => writerA.load(), /do not match the log|chain/);
+assert.equal(JSON.stringify(writerA.state), goodState);
+assert.throws(() => writerA.record(episode('ep-lbad2', ['l5a-ref', 'l5b-ref'], { consent: { learning: false, expiresAt: '2027-01-01T00:00:00Z' } })), /learning consent/);
+assert.equal(JSON.stringify(writerA.state), goodState, 'snapshot still the last valid state');
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('HPOE experiential memory privacy, consent, withdrawal and integrity checks passed');

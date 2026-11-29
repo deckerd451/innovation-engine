@@ -201,7 +201,12 @@ class ExperienceMemory {
     }
     // Every stored episode must still satisfy the allowlist.
     for (const episode of data.episodes) validateEpisode(episode, { allowConsentedReal: this.allowConsentedReal });
+    // A successful (re)load is the new authoritative rollback snapshot (Work
+    // review of #407 at ec02b6c): otherwise a later rejected write would roll
+    // memory back to a stale state and the next write could overwrite newer
+    // valid contents on disk.
     this.state = data;
+    this.lastGood = JSON.stringify(data);
   }
 
   // Persist exactly what was validated (Codex review of #407 at bd2058b):
