@@ -93,7 +93,7 @@ window.CommandDashboard = (() => {
       return Promise.resolve({ generateDailyBrief: window.generateDailyBrief });
     }
     if (!_briefEnginePromise) {
-      const url = _CD_SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=capability-evidence-20261129';
+      const url = _CD_SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=needs-offers-20261129';
       _briefEnginePromise = import(url).catch(err => {
         _briefEnginePromise = null;
         throw err;
