@@ -190,6 +190,21 @@ others_before="$(nc_acls)"
 if "${NC[@]}" -f "$ROOT/supabase/sql/migrations/20261129b_notification_count_execute_revoke.sql" >/dev/null 2>&1; then
   echo "   FAIL: migration ran against an unexpected privilege state"; exit 1; fi
 echo "   ok (leak reproduced, closed, idempotent, rollback exact, unexpected state refused)"
+echo "activity_log write and read rules"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_activity_log" >/dev/null
+AL=("${PSQL[@]}" -d ie_activity_log)
+al_state() { "${AL[@]}" -At -c "SELECT string_agg(x, E'\n' ORDER BY x) FROM (SELECT 'policy ' || policyname || ' ' || cmd || ' ' || array_to_string(roles, ',') || ' ' || coalesce(qual, '') || ' ' || coalesce(with_check, '') AS x FROM pg_policies WHERE tablename = 'activity_log' UNION ALL SELECT 'grant ' || grantee || ' ' || privilege_type FROM information_schema.role_table_grants WHERE table_name = 'activity_log' AND grantee IN ('anon','authenticated','service_role')) s"; }
+al_try() { "${AL[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='$1'; SET LOCAL ROLE $2; $3; ROLLBACK;" >/dev/null 2>&1 && echo ok || echo denied; }
+"${AL[@]}" -f "$ROOT/scripts/tests/fixtures/activity-log-integrity-bootstrap.sql" >/dev/null
+[ "$(al_try '' anon "INSERT INTO activity_log (auth_user_id, action_type) VALUES ('a0000000-0000-4000-8000-000000000001','task_completed')")" = "ok" ] || { echo "   FAIL: fixture does not reproduce signed-out fabrication"; exit 1; }
+[ "$("${AL[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='d0000000-0000-4000-8000-000000000004'; SET LOCAL ROLE authenticated; UPDATE community SET role='admin' WHERE user_id=auth.uid(); SELECT count(*) FROM activity_log; ROLLBACK;" | grep -E '^[0-9]+$')" = "1" ] || { echo "   FAIL: fixture does not reproduce the role-based read"; exit 1; }
+before="$(al_state)"
+"${AL[@]}" -f "$ROOT/supabase/sql/migrations/20261129e_activity_log_integrity.sql" >/dev/null
+"${AL[@]}" -f "$ROOT/supabase/sql/migrations/20261129e_activity_log_integrity.sql" >/dev/null
+"${AL[@]}" -f "$ROOT/scripts/tests/activity-log-integrity-db.sql" >/dev/null
+"${AL[@]}" -f "$ROOT/supabase/sql/rollback/20261129e_activity_log_integrity_rollback.sql" >/dev/null
+[ "$(al_state)" = "$before" ] || { echo "   FAIL: rollback did not restore the original rules and privileges"; diff <(echo "$before") <(al_state) | head; exit 1; }
+echo "   ok (fabrication and role-based read reproduced, closed, idempotent, writers preserved, rollback exact)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"
