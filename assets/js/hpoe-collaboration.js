@@ -274,12 +274,18 @@
     container.append(details);
     let eligible = false;
     let enrolled = false;
+    let availabilityKnown = false;
+    // A collaboration the Daily Brief asked to open, focused after the next
+    // refresh. Case headings by collaboration id, rebuilt on every refresh.
+    let pendingFocus = null;
+    const caseHeadings = new Map();
     async function updateAvailability() {
       const result = await client.rpc('hpoe_status', { p_actor: accountId });
       if (!current() || result.error) return false;
       const state = result.data?.[0];
       eligible = state?.eligible === true;
       enrolled = state?.enrolled === true;
+      availabilityKnown = true;
       details.hidden = !eligible && !enrolled;
       onAvailability(eligible && enrolled);
       label.textContent = state?.pending ? 'Review collaboration invitation'
@@ -298,7 +304,50 @@
       updateAvailability().then(() => refreshDiscovery?.()).catch(() => {});
     };
     root.addEventListener('focus', onFocus);
-    updateAvailability().catch(() => {});
+
+    // Open one collaboration (from the Daily Brief): the panel opens, the
+    // list refreshes, and that collaboration's heading is focused. Nothing is
+    // done for members the panel is hidden from.
+    function openCase(id) {
+      if (!current() || !availabilityKnown || details.hidden || !id) return false;
+      pendingFocus = String(id);
+      if (!details.open) details.open = true; // the toggle handler refreshes
+      else if (!busy) {
+        busy = true;
+        updateAvailability().then(() => refresh()).catch(() => {
+          if (current()) status.textContent = 'Collaboration options are unavailable. Close and reopen to retry.';
+        }).finally(() => { busy = false; });
+      }
+      return true;
+    }
+    function focusPending() {
+      if (!pendingFocus || !current()) return;
+      const id = pendingFocus;
+      pendingFocus = null;
+      const heading = caseHeadings.get(id);
+      if (heading) {
+        heading.scrollIntoView?.({ block: 'nearest' });
+        heading.focus();
+      } else {
+        status.textContent = 'That collaboration is no longer in your list.';
+        label.focus();
+      }
+    }
+    const onOpenRequest = event => {
+      if (!current()) {
+        root.removeEventListener('hpoe-open-collaboration', onOpenRequest);
+        return;
+      }
+      if (openCase(event?.detail?.id)) root.__hpoePendingOpen = null;
+    };
+    root.addEventListener('hpoe-open-collaboration', onOpenRequest);
+    updateAvailability().then(() => {
+      const id = root.__hpoePendingOpen;
+      if (id && current()) {
+        root.__hpoePendingOpen = null;
+        openCase(id);
+      }
+    }).catch(() => {});
 
     let busy = false;
     let pageOffset = 0;
@@ -354,6 +403,9 @@
       const heading = document.createElement('h3');
       heading.className = 'home-subheading';
       heading.textContent = recipe.title;
+      heading.tabIndex = -1;
+      heading.dataset.hpoeCollaboration = String(row.id);
+      caseHeadings.set(String(row.id), heading);
       content.append(heading);
       const advance = action => write(client.rpc('hpoe_advance', { p_actor: accountId, p_id: row.id, p_action: action }));
       if (row.phase === 'invited') {
@@ -888,6 +940,7 @@
       if (!current()) return;
       if (opt.error) throw opt.error;
       content.replaceChildren();
+      caseHeadings.clear();
       status.textContent = '';
       const saved = eligible && savedIdea();
       if (saved) {
@@ -906,6 +959,7 @@
         pageOffset = 0;
         paragraph('Opt in to explore ideas with connections who also opt in. Your listed skills can help suggest a collaborator. Joining is optional and your draft stays in this tab. Leaving deletes shared collaboration records for both members.');
         if (eligible) button('Opt in to collaboration', () => write(client.from('hpoe_opt_in').insert({ user_id: accountId })));
+        focusPending();
         return;
       }
       const cases = await client.rpc('hpoe_my_collaborations', { p_actor: accountId, p_offset: offset });
@@ -923,6 +977,7 @@
         if (!result.error) outcomes = new Map(result.data.map(outcome => [outcome.collaboration_id, outcome]));
       }
       for (const row of visibleRows) renderCase(row, outcomes?.get(row.id), Boolean(outcomes));
+      focusPending();
       if (offset || rows.length > pageSize) {
         const controls = document.createElement('div');
         controls.setAttribute('role', 'group');
@@ -1156,7 +1211,21 @@
     return Object.prototype.hasOwnProperty.call(recipes, key) ? recipes[key].title : null;
   }
 
-  const engine = Object.freeze({ propose, starterPlan, externalResources, outcomeFollowUp, scopedTransferReferences, composeFollowOn, composeScopedDiscovery, recipeTitle, mount });
+  // Daily Brief -> Home: show Home and open one collaboration there. The
+  // action itself is taken with the existing controls (hpoe_advance,
+  // hpoe_change_reusable_outcome), under the same consent checks. If Home
+  // has not mounted the panel yet, it opens the collaboration once it does.
+  function openCollaboration(id) {
+    if (id == null || id === '') return false;
+    root.__hpoePendingOpen = String(id);
+    try { root.AppNav?.go?.('home'); } catch { /* navigation is best effort */ }
+    try {
+      root.dispatchEvent?.(new CustomEvent('hpoe-open-collaboration', { detail: { id: String(id) } }));
+    } catch { /* the panel picks up the pending id when it mounts */ }
+    return true;
+  }
+
+  const engine = Object.freeze({ propose, starterPlan, externalResources, outcomeFollowUp, scopedTransferReferences, composeFollowOn, composeScopedDiscovery, recipeTitle, openCollaboration, mount });
   if (typeof module !== 'undefined' && module.exports) module.exports = engine;
   else root.HPOECollaboration = engine;
 })(globalThis);
