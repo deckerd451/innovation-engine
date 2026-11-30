@@ -4,8 +4,9 @@
 //      out of it"; it opens that collaboration's outcome form on Home with the
 //      description focused, and proposing sends hpoe_change_reusable_outcome.
 //   2. The proposer then sees it as proposed, never confirmed, with no action.
-//   3. The other participant sees "Review the outcome"; it opens the same form
-//      with Confirm focused; the proposer never has a Confirm.
+//   3. The other participant sees "Review the outcome" in Needs your
+//      attention (someone is waiting on them); it opens the same form with
+//      Confirm focused; the proposer never has a Confirm.
 //   4. Once confirmed, each sees "Report that you reused it", which focuses
 //      the existing Report reuse button.
 // The backend is a fake whose outcome rules mirror hpoe_change_reusable_outcome
@@ -63,6 +64,7 @@ const visit = `(async () => {
   return true;
 })()`;
 const homeAction = label => `[...document.querySelectorAll('.home-signals .ie-brief-action')].find(b => b.textContent === ${label === 'record' ? "'Record what came out of it'" : label === 'review' ? "'Review the outcome'" : "'Report that you reused it'"})`;
+const attentionReview = `[...document.querySelectorAll('[data-home=attention] [data-attention-collaboration]')].find(b => b.textContent === 'Review the outcome')`;
 const sourceLabel = `[...document.querySelectorAll('.home-signals .ie-brief-source')].map(b => b.textContent).join(' | ')`;
 const homeText = `document.querySelector('.home-signals')?.innerText || ''`;
 
@@ -93,6 +95,7 @@ try {
     await app.evaluate(visit);
     await app.wait(`(${sourceLabel}).includes('Outcome proposed · not confirmed by both')`, `${layout}: proposer sees it proposed`);
     if (await app.evaluate(`Boolean(${homeAction('review')})`)) fail(`${layout}: the proposer is offered a review`);
+    if (await app.evaluate(`Boolean(document.querySelector('[data-home=attention] [data-attention-collaboration]'))`)) fail(`${layout}: the proposer's own proposal is an attention item`);
     if (/Outcome confirmed|Confirmed outcome/.test(await app.evaluate(homeText))) fail(`${layout}: shown as confirmed before both confirmed`);
     // The proposer has no Confirm in the form either.
     await app.evaluate(`window.HPOECollaboration.openCollaboration('col-1', { focus: 'confirm' }); true`);
@@ -101,10 +104,13 @@ try {
     results.push(`${layout}: proposer sees "Outcome proposed · not confirmed by both", no action, no Confirm`);
 
     // 3. The other participant's next visit: Review the outcome -> Confirm.
+    // Someone is waiting on them, so the step is in Needs your attention
+    // (and not repeated in Your activity).
     await app.evaluate(`window.__collab.viewer = 'sam'; true`);
     await app.evaluate(visit);
-    await app.wait(homeAction('review'), `${layout}: collaborator sees "Review the outcome"`);
-    await app.evaluate(`${homeAction('review')}.click(); true`);
+    await app.wait(attentionReview, `${layout}: collaborator sees "Review the outcome" in Needs your attention`);
+    if (await app.evaluate(`Boolean(${homeAction('review')})`)) fail(`${layout}: the review is repeated in Your activity`);
+    await app.evaluate(`${attentionReview}.click(); true`);
     await app.wait(`document.activeElement?.textContent === 'Confirm outcome and agree to reuse together'`, `${layout}: Confirm focused`);
     shot = await app.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(out, `review-${layout}.png`), Buffer.from(shot.data, 'base64'));

@@ -155,7 +155,7 @@ function _getConciergeCandidate(brief, profile) {
  */
 async function _loadBriefEngine() {
   if (!_briefEnginePromise) {
-    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=collab-outcome-20261130';
+    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=home-attention-20261130';
     _briefEnginePromise = import(url).catch(err => {
       _briefEnginePromise = null;   // allow retry
       throw err;
@@ -2066,14 +2066,17 @@ window.StartDailyDigest.homeSuggestions = _homeSuggestions;
  * number of sections rendered (0 when the brief is not ready or is for
  * another account).
  */
-window.StartDailyDigest.renderHomeSignals = function (root) {
+window.StartDailyDigest.renderHomeSignals = function (root, options) {
   if (!root) return 0;
   root.textContent = '';
   const brief = _lastDailyBrief;
   if (!_briefIsCurrent(brief)) return 0;
+  // Items Home already shows under Needs your attention are not repeated.
+  const skip = new Set(Array.from(options?.skipIds || [], String));
   let rendered = 0;
   EVIDENCE_SECTIONS.forEach(function (meta) {
-    const section = _renderBriefSection(meta, (brief.sections && brief.sections[meta.key]) || []);
+    const items = ((brief.sections && brief.sections[meta.key]) || []).filter(item => !skip.has(String(item?.id)));
+    const section = _renderBriefSection(meta, items);
     if (section) {
       section.classList?.add('ie-home-signal-section');
       section.dataset && (section.dataset.briefSection = meta.key);
@@ -2082,6 +2085,30 @@ window.StartDailyDigest.renderHomeSignals = function (root) {
     }
   });
   return rendered;
+};
+// Needs your attention: the two collaboration steps another member is
+// waiting on, from the brief's collaboration section (pair-private, built by
+// _buildCollaboration from the member's own HPOE rows): an invitation they
+// received, and an outcome their collaborator proposed for them to confirm.
+// Every other stage is the member's own next step and stays where it is.
+// Only items with an action (the member is eligible to act) are returned;
+// the action opens that collaboration through the existing #443 controls.
+const _ATTENTION_COLLABORATION_STAGES = new Set(['invitation', 'outcome_confirm']);
+window.StartDailyDigest.collaborationAttention = function () {
+  const brief = _lastDailyBrief;
+  if (!_briefIsCurrent(brief)) return [];
+  return ((brief.sections && brief.sections.collaboration) || [])
+    .filter(item => item && _ATTENTION_COLLABORATION_STAGES.has(item.stage) &&
+      item.action && item.action.type === 'hpoe_open' && item.action.collaborationId)
+    .map(item => ({
+      key: 'collaboration:' + item.id,
+      itemId: String(item.id),
+      stage: item.stage,
+      collaborationId: String(item.action.collaborationId),
+      focus: item.action.focus || null,
+      text: String(item.headline || ''),
+      action: String(item.action.label || 'Open collaboration'),
+    }));
 };
 window.StartDailyDigest.setAsideSuggestion = _setAsideSuggestion;
 window.StartDailyDigest.inboundAttention = data => _reflectionAttentionActions(data?.immediate_actions || {});
