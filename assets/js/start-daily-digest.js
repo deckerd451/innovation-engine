@@ -155,7 +155,7 @@ function _getConciergeCandidate(brief, profile) {
  */
 async function _loadBriefEngine() {
   if (!_briefEnginePromise) {
-    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=home-attention-20261130';
+    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=match-needs-20261130';
     _briefEnginePromise = import(url).catch(err => {
       _briefEnginePromise = null;   // allow retry
       throw err;
@@ -1991,6 +1991,7 @@ function _homeInvitations(brief, ownProjectIds) {
       type,
       name: ref.label || 'Something worth exploring',
       reason: item.invitation_reason,
+      needs: Array.isArray(item.needs) ? item.needs.map(String) : [],
       until: item.available_until || null,
       score: Number(item.score) || 0,
     };

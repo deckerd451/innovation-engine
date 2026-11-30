@@ -33,10 +33,10 @@ const ME = 'me';
 const homePage = { addEventListener() {} };
 homePage.window = homePage;
 vm.runInNewContext(fs.readFileSync(path.join(root, 'assets/js/home-view.js'), 'utf8'), homePage);
-const { preferParticipation, waysToGetInvolved } = homePage.HomeViewTesting;
+const { preferParticipation, waysToGetInvolved, whyItFits } = homePage.HomeViewTesting;
 assert.equal(typeof waysToGetInvolved, 'function', 'Home exposes the list it shows');
 
-function digest({ matches, person, extraMatchOutsideCommunity = false }) {
+function digest({ matches, person, extraMatchOutsideCommunity = false, brief = null }) {
   const store = new Map();
   const page = {
     console: { log() {}, info() {}, warn() {}, debug() {}, error() {} },
@@ -72,6 +72,7 @@ function digest({ matches, person, extraMatchOutsideCommunity = false }) {
       skills: [],
     },
   };
+  if (brief) page.__brief = brief;
   vm.runInContext('_lastDailyBrief = window.__brief', page);
   page.StartDailyDigest.setAsideSuggestion('project:p-skipped');
   return JSON.parse(JSON.stringify(page.StartDailyDigest.homeSuggestions({ ownProjectIds: ['p-mine'] })));
@@ -122,4 +123,50 @@ for (const pilot of [false, true]) for (const person of [false, true]) for (cons
   assert.equal(list.opportunities[0].id, 'o-python', 'the opportunity match leads the opportunities');
 }
 
-console.log(`Home match visibility: ${cases} combinations passed`);
+// A match the community list does not hold says why it fits exactly as a
+// community card does: "You list Python", from the needs it lists and the
+// member's listed skills, never the brief's reason text ("Matches what you
+// listed: python"). The community list keeps only open and recruiting
+// projects, so an active project the member could join is never in it.
+(async () => {
+  const { pathToFileURL } = require('node:url');
+  global.window = global.window || {};
+  const originalDebug = console.debug;
+  console.debug = () => {};
+  const engine = await import(pathToFileURL(path.join(root, 'assets/js/intelligence/daily-brief-engine.js')).href);
+  console.debug = originalDebug;
+  const member = { id: ME, skills: ['Python'], interests: ['Climate'] };
+  const memberships = engine.__testBuildMembershipMaps({ communityId: ME });
+  const [projectMatch] = engine.__testBuildProjectsForYou({ userProfile: member, memberships, maxItems: 5, projects: [
+    { id: 'p-active', title: 'River sensors', description: 'Water data', status: 'active', creator_id: 'riley', tags: [], required_skills: ['GIS', 'Python'] },
+  ] });
+  const now = new Date('2026-11-30T12:00:00Z');
+  const [opportunityMatch] = engine.__testBuildOpportunitiesForYou({ userProfile: member, memberships, activityHitMap: {}, now, windowDays: 14, maxItems: 5, opportunityInterests: [], opportunities: [
+    { id: 'o-far', title: 'Data mentor', description: '', status: 'open', is_public: true, skills: ['Python', 'Teaching'], organization_id: 'org-other', posted_by: 'riley', created_at: now.toISOString(), application_deadline: '2026-12-20T00:00:00Z' },
+  ] });
+  assert.ok(projectMatch && opportunityMatch, 'the engine offers both');
+  assert.deepEqual(projectMatch.needs, ['GIS', 'Python'], 'a project match carries the needs it lists');
+  assert.deepEqual(opportunityMatch.needs, ['Python', 'Teaching'], 'an opportunity match carries the skills it lists');
+  assert.match(projectMatch.invitation_reason, /^Matches what you listed: python/, 'the reason text is not the skill wording Home shows');
+
+  const home = digest({ matches: 0, person: false, brief: {
+    user: { community_id: ME },
+    sections: { people_worth_knowing: [], projects_for_you: [projectMatch], opportunities_for_you: [opportunityMatch] },
+    // Neither match is in the community list.
+    community: { projects: [{ id: 'p-hcd', title: 'HCD Event', needs: ['Facilitation'] }], opportunities: [{ id: 'o-judge', title: 'Judge pitch night', needs: [] }], skills: [] },
+  } });
+  const list = waysToGetInvolved({ joinIn: home.joinIn, visiblePick: null, community: home.community });
+  const project = list.projects.find(row => row.id === 'p-active');
+  const opportunity = list.opportunities.find(row => row.id === 'o-far');
+  assert.ok(project && opportunity, 'both matches are listed although the community list holds neither');
+  assert.equal(whyItFits(project.needs, project.reason, member.skills), 'You list Python', 'the project shown from its match says "You list Python"');
+  assert.equal(whyItFits(opportunity.needs, opportunity.reason, member.skills), 'You list Python', 'the opportunity shown from its match says "You list Python"');
+  // Same words as a community card for the same needs.
+  assert.equal(whyItFits(['GIS', 'Python'], undefined, member.skills), 'You list Python');
+  // A match with no listed need the member has keeps the brief's own reason
+  // (for example, people they are connected to); a community card says nothing.
+  assert.equal(whyItFits([], 'Someone you’re connected to is on this project', member.skills), 'Someone you’re connected to is on this project');
+  assert.equal(whyItFits(['Facilitation'], undefined, member.skills), '');
+
+  console.log(`Home match visibility: ${cases} combinations passed; a match outside the community list says "You list Python"`);
+})().catch(error => { console.error(error); process.exit(1); });

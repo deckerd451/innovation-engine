@@ -77,7 +77,7 @@ import {
   hpoeCollaborationEvidence,
   hpoeOutcomeEvidence,
   nearifyPresenceEvidence,
-} from './evidence-adapter.js?v=home-attention-20261130';
+} from './evidence-adapter.js?v=match-needs-20261130';
 // The adapter's version must match the engine's (start-daily-digest.js and
 // command-dashboard.js load the engine with the same ?v= value), so a
 // browser never pairs a new engine with a cached older adapter.
@@ -1542,6 +1542,12 @@ function _listedTermMatches(userProfile, entityText) {
   return [...new Set(_tokenize(entityText))].filter(term => listed.has(term));
 }
 
+// The skills a project or opportunity lists as needed, as Home shows them
+// (the community list and the member's matches use the same rule).
+function _listedNeeds(value) {
+  return (Array.isArray(value) ? value : []).map(skill => String(skill).trim()).filter(Boolean).slice(0, 3);
+}
+
 function _connectedCount(memberships, ids) {
   let count = 0;
   for (const id of ids) if (memberships?.connectedCommunityIds?.has(String(id))) count++;
@@ -1618,6 +1624,9 @@ function _buildProjectsForYou({ userProfile, projects, memberships, maxItems }) 
         headline: `"${_trunc(label, 55)}" could use you.`,
         subhead: reasons[0],
         invitation_reason: reasons.join(' · '),
+        // What the project lists as needed, as the community list gives it,
+        // so Home can say which of them the member lists ("You list Python").
+        needs: _listedNeeds(project.required_skills),
         confidence: _clamp01(0.4 + score * 0.55),
         score,
         primary_refs: [{ nodeType: 'project', nodeId: String(project.id), label }],
@@ -2244,7 +2253,7 @@ function _buildCommunityOpen({ userProfile, projects, opportunities, organizatio
     .map(project => ({
       id: String(project.id),
       title: project.title,
-      needs: (Array.isArray(project.required_skills) ? project.required_skills : []).map(skill => String(skill).trim()).filter(Boolean).slice(0, 3),
+      needs: _listedNeeds(project.required_skills),
       about: _communityAbout(project.description, project.title),
       // The people on it: its creator and accepted members (a pending
       // request is not), from the membership rows the brief already read.
@@ -2265,7 +2274,7 @@ function _buildCommunityOpen({ userProfile, projects, opportunities, organizatio
       deadline: opp.application_deadline || null,
       about: _communityAbout(opp.description, opp.title),
       kind: opp.opportunity_type ? String(opp.opportunity_type).trim() || null : null,
-      needs: (Array.isArray(opp.skills) ? opp.skills : []).map(skill => String(skill).trim()).filter(Boolean).slice(0, 3),
+      needs: _listedNeeds(opp.skills),
     }));
 
   // Distinct members per skill, the member themselves not counted.
@@ -2364,6 +2373,8 @@ function _buildOpportunitiesForYou({ userProfile, opportunities, opportunityInte
       id: _itemId('opportunity', String(opp.id)),
       category: 'opportunity',
       invitation_reason: _opportunityInvitationReason({ opp, orgLabel, matchedKeywords, memberships }),
+      // What the opportunity lists as needed, as the community list gives it.
+      needs: _listedNeeds(opp.skills),
       available_until: opp.application_deadline || null,
       headline: hasSkillEvidence
         ? `"${_trunc(label, 55)}" matches your skills: ${matchedKeywords.slice(0, 3).join(', ')}.`
