@@ -115,14 +115,19 @@
   }
 
   let inventoryCache = null;
+  // A pathway shown earlier is current only until its review lapses.
+  const stillCurrent = (row, now = Date.now()) => Number.isFinite(row?.expires) && row.expires > now &&
+    Number.isFinite(row.reviewed) && row.reviewed <= now && now - row.reviewed < 7 * DAY;
+  // The raw reviewed inventory is cached briefly; which rows are current is
+  // worked out again on every read.
   async function loadPathways() {
-    if (inventoryCache && Date.now() - inventoryCache.at < 300000) return inventoryCache.rows;
+    if (inventoryCache && Date.now() - inventoryCache.at < 300000) return currentPathways(inventoryCache.raw);
     try {
       const response = await fetch('./data/hpe-published-opportunities.json', { credentials: 'omit', cache: 'no-store' });
       if (!response.ok) throw new Error('unavailable');
-      const rows = currentPathways(await response.json());
-      inventoryCache = { at: Date.now(), rows };
-      return rows;
+      const raw = await response.json();
+      inventoryCache = { at: Date.now(), raw };
+      return currentPathways(raw);
     } catch (_) {
       return [];
     }
@@ -140,7 +145,7 @@
       client.from('projects').select('id, title, description, required_skills, status, creator_id').limit(500),
       client.from('connections').select('from_user_id, to_user_id').or(`from_user_id.eq.${me.id},to_user_id.eq.${me.id}`).eq('status', 'accepted'),
       client.from('project_members').select('project_id, role').eq('user_id', me.id),
-      client.from('opportunities').select('id, title, description, status, is_public, application_deadline').eq('status', 'open').eq('is_public', true).or(`application_deadline.is.null,application_deadline.gt.${now}`).limit(200),
+      client.from('opportunities').select('id, title, description, status, is_public, application_deadline, posted_by').eq('status', 'open').eq('is_public', true).or(`application_deadline.is.null,application_deadline.gt.${now}`).limit(200),
       client.from('opportunity_interests').select('opportunity_id').eq('community_id', me.id),
     ]);
     const failed = [people, projects, links, memberships, opportunities, interests].find(result => result.error);
@@ -216,7 +221,9 @@
   function opportunityMatches(reflection, data) {
     if (!data) return [];
     const terms = matchTerms(reflection);
-    return data.opportunities.map(opportunity => {
+    // A member's own posting is managed from its page, never offered to
+    // them as "I'm interested" (the database refuses that interest).
+    return data.opportunities.filter(opportunity => String(opportunity.posted_by ?? '') !== String(data.me.id)).map(opportunity => {
       const hits = [...new Set(wordsOf(`${opportunity.title} ${opportunity.description || ''}`).filter(word => terms.has(word)))];
       if (!hits.length) return null;
       return { kind: 'opportunity', id: `opportunity:${opportunity.id}`, entityId: opportunity.id, title: opportunity.title,
@@ -281,8 +288,7 @@
     try { window.localStorage.setItem(STEPS_KEY(memberId), JSON.stringify(rows.slice(0, 20))); } catch (_) { /* storage unavailable */ }
     window.dispatchEvent(new CustomEvent('discover-steps-changed'));
   }
-  function recordStep(step) {
-    const memberId = profile()?.id;
+  function recordStep(step, memberId = profile()?.id) {
     if (!memberId) return;
     const rows = readSteps(memberId).filter(row => row.id !== step.id);
     rows.unshift({ ...step, status: step.status || 'started', at: new Date().toISOString(), updatedAt: new Date().toISOString() });
@@ -300,20 +306,18 @@
 
   // ------------------------------------------------------------ actions
 
-  async function askToJoin(projectId) {
+  async function askToJoin(projectId, memberId) {
     const client = window.supabase;
-    const me = profile();
-    if (!client || !me?.id) throw new Error('Sign in to ask to join');
-    const { error } = await client.from('project_members').insert({ project_id: projectId, user_id: me.id, role: 'pending' });
+    if (!client || !memberId) throw new Error('Sign in to ask to join');
+    const { error } = await client.from('project_members').insert({ project_id: projectId, user_id: memberId, role: 'pending' });
     if (error && error.code !== '23505') throw error;
     return 'pending';
   }
 
-  async function expressInterest(opportunityId) {
+  async function expressInterest(opportunityId, memberId) {
     const client = window.supabase;
-    const me = profile();
-    if (!client || !me?.id) throw new Error('Sign in to share your interest');
-    const { error } = await client.from('opportunity_interests').insert({ opportunity_id: opportunityId, community_id: me.id });
+    if (!client || !memberId) throw new Error('Sign in to share your interest');
+    const { error } = await client.from('opportunity_interests').insert({ opportunity_id: opportunityId, community_id: memberId });
     if (error && error.code !== '23505') throw error;
     return true;
   }
@@ -565,47 +569,69 @@
   }
 
   async function act(item, card, event) {
+    // Everything an in-flight action needs is captured now: the session it
+    // started in and the member it acts for. A later close or reopen never
+    // loses a successful write, and never lets this action touch a newer
+    // session's screen.
+    const origin = session;
+    const memberId = profile()?.id;
+    if (!origin || !memberId) return;
+    const active = () => session === origin && !!root && document.contains(card);
     const result = card.querySelector('.dsc-result');
-    const base = { aspiration: session.text, kind: item.kind, title: item.title, org: item.org || null, url: item.url || null, entityId: item.entityId || null };
+    const base = { aspiration: origin.text, kind: item.kind, title: item.title, org: item.org || null, url: item.url || null, entityId: item.entityId || null };
     if (item.kind === 'pathway') {
-      recordStep({ ...base, id: item.id, action: 'Opened their sign-up page' });
+      // Freshness is checked again at the moment of the click.
+      if (!stillCurrent(item)) {
+        event?.preventDefault?.();
+        inventoryCache = null;
+        result.textContent = 'This opportunity’s review has lapsed, so it’s no longer shown as current. Showing what’s current now…';
+        const fresh = await loadPathways();
+        if (!active()) return;
+        origin.pathways = fresh;
+        renderReframe();
+        return;
+      }
+      recordStep({ ...base, id: item.id, action: 'Opened their sign-up page' }, memberId);
       renderAct(item, 'You opened their sign-up page in a new tab. Finish signing up there; they’ll confirm a shift or next step with you.', 'Saved to Your steps on Home, so you can say how it went.');
       return;
     }
     if (item.kind === 'person') {
-      recordStep({ ...base, id: item.id, action: 'Looked at their profile' });
+      recordStep({ ...base, id: item.id, action: 'Looked at their profile' }, memberId);
       view(item);
       return;
     }
     if (item.kind === 'start') {
-      recordStep({ ...base, id: `start:${Date.now()}`, title: session.text, action: 'Started a first move' });
-      const text = session.text;
+      recordStep({ ...base, id: `start:${Date.now()}`, title: origin.text, action: 'Started a first move' }, memberId);
       close();
-      window.MobileTaskAssistance.openObjective(text);
+      window.MobileTaskAssistance.openObjective(origin.text);
       return;
     }
-    const button = event.currentTarget;
-    button.disabled = true;
+    const button = event?.currentTarget;
+    if (button) button.disabled = true;
     result.textContent = 'Sending…';
+    let done = null;
     try {
       if (item.kind === 'project') {
-        await askToJoin(item.entityId);
-        item.role = 'pending';
-        session.data?.membership?.set(String(item.entityId), 'pending');
-        recordStep({ ...base, id: item.id, action: 'Asked to join' });
-        renderAct(item, 'Your request to join was sent. The project lead will see it and can accept you.', 'It’s in Your steps on Home. Once you’re accepted, the project appears under your projects.');
+        await askToJoin(item.entityId, memberId);
+        done = { action: 'Asked to join', what: 'Your request to join was sent. The project lead will see it and can accept you.', next: 'It’s in Your steps on Home. Once you’re accepted, the project appears under your projects.' };
       } else if (item.kind === 'opportunity') {
-        await expressInterest(item.entityId);
-        item.interested = true;
-        session.data?.interested?.add(String(item.entityId));
-        recordStep({ ...base, id: item.id, action: 'Shared interest' });
-        renderAct(item, 'Your interest was shared privately with whoever posted it. They can reach out to you.', 'It’s in Your steps on Home, so you can follow up.');
+        await expressInterest(item.entityId, memberId);
+        done = { action: 'Shared interest', what: 'Your interest was shared privately with whoever posted it. They can reach out to you.', next: 'It’s in Your steps on Home, so you can follow up.' };
       }
     } catch (error) {
       console.warn('[Discover] action failed:', error?.message || error);
-      button.disabled = false;
+      if (!active()) return;
+      if (button) button.disabled = false;
       result.textContent = 'That didn’t go through. Check your connection and try again.';
+      return;
     }
+    if (!done) return;
+    // The write succeeded: record it for the member it was made for, and
+    // update the session it came from, whether or not it is still open.
+    if (item.kind === 'project') { item.role = 'pending'; origin.data?.membership?.set(String(item.entityId), 'pending'); }
+    else { item.interested = true; origin.data?.interested?.add(String(item.entityId)); }
+    recordStep({ ...base, id: item.id, action: done.action }, memberId);
+    if (active()) renderAct(item, done.what, done.next);
   }
 
   function renderAct(item, what, next) {
@@ -640,5 +666,5 @@
   window.addEventListener('user-logged-out', () => close());
 
   window.Discover = { open, close, readSteps, updateStep, removeStep };
-  window.DiscoverTesting = { reflect, keyTerms, currentPathways, pathwayMatches, projectMatches, opportunityMatches, peopleMatches, approaches, startingPoints, THEMES };
+  window.DiscoverTesting = { stillCurrent, reflect, keyTerms, currentPathways, pathwayMatches, projectMatches, opportunityMatches, peopleMatches, approaches, startingPoints, THEMES };
 })();

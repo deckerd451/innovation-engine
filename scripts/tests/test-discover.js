@@ -97,4 +97,11 @@ eq(none.map(way => way.key), ['start'], 'with nothing real, only the first move 
 const points = T.startingPoints(current);
 eq(points.map(p => p.label), ['Reading and literacy']);
 
+// stillCurrent: a row stays current only within its review window, whatever calls it.
+const live = current[0];
+assert.equal(T.stillCurrent(live, now), true);
+assert.equal(T.stillCurrent(live, live.expires + 1), false, 'past its cutoff');
+assert.equal(T.stillCurrent(live, live.reviewed + 7 * DAY), false, 'past the 7-day review ceiling');
+assert.equal(T.stillCurrent({}, now), false);
+
 console.log('discover: ok');

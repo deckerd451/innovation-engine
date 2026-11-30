@@ -382,6 +382,75 @@ try {
     check(interest === 1, `${name}: I’m interested records the interest`, String(interest));
     await click('[data-dsc-close]');
 
+    // Review fix 1: the member's own posting is never offered as "I'm interested".
+    await evaluate(`window.supabase.__db.opportunities.push({ id: 'o-own-python', title: 'Python study night', description: 'Students learn Python together', status: 'open', is_public: true, application_deadline: null, posted_by: window.__fixtureProfile.id, created_at: new Date().toISOString() }); true`);
+    o = await discover('Mentor students in a Python coding club');
+    o = await toWays();
+    const ways = o.approaches.filter(a => !/Start/.test(a));
+    check(ways.length > 0, `${name}: there are ways in to check`, JSON.stringify(o.approaches));
+    for (const way of ways) {
+      o = await chooseWay(way);
+      check(!o.cards.some(c => c.title === 'Python study night'), `${name}: own posting never offered under “${way}”`, JSON.stringify(o.cards.map(c => c.title)));
+      await click('[data-dsc-other]');
+      await waitFor(`document.querySelector('.dsc-overlay .dsc-approach')`, 'ways in again', 5000);
+    }
+    await click('[data-dsc-close]');
+
+    // Review fix 2: a slow request survives closing (and reopening) Discover.
+    await evaluate(`(() => {
+      const db = window.supabase.__db;
+      db.projects.push({ id: 'p-slow', title: 'Slow soil testing lab', description: 'Testing soil for gardens', status: 'open', creator_id: 'm-ana', required_skills: ['Gardening'] });
+      const from = window.supabase.from.bind(window.supabase);
+      window.__slowFrom = window.supabase.from;
+      window.supabase.from = (table) => {
+        const api = from(table);
+        if (table !== 'project_members') return api;
+        const insert = api.insert.bind(api);
+        api.insert = (row) => { const q = insert(row); const then = q.then.bind(q); q.then = (ok, bad) => new Promise(r => setTimeout(r, 1500)).then(() => then(ok, bad)); return q; };
+        return api;
+      };
+      return true;
+    })()`);
+    o = await discover('Soil testing for community gardens');
+    o = await toWays();
+    o = await chooseWay('Join people already doing this');
+    check(o.cards.some(c => c.title === 'Slow soil testing lab'), `${name}: slow project offered`, JSON.stringify(o.cards.map(c => c.title)));
+    await callInPage(function () { const card = [...document.querySelectorAll('.dsc-card')].find(c => c.querySelector('.dsc-card-title').textContent.trim() === 'Slow soil testing lab'); card.querySelector('[data-dsc-act]').click(); return true; });
+    await click('[data-dsc-close]');
+    // Reopen at once with something else: the old request must not take over this screen.
+    o = await discover('I want to help animals');
+    await sleep(2200);
+    o = await overlay();
+    check(/what I heard/.test(o?.title || '') && /help animals/.test(o.text), `${name}: a request finishing later does not replace a newer Discover screen`, o?.title);
+    const slowRole = await evaluate(`window.supabase.__db.project_members.filter(r => r.project_id === 'p-slow' && r.user_id === window.__fixtureProfile.id).map(r => r.role).join()`);
+    const slowStep = await evaluate(`window.Discover.readSteps().some(s => s.id === 'project:p-slow' && s.action === 'Asked to join')`);
+    check(slowRole === 'pending' && slowStep, `${name}: a request that succeeds after Discover closed is kept and recorded in Your steps`, `${slowRole} ${slowStep}`);
+    await click('[data-dsc-close]');
+    await evaluate(`window.supabase.from = window.__slowFrom; true`);
+
+    // Review fix 3: a pathway whose review lapses while Discover is open is not followed or recorded.
+    o = await discover('I want to help people get enough food to eat');
+    o = await toWays();
+    o = await chooseWay('Join people already doing this');
+    const stepsBefore = await evaluate(`window.Discover.readSteps().length`);
+    const lapsed = await callInPage(function () {
+      const realNow = Date.now;
+      window.__realNow = realNow;
+      Date.now = () => realNow() + 8 * 86400000;
+      const link = [...document.querySelectorAll('.dsc-card')].find(c => c.querySelector('.dsc-card-title')?.textContent.trim() === 'Warehouse food sorting').querySelector('a[data-dsc-act]');
+      let prevented = null;
+      document.addEventListener('click', event => { prevented = event.defaultPrevented; event.preventDefault(); }, { once: true });
+      link.click();
+      return prevented;
+    });
+    await sleep(800);
+    o = await overlay();
+    const stepsAfter = await evaluate(`window.Discover.readSteps().length`);
+    check(lapsed === true && stepsAfter === stepsBefore && !/took a real step/.test(o?.title || ''), `${name}: a lapsed pathway is not followed or recorded at click time`, JSON.stringify({ lapsed, stepsBefore, stepsAfter, title: o?.title }));
+    check(!o?.cards?.length && /Ways you could approach it/.test(o?.title || ''), `${name}: after a lapse it shows what is current now`, o?.title);
+    await evaluate(`Date.now = window.__realNow; true`);
+    await click('[data-dsc-close]');
+
     // People: limited names for anyone not connected.
     o = await discover('I need people who know Python for a design project');
     o = await toWays();
