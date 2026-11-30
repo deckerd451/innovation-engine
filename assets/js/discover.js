@@ -1,0 +1,639 @@
+// Discover: from something a member wants to change to one real next step.
+//
+//   Listen   the member says it in their own words (or taps a starting point
+//            drawn from real, current needs).
+//   Reflect  "Here's what I heard": their words, suggested topics (marked as
+//            suggestions), what they want to do, what's in the way, what they
+//            bring. Every piece can be changed or removed.
+//   Reframe  two to four ways in, each backed by the number of real
+//            possibilities behind it.
+//   Discover real cards only: reviewed Charleston pathways that are still
+//   Connect  current, open projects and their needs, open opportunities,
+//            people who list a related skill (limited names unless
+//            connected), and a first move from the assistance playbooks.
+//   Act      the card's real action: ask to join, I'm interested, the
+//            provider's sign-up page, view a profile, start the first move.
+//   Evolve   each step is kept on this device under "Your steps" on Home,
+//            where the member says whether it happened and builds on it.
+//
+// Deterministic. No member text leaves the browser except as the database
+// writes the member chooses (a join request, an interest). Nothing is
+// invented: with no real match, Discover says so.
+(function () {
+  'use strict';
+  if (window.Discover) return;
+
+  const DAY = 86400000;
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[ch]));
+  const lower = (value) => String(value ?? '').toLowerCase();
+  const wordsOf = (value) => lower(value).match(/[a-z0-9+#]+/g) || [];
+  const profile = () => window.currentUserProfile || window.CHProfile?.state?.profile || null;
+  const listed = (value) => (Array.isArray(value) ? value : String(value || '').split(','))
+    .map(item => String(item || '').trim()).filter(Boolean);
+
+  // ------------------------------------------------------------ reflection
+
+  // Topics a sentence can be about. `words` are what a member might write;
+  // `topics` are the reviewed pathways' own topic labels; `skills` are listed
+  // skills that plausibly relate. A topic found this way is a suggestion,
+  // shown as one, and the member can remove it.
+  const THEMES = [
+    { key: 'food', label: 'Food and hunger', words: ['food', 'hunger', 'hungry', 'meal', 'meals', 'cook', 'cooking', 'pantry', 'nutrition', 'groceries', 'feed', 'feeding', 'kitchen'], topics: ['food'], skills: ['cooking', 'nutrition', 'food'] },
+    { key: 'animals', label: 'Animals', words: ['animal', 'animals', 'pet', 'pets', 'dog', 'dogs', 'cat', 'cats', 'rescue', 'adoption'], topics: ['animals'], skills: ['animal care', 'veterinary'] },
+    { key: 'housing', label: 'Housing and homelessness', words: ['housing', 'house', 'houses', 'home', 'homes', 'homeless', 'homelessness', 'shelter', 'affordable', 'construction', 'repair', 'repairs'], topics: ['construction', 'community'], skills: ['construction', 'carpentry', 'architecture'] },
+    { key: 'reading', label: 'Reading and literacy', words: ['read', 'reading', 'book', 'books', 'literacy', 'library', 'libraries', 'writing'], topics: ['literacy'], skills: ['writing', 'editing', 'teaching'] },
+    { key: 'history', label: 'History and culture', words: ['history', 'historic', 'museum', 'museums', 'heritage', 'culture', 'cultural', 'art', 'arts'], topics: ['history', 'education'], skills: ['research', 'history', 'writing'] },
+    { key: 'youth', label: 'Children and young people', words: ['kids', 'children', 'child', 'youth', 'students', 'student', 'school', 'schools', 'teens', 'foster'], topics: ['community', 'education'], skills: ['teaching', 'mentoring', 'tutoring'] },
+    { key: 'teaching', label: 'Teaching and mentoring', words: ['teach', 'teaching', 'mentor', 'mentoring', 'tutor', 'tutoring', 'education', 'educate', 'coach', 'coaching'], topics: ['education'], skills: ['teaching', 'mentoring', 'facilitation', 'tutoring'] },
+    { key: 'green', label: 'Parks, gardens and environment', words: ['garden', 'gardens', 'gardening', 'park', 'parks', 'plant', 'plants', 'planting', 'trees', 'green', 'environment', 'environmental', 'nature', 'cleanup', 'climate', 'sustainability'], topics: ['garden', 'gardening', 'community garden'], skills: ['gardening', 'horticulture', 'sustainability', 'environmental science'] },
+    { key: 'tech', label: 'Technology', words: ['tech', 'technology', 'code', 'coding', 'software', 'app', 'apps', 'website', 'websites', 'data', 'ai', 'digital', 'computer', 'computers', 'hackathon', 'hackathons'], topics: [], skills: ['software development', 'programming', 'javascript', 'python', 'web development', 'data analysis', 'design'] },
+    { key: 'events', label: 'Events and gatherings', words: ['event', 'events', 'festival', 'meetup', 'meetups', 'gathering', 'gatherings', 'host', 'hosting'], topics: ['events'], skills: ['event planning', 'events', 'community organizing'] },
+    { key: 'organizing', label: 'Organizing and operations', words: ['organize', 'organizing', 'office', 'admin', 'administration', 'operations', 'coordinate', 'coordinating', 'fundraising', 'nonprofit'], topics: ['administration'], skills: ['project management', 'community organizing', 'fundraising', 'operations'] },
+  ];
+
+  const INTENTS = [
+    { key: 'help', label: 'Help with something already happening', test: /\b(help|helping|volunteer|volunteering|give back|support|serve|contribute|pitch in|donate)\b/ },
+    { key: 'learn', label: 'Learn or get better at something', test: /\b(learn|learning|understand|get better|training|train|practice|skill up|study)\b/ },
+    { key: 'start', label: 'Start or build something', test: /\b(start|starting|build|building|create|launch|make|organi[sz]e|host|run|found)\b/ },
+    { key: 'meet', label: 'Find people to do it with', test: /\b(meet|people|team|teammates|collaborat\w*|partner|partners|co-?founder|someone|others)\b/ },
+  ];
+
+  const OBSTACLES = [
+    { key: 'start', label: 'Not sure where to start', test: /\b(where to (start|begin)|don'?t know how|no idea|not sure how|first step)\b/ },
+    { key: 'people', label: 'I need people or skills', test: /\b(need (people|someone|help|a team|volunteers|skills?)|looking for (people|someone|help))\b/ },
+    { key: 'decide', label: 'I need to decide between options', test: /\b(decide|choose|which one|options)\b/ },
+    { key: 'time', label: 'Time or availability', test: /\b(busy|time|schedule|weekends?|evenings?)\b/ },
+  ];
+
+  const STOP = new Set(['i', 'a', 'an', 'the', 'and', 'or', 'but', 'of', 'in', 'on', 'to', 'by', 'at', 'as', 'be', 'is', 'it', 'we', 'me', 'my', 'do', 'so', 'if', 'no', 'up', 'us', 'for', 'with', 'want', 'would', 'like', 'could', 'should', 'some', 'something', 'more', 'make', 'help', 'get', 'have', 'need', 'about', 'around', 'that', 'this', 'what', 'how', 'can', 'are', 'our', 'you', 'your', 'im', 'i\'m', 'from', 'people', 'way', 'ways', 'things', 'thing', 'really', 'just', 'there', 'their', 'they', 'them', 'be', 'better', 'able', 'start', 'learn', 'find', 'where', 'know', 'dont', 'not', 'sure', 'local', 'here', 'charleston', 'community', 'change', 'possible', 'happen']);
+
+  // The member's own content words: shown back as "your words".
+  function keyTerms(text) {
+    const generic = window.AssistanceEngine?.isGenericWord || (() => false);
+    return [...new Set(wordsOf(text).filter(word => word.length >= 3 && !STOP.has(word) && !/^\d+$/.test(word) && !generic(word)))].slice(0, 8);
+  }
+
+  function reflect(text, memberSkills = []) {
+    const value = lower(text);
+    const words = new Set(wordsOf(text));
+    const themes = THEMES.filter(theme => theme.words.some(word => words.has(word))).map(theme => theme.key);
+    const intent = (INTENTS.find(item => item.test.test(value)) || {}).key || null;
+    const obstacle = (OBSTACLES.find(item => item.test.test(value)) || {}).key || null;
+    return {
+      text: String(text || '').trim(),
+      terms: keyTerms(text),
+      themes,
+      intent,
+      obstacle,
+      bring: listed(memberSkills).slice(0, 12),
+      bringOn: listed(memberSkills).slice(0, 12),
+    };
+  }
+
+  const theme = (key) => THEMES.find(item => item.key === key) || null;
+
+  // ------------------------------------------------------------ data
+
+  // Same rule as the publisher and Home: a reviewed pathway is current for at
+  // most seven days after its review and never past its own cutoff.
+  function currentPathways(inventory, now = Date.now()) {
+    const rows = inventory?.schemaVersion === 1 && Array.isArray(inventory.opportunities) ? inventory.opportunities : [];
+    const out = [];
+    for (const row of rows) {
+      if (!row || row.status !== 'published' || typeof row.title !== 'string' || !row.title.trim() || typeof row.organization !== 'string') continue;
+      if (row.geographicRelevance !== 'charleston-sc' || row.eligibility !== 'adult_public' || !['contribution', 'learning', 'social'].includes(row.participationType)) continue;
+      const reviewed = Date.parse(row.reviewedAt), deadline = Date.parse(row.deadline);
+      if (!Number.isFinite(reviewed) || reviewed > now || !Number.isFinite(deadline)) continue;
+      const expires = Math.min(deadline, reviewed + 7 * DAY);
+      if (expires <= now) continue;
+      let url;
+      try { url = new URL(row.sourceUrl); } catch (_) { continue; }
+      if (url.protocol !== 'https:' || url.username || url.password) continue;
+      out.push({ ...row, url: url.href, reviewed, expires, topics: (Array.isArray(row.topics) ? row.topics : []).map(lower) });
+    }
+    return out;
+  }
+
+  let inventoryCache = null;
+  async function loadPathways() {
+    if (inventoryCache && Date.now() - inventoryCache.at < 300000) return inventoryCache.rows;
+    try {
+      const response = await fetch('./data/hpe-published-opportunities.json', { credentials: 'omit', cache: 'no-store' });
+      if (!response.ok) throw new Error('unavailable');
+      const rows = currentPathways(await response.json());
+      inventoryCache = { at: Date.now(), rows };
+      return rows;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  const DONE_PROJECT = new Set(['archived', 'completed', 'closed', 'cancelled', 'canceled']);
+
+  async function loadCommunity() {
+    const client = window.supabase;
+    const me = profile();
+    if (!client || !me?.id) return null;
+    const now = new Date().toISOString();
+    const [people, projects, links, memberships, opportunities, interests] = await Promise.all([
+      client.from('community').select('id, user_id, name, skills, interests').or('is_hidden.is.null,is_hidden.eq.false').limit(1000),
+      client.from('projects').select('id, title, description, required_skills, status, creator_id').limit(500),
+      client.from('connections').select('from_user_id, to_user_id').or(`from_user_id.eq.${me.id},to_user_id.eq.${me.id}`).eq('status', 'accepted'),
+      client.from('project_members').select('project_id, role').eq('user_id', me.id),
+      client.from('opportunities').select('id, title, description, status, is_public, application_deadline').eq('status', 'open').eq('is_public', true).or(`application_deadline.is.null,application_deadline.gt.${now}`).limit(200),
+      client.from('opportunity_interests').select('opportunity_id').eq('community_id', me.id),
+    ]);
+    const failed = [people, projects, links, memberships, opportunities, interests].find(result => result.error);
+    if (failed) throw failed.error;
+    return {
+      me,
+      people: people.data || [],
+      projects: (projects.data || []).filter(project => project?.id && project.title && !DONE_PROJECT.has(lower(project.status))),
+      connected: new Set((links.data || []).map(row => String(String(row.from_user_id) === String(me.id) ? row.to_user_id : row.from_user_id))),
+      membership: new Map((memberships.data || []).map(row => [String(row.project_id), row.role])),
+      opportunities: opportunities.data || [],
+      interested: new Set((interests.data || []).map(row => String(row.opportunity_id))),
+    };
+  }
+
+  // ------------------------------------------------------------ matching
+
+  function limitedName(raw) {
+    const parts = String(raw || 'Community member').trim().split(/\s+/).filter(Boolean);
+    if (parts.length < 2) return parts[0] || 'Community member';
+    return `${parts[0]} ${parts[parts.length - 1][0]}.`;
+  }
+
+  // Terms used for matching: the member's words, the words of each chosen
+  // topic, and (for "what you bring") their listed skills.
+  function matchTerms(reflection) {
+    const fromThemes = reflection.themes.flatMap(key => theme(key)?.words || []);
+    return new Set([...reflection.terms, ...fromThemes].map(lower));
+  }
+
+  function pathwayMatches(reflection, pathways) {
+    const topics = new Set(reflection.themes.flatMap(key => theme(key)?.topics || []));
+    const terms = matchTerms(reflection);
+    return pathways.map(row => {
+      const topicHits = row.topics.filter(topic => topics.has(topic));
+      const titleHits = wordsOf(row.title).filter(word => terms.has(word));
+      // Only words the member actually wrote are quoted back as theirs.
+      const own = new Set(reflection.terms.map(lower));
+      const saidHits = titleHits.filter(word => own.has(word));
+      const strength = topicHits.length * 2 + titleHits.length + (reflection.intent === 'learn' && row.participationType === 'learning' ? 2 : 0);
+      if (!topicHits.length && !titleHits.length) return null;
+      const why = [];
+      if (saidHits.length) why.push(`You said “${saidHits[0]}”`);
+      else if (topicHits.length) why.push(`About ${theme(reflection.themes.find(key => (theme(key)?.topics || []).some(t => topicHits.includes(t))))?.label.toLowerCase() || topicHits[0]}`);
+      if (row.participationType === 'learning') why.push('Includes training');
+      return { kind: 'pathway', id: `pathway:${row.pathwayId || row.url}`, title: row.title, org: row.organization, url: row.url, expires: row.expires, reviewed: row.reviewed, learning: row.participationType === 'learning', why, strength };
+    }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
+  }
+
+  function projectMatches(reflection, data) {
+    if (!data) return [];
+    const terms = matchTerms(reflection);
+    const bring = new Set(reflection.bringOn.map(lower));
+    return data.projects.filter(project => String(project.creator_id) !== String(data.me.id)).map(project => {
+      const needs = listed(project.required_skills);
+      const needHits = needs.filter(need => wordsOf(need).some(word => terms.has(word)) || terms.has(lower(need)));
+      const skillHits = needs.filter(need => bring.has(lower(need)));
+      const about = new Set(wordsOf(`${project.title} ${project.description || ''}`));
+      const aboutHits = [...terms].filter(term => about.has(term));
+      // A project must relate to what the member said; a listed skill alone
+      // is not a reason to suggest it.
+      if (!needHits.length && !aboutHits.length) return null;
+      const why = [];
+      if (skillHits.length) why.push(`Needs ${skillHits.slice(0, 2).join(', ')} · You list ${skillHits.slice(0, 2).join(', ')}`);
+      if (needHits.length) why.push(`Needs ${needHits.slice(0, 2).join(', ')}`);
+      const ownAbout = aboutHits.filter(term => reflection.terms.map(lower).includes(term));
+      if (aboutHits.length && !needHits.length) why.push(ownAbout.length ? `Mentions “${ownAbout[0]}”, as you did` : `About ${theme(reflection.themes[0])?.label.toLowerCase() || 'this'}`);
+      return { kind: 'project', id: `project:${project.id}`, entityId: project.id, title: project.title, why, role: data.membership.get(String(project.id)) || null,
+        usesSkills: skillHits.length > 0, strength: skillHits.length * 3 + needHits.length * 2 + aboutHits.length };
+    }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
+  }
+
+  function opportunityMatches(reflection, data) {
+    if (!data) return [];
+    const terms = matchTerms(reflection);
+    return data.opportunities.map(opportunity => {
+      const hits = [...new Set(wordsOf(`${opportunity.title} ${opportunity.description || ''}`).filter(word => terms.has(word)))];
+      if (!hits.length) return null;
+      return { kind: 'opportunity', id: `opportunity:${opportunity.id}`, entityId: opportunity.id, title: opportunity.title,
+        why: [`Mentions “${hits[0]}”`], until: opportunity.application_deadline || null, interested: data.interested.has(String(opportunity.id)), strength: hits.length };
+    }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
+  }
+
+  // People who list a related skill. Non-connections show a limited name and
+  // only their first three skills are considered, as everywhere else.
+  function peopleMatches(reflection, data) {
+    if (!data) return [];
+    const wanted = new Set([...reflection.themes.flatMap(key => theme(key)?.skills || []), ...reflection.terms].map(lower));
+    const seen = new Set();
+    const out = [];
+    for (const person of data.people) {
+      if (!person?.id || String(person.id) === String(data.me.id) || (data.me.user_id && String(person.user_id) === String(data.me.user_id))) continue;
+      const identity = String(person.user_id ?? person.id);
+      if (seen.has(identity)) continue;
+      const connected = data.connected.has(String(person.id));
+      const skills = listed(person.skills).slice(0, connected ? undefined : 3);
+      const hits = skills.filter(skill => wanted.has(lower(skill)) || wordsOf(skill).some(word => wanted.has(word) && word.length >= 4));
+      if (!hits.length) continue;
+      seen.add(identity);
+      out.push({ kind: 'person', id: `person:${person.id}`, entityId: person.id, title: connected ? String(person.name || 'Community member').trim() : limitedName(person.name),
+        connected, why: [`Lists ${hits.slice(0, 2).join(', ')}`, connected ? 'You’re connected' : ''].filter(Boolean), strength: hits.length + (connected ? 2 : 0) });
+    }
+    return out.sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title)).slice(0, 5);
+  }
+
+  // Ways in. Each is offered only with real possibilities behind it, except
+  // a first move, which the playbooks can always help shape.
+  function approaches(reflection, found) {
+    const playbook = window.AssistanceEngine?.classify?.(reflection.text) || null;
+    const joinable = [...found.pathways.filter(item => !item.learning), ...found.projects.filter(item => item.role !== 'member' && item.role !== 'owner'), ...found.opportunities];
+    const skillful = found.projects.filter(item => item.usesSkills);
+    const learning = [...found.pathways.filter(item => item.learning), ...(reflection.intent === 'learn' ? found.projects : [])];
+    const list = [];
+    if (joinable.length) list.push({ key: 'join', title: 'Join people already doing this', body: 'Real organizations and projects working on it now. You’d add your time to something that already exists.', items: joinable });
+    if (skillful.length) list.push({ key: 'skills', title: 'Use what you already know', body: 'Projects that list a need matching a skill on your profile.', items: skillful });
+    if (learning.length) list.push({ key: 'learn', title: 'Learn by doing', body: 'Ways in that include training or a team you can learn from.', items: learning });
+    if (found.people.length) list.push({ key: 'people', title: 'Find people who could help', body: 'Members who list a related skill. Reaching out is up to you.', items: found.people });
+    list.push({ key: 'start', title: playbook ? `Start it yourself: ${playbook.label.toLowerCase()}` : 'Start one small thing yourself', body: 'Turn it into a first move you could finish this week, with a guided worksheet.', items: [{ kind: 'start', id: 'start', title: 'Shape a first move', why: [playbook ? `Guide: ${playbook.label}` : 'A short guided worksheet'] }] });
+    // What the member said they want leads.
+    const lead = { help: 'join', learn: 'learn', start: 'start', meet: 'people' }[reflection.intent];
+    if (reflection.bringOn.length && skillful.length && !lead) list.sort((a, b) => (b.key === 'skills') - (a.key === 'skills'));
+    if (lead) list.sort((a, b) => (b.key === lead) - (a.key === lead));
+    return list.slice(0, 4);
+  }
+
+  // ------------------------------------------------------------ steps (Evolve)
+
+  const STEPS_KEY = (memberId) => `discover-steps:v1:${memberId}`;
+  function readSteps(memberId = profile()?.id) {
+    if (!memberId) return [];
+    try {
+      const rows = JSON.parse(window.localStorage.getItem(STEPS_KEY(memberId)) || '[]');
+      return Array.isArray(rows) ? rows.filter(row => row && row.id && row.title) : [];
+    } catch (_) { return []; }
+  }
+  function writeSteps(rows, memberId = profile()?.id) {
+    if (!memberId) return;
+    try { window.localStorage.setItem(STEPS_KEY(memberId), JSON.stringify(rows.slice(0, 20))); } catch (_) { /* storage unavailable */ }
+    window.dispatchEvent(new CustomEvent('discover-steps-changed'));
+  }
+  function recordStep(step) {
+    const memberId = profile()?.id;
+    if (!memberId) return;
+    const rows = readSteps(memberId).filter(row => row.id !== step.id);
+    rows.unshift({ ...step, status: step.status || 'started', at: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    writeSteps(rows, memberId);
+  }
+  function updateStep(id, status) {
+    const rows = readSteps();
+    const row = rows.find(item => item.id === id);
+    if (!row) return;
+    row.status = status;
+    row.updatedAt = new Date().toISOString();
+    writeSteps(rows);
+  }
+  function removeStep(id) { writeSteps(readSteps().filter(item => item.id !== id)); }
+
+  // ------------------------------------------------------------ actions
+
+  async function askToJoin(projectId) {
+    const client = window.supabase;
+    const me = profile();
+    if (!client || !me?.id) throw new Error('Sign in to ask to join');
+    const { error } = await client.from('project_members').insert({ project_id: projectId, user_id: me.id, role: 'pending' });
+    if (error && error.code !== '23505') throw error;
+    return 'pending';
+  }
+
+  async function expressInterest(opportunityId) {
+    const client = window.supabase;
+    const me = profile();
+    if (!client || !me?.id) throw new Error('Sign in to share your interest');
+    const { error } = await client.from('opportunity_interests').insert({ opportunity_id: opportunityId, community_id: me.id });
+    if (error && error.code !== '23505') throw error;
+    return true;
+  }
+
+  // ------------------------------------------------------------ UI
+
+  let root = null;
+  let session = null;
+  let opener = null;
+
+  function close() {
+    if (!root) return;
+    root.remove();
+    root = null;
+    session = null;
+    document.body.classList.remove('discover-open');
+    if (opener && document.contains(opener)) opener.focus({ preventScroll: true });
+    opener = null;
+  }
+
+  function mount() {
+    if (root && document.contains(root)) return root;
+    opener = document.activeElement;
+    root = document.createElement('div');
+    root.className = 'dsc-overlay';
+    root.setAttribute('role', 'dialog');
+    root.setAttribute('aria-modal', 'true');
+    root.setAttribute('aria-labelledby', 'dsc-title');
+    root.innerHTML = '<div class="dsc-panel"></div>';
+    document.body.appendChild(root);
+    document.body.classList.add('discover-open');
+    root.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
+    return root;
+  }
+
+  const STEP_NAMES = ['Listen', 'Reflect', 'Reframe', 'Discover', 'Act'];
+  function frame(stepIndex, title, body, { back = true } = {}) {
+    const panel = root.querySelector('.dsc-panel');
+    panel.innerHTML = `<div class="dsc-header">
+        ${back && stepIndex > 0 ? '<button type="button" class="dsc-back" data-dsc-back>‹ Back</button>' : '<span></span>'}
+        <ol class="dsc-progress" aria-label="Step ${stepIndex + 1} of ${STEP_NAMES.length}">${STEP_NAMES.map((name, index) => `<li${index === stepIndex ? ' aria-current="step"' : ''}${index < stepIndex ? ' class="dsc-done"' : ''}>${esc(name)}</li>`).join('')}</ol>
+        <button type="button" class="dsc-close" data-dsc-close aria-label="Close Discover">×</button>
+      </div>
+      <h1 id="dsc-title" tabindex="-1">${esc(title)}</h1>
+      <div class="dsc-body">${body}</div>`;
+    panel.querySelector('[data-dsc-close]').addEventListener('click', close);
+    panel.querySelector('[data-dsc-back]')?.addEventListener('click', () => session?.back?.());
+    panel.scrollTop = 0;
+    panel.querySelector('#dsc-title').focus({ preventScroll: true });
+    return panel;
+  }
+
+  // Starting points come from what is really on offer now: the topics of
+  // current pathways and of open projects' listed needs.
+  function startingPoints(pathways) {
+    const topics = new Set(pathways.flatMap(row => row.topics));
+    return THEMES.filter(item => item.topics.some(topic => topics.has(topic))).slice(0, 5).map(item => ({
+      label: item.label,
+      text: { food: 'I want to help people get enough to eat', animals: 'I’d like to help animals in need', housing: 'I want to help with housing and homelessness', reading: 'I want to help more people read', history: 'I’d like to help share local history', youth: 'I want to help kids and young people', teaching: 'I’d like to teach or mentor', green: 'I want to help our parks and gardens', events: 'I’d like to help run community events', organizing: 'I want to help an organization run better' }[item.key] || item.label,
+    }));
+  }
+
+  function renderListen() {
+    session.back = null;
+    const pathways = session.pathways || [];
+    const points = startingPoints(pathways);
+    const panel = frame(0, 'What would you like to change or make possible?', `
+      <p class="dsc-lead">Say it in your own words: a problem you care about, something you want to learn, or something you’d like to start.</p>
+      <form class="dsc-listen">
+        <label class="dsc-sr" for="dsc-text">What would you like to change or make possible?</label>
+        <textarea id="dsc-text" rows="3" maxlength="400" placeholder="For example: I want to help kids in my neighborhood read more">${esc(session.text || '')}</textarea>
+        <button type="submit" class="dsc-primary">Continue</button>
+      </form>
+      ${points.length ? `<p class="dsc-note">Or start from something happening in Charleston now:</p><div class="dsc-chips">${points.map(point => `<button type="button" class="dsc-chip" data-dsc-start="${esc(point.text)}">${esc(point.label)}</button>`).join('')}</div>` : ''}
+      <p class="dsc-fine">What you type stays in this browser. It is only used to find matches here.</p>`);
+    const input = panel.querySelector('#dsc-text');
+    panel.querySelector('form').addEventListener('submit', event => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) { input.focus(); return; }
+      session.text = text;
+      session.reflection = reflect(text, profile()?.skills);
+      renderReflect();
+    });
+    panel.querySelectorAll('[data-dsc-start]').forEach(button => button.addEventListener('click', () => {
+      input.value = button.dataset.dscStart;
+      input.focus();
+    }));
+  }
+
+  function chip(attrs, label, on, title = '') {
+    return `<button type="button" class="dsc-chip" role="checkbox" aria-checked="${on ? 'true' : 'false'}" ${attrs}${title ? ` title="${esc(title)}"` : ''}>${esc(label)}</button>`;
+  }
+
+  function renderReflect() {
+    session.back = renderListen;
+    const r = session.reflection;
+    const unchosen = THEMES.filter(item => !r.themes.includes(item.key));
+    const panel = frame(1, 'Here’s what I heard', `
+      <blockquote class="dsc-quote">“${esc(r.text)}”</blockquote>
+      <p class="dsc-note">Check this before anything is matched. Tap to change or remove anything that’s wrong.</p>
+
+      <h2 class="dsc-h2">Your words</h2>
+      ${r.terms.length ? `<div class="dsc-chips">${r.terms.map(term => chip(`data-dsc-term="${esc(term)}"`, term, true)).join('')}</div>` : '<p class="dsc-note">No specific words to match yet. Choose a topic below.</p>'}
+
+      <h2 class="dsc-h2">It sounds like it’s about <span class="dsc-tag">suggestion</span></h2>
+      <div class="dsc-chips">${r.themes.map(key => chip(`data-dsc-theme="${esc(key)}"`, theme(key).label, true)).join('')}
+        <label class="dsc-add"><span class="dsc-sr">Add a topic</span><select data-dsc-add-theme><option value="">${r.themes.length ? '+ Add a topic' : 'Choose a topic'}</option>${unchosen.map(item => `<option value="${esc(item.key)}">${esc(item.label)}</option>`).join('')}</select></label></div>
+
+      <h2 class="dsc-h2">What you’d like to do</h2>
+      <div class="dsc-chips" role="radiogroup" aria-label="What you’d like to do">${INTENTS.map(item => `<button type="button" class="dsc-chip" role="radio" aria-checked="${r.intent === item.key}" data-dsc-intent="${item.key}">${esc(item.label)}</button>`).join('')}</div>
+
+      <h2 class="dsc-h2">What’s in the way, if anything</h2>
+      <div class="dsc-chips" role="radiogroup" aria-label="What’s in the way">${OBSTACLES.map(item => `<button type="button" class="dsc-chip" role="radio" aria-checked="${r.obstacle === item.key}" data-dsc-obstacle="${item.key}">${esc(item.label)}</button>`).join('')}</div>
+
+      <h2 class="dsc-h2">What you bring</h2>
+      ${r.bring.length ? `<p class="dsc-note">Skills you list on your profile. Turn off any you don’t want to use for this.</p><div class="dsc-chips">${r.bring.map(skill => chip(`data-dsc-bring="${esc(skill)}"`, skill, r.bringOn.includes(skill))).join('')}</div>` : '<p class="dsc-note">You haven’t listed skills yet. That’s fine: you can still find ways to help. <button type="button" class="dsc-link" data-dsc-profile>Add skills to your profile</button></p>'}
+
+      <button type="button" class="dsc-primary" data-dsc-next>That’s right, show me ways in</button>`);
+    const toggle = (button) => button.setAttribute('aria-checked', button.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
+    panel.querySelectorAll('[data-dsc-term]').forEach(button => button.addEventListener('click', () => {
+      toggle(button);
+      r.terms = r.terms.filter(term => term !== button.dataset.dscTerm || button.getAttribute('aria-checked') === 'true');
+      if (button.getAttribute('aria-checked') === 'true' && !r.terms.includes(button.dataset.dscTerm)) r.terms.push(button.dataset.dscTerm);
+    }));
+    panel.querySelectorAll('[data-dsc-theme]').forEach(button => button.addEventListener('click', () => {
+      toggle(button);
+      const key = button.dataset.dscTheme;
+      r.themes = button.getAttribute('aria-checked') === 'true' ? [...new Set([...r.themes, key])] : r.themes.filter(item => item !== key);
+    }));
+    panel.querySelector('[data-dsc-add-theme]')?.addEventListener('change', event => {
+      if (event.target.value) { r.themes.push(event.target.value); renderReflect(); }
+    });
+    const radio = (attr, field) => panel.querySelectorAll(`[${attr}]`).forEach(button => button.addEventListener('click', () => {
+      const value = button.getAttribute(attr);
+      r[field] = r[field] === value ? null : value;
+      panel.querySelectorAll(`[${attr}]`).forEach(other => other.setAttribute('aria-checked', String(other.getAttribute(attr) === r[field])));
+    }));
+    radio('data-dsc-intent', 'intent');
+    radio('data-dsc-obstacle', 'obstacle');
+    panel.querySelectorAll('[data-dsc-bring]').forEach(button => button.addEventListener('click', () => {
+      toggle(button);
+      const skill = button.dataset.dscBring;
+      r.bringOn = button.getAttribute('aria-checked') === 'true' ? [...new Set([...r.bringOn, skill])] : r.bringOn.filter(item => item !== skill);
+    }));
+    panel.querySelector('[data-dsc-profile]')?.addEventListener('click', () => { close(); window.openProfileModal?.(); });
+    panel.querySelector('[data-dsc-next]').addEventListener('click', () => renderReframe());
+  }
+
+  async function findAll() {
+    const r = session.reflection;
+    let data = session.data;
+    if (data === undefined) {
+      try { data = await loadCommunity(); } catch (error) { console.warn('[Discover] community unavailable:', error?.message || error); data = null; }
+      session.data = data;
+    }
+    return {
+      pathways: pathwayMatches(r, session.pathways || []),
+      projects: projectMatches(r, data),
+      opportunities: opportunityMatches(r, data),
+      people: peopleMatches(r, data),
+      partial: data === null,
+    };
+  }
+
+  async function renderReframe() {
+    session.back = renderReflect;
+    const panel = frame(2, 'Ways you could approach it', '<p class="dsc-note" role="status">Looking at what’s really available…</p>');
+    const token = session.token = {};
+    const found = await findAll();
+    if (!root || session?.token !== token) return;
+    session.found = found;
+    const list = approaches(session.reflection, found);
+    session.approaches = list;
+    const real = list.filter(item => item.key !== 'start');
+    const body = panel.querySelector('.dsc-body');
+    body.innerHTML = '';
+    body.insertAdjacentHTML('beforeend', `
+      ${real.length ? '<p class="dsc-lead">Different ways in, each with real possibilities behind it. Pick the one that feels right.</p>' : '<p class="dsc-lead">I didn’t find anything here that clearly matches yet. Rather than guess, here’s a way to start, and you can change what I heard.</p>'}
+      <ul class="dsc-approaches">${list.map((item, index) => `<li><button type="button" class="dsc-approach" data-dsc-approach="${index}">
+        <strong>${esc(item.title)}</strong><span>${esc(item.body)}</span>
+        ${item.key === 'start' ? '' : `<em>${item.items.length} real ${item.items.length === 1 ? 'possibility' : 'possibilities'}</em>`}</button></li>`).join('')}</ul>
+      ${found.partial ? '<p class="dsc-note">Projects and people couldn’t be loaded right now, so only reviewed Charleston opportunities are included.</p>' : ''}
+      <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-edit>Change what I heard</button><button type="button" class="dsc-link" data-dsc-explore>Browse everything in Explore</button></div>`);
+    panel.querySelectorAll('[data-dsc-approach]').forEach(button => button.addEventListener('click', () => renderDiscover(list[Number(button.dataset.dscApproach)])));
+    panel.querySelector('[data-dsc-edit]').addEventListener('click', renderReflect);
+    panel.querySelector('[data-dsc-explore]').addEventListener('click', () => { close(); window.AppNav?.go?.('explore'); });
+  }
+
+  const shortDate = (value) => {
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+  };
+
+  function sourceLine(item) {
+    if (item.kind === 'pathway') return `${item.org} · Checked against their official page ${shortDate(item.reviewed)} · They confirm openings and eligibility (adults)`;
+    if (item.kind === 'project') return 'Project on Innovation Engine · The project lead approves requests';
+    if (item.kind === 'opportunity') return `Posted on Innovation Engine${item.until ? ` · Closes ${shortDate(item.until)}` : ''}`;
+    if (item.kind === 'person') return item.connected ? 'Member · Connected' : 'Member · Skills they list, not verified';
+    return '';
+  }
+
+  function actionFor(item) {
+    if (item.kind === 'pathway') return `<a class="dsc-primary dsc-a" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer" data-dsc-act>Sign up on their site (new tab)</a>`;
+    if (item.kind === 'project') {
+      if (item.role === 'pending') return '<p class="dsc-state">You’ve asked to join · waiting for the project lead</p><button type="button" class="dsc-secondary" data-dsc-view>See the project</button>';
+      if (item.role) return '<p class="dsc-state">You’re on this project</p><button type="button" class="dsc-secondary" data-dsc-view>Open the project</button>';
+      return '<button type="button" class="dsc-primary" data-dsc-act>Ask to join</button><button type="button" class="dsc-secondary" data-dsc-view>See the project first</button>';
+    }
+    if (item.kind === 'opportunity') {
+      if (item.interested) return '<p class="dsc-state">You’ve shared your interest</p><button type="button" class="dsc-secondary" data-dsc-view>See details</button>';
+      return '<button type="button" class="dsc-primary" data-dsc-act>I’m interested</button><p class="dsc-fine">Shares your profile privately with whoever posted it.</p><button type="button" class="dsc-secondary" data-dsc-view>See details first</button>';
+    }
+    if (item.kind === 'person') return '<button type="button" class="dsc-primary" data-dsc-act>View profile</button><p class="dsc-fine">From their profile you can connect or send a message.</p>';
+    if (item.kind === 'start') return window.MobileTaskAssistance?.openObjective
+      ? '<button type="button" class="dsc-primary" data-dsc-act>Start the first move</button>'
+      : '<p class="dsc-state">The guided worksheet isn’t available right now.</p>';
+    return '';
+  }
+
+  function renderDiscover(approach) {
+    session.back = renderReframe;
+    session.approach = approach;
+    const items = approach.items.slice(0, approach.key === 'people' ? 5 : 4);
+    const panel = frame(3, approach.title, `
+      <p class="dsc-lead">${esc(approach.body)}</p>
+      <ul class="dsc-cards">${items.map((item, index) => `<li class="dsc-card" data-dsc-card="${index}">
+        <span class="dsc-kind">${esc({ pathway: 'Charleston opportunity', project: 'Project', opportunity: 'Opportunity', person: 'Person', start: 'First move' }[item.kind])}</span>
+        <strong class="dsc-card-title">${esc(item.title)}</strong>
+        ${item.why?.length ? `<ul class="dsc-why" aria-label="Why this fits">${item.why.map(line => `<li>${esc(line)}</li>`).join('')}</ul>` : ''}
+        <p class="dsc-source">${esc(sourceLine(item))}</p>
+        <div class="dsc-actions">${actionFor(item)}</div>
+        <p class="dsc-result" role="status"></p>
+      </li>`).join('')}</ul>
+      ${approach.items.length > items.length ? `<p class="dsc-note">${approach.items.length - items.length} more in Explore.</p>` : ''}
+      <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-other>Try a different way in</button></div>`);
+    panel.querySelector('[data-dsc-other]').addEventListener('click', renderReframe);
+    panel.querySelectorAll('[data-dsc-card]').forEach(card => {
+      const item = items[Number(card.dataset.dscCard)];
+      card.querySelector('[data-dsc-act]')?.addEventListener('click', event => act(item, card, event));
+      card.querySelector('[data-dsc-view]')?.addEventListener('click', () => view(item));
+    });
+  }
+
+  function view(item) {
+    const type = item.kind === 'person' ? 'person' : item.kind;
+    close();
+    window.openNodePanel?.({ id: item.entityId, type, name: item.title });
+  }
+
+  async function act(item, card, event) {
+    const result = card.querySelector('.dsc-result');
+    const base = { aspiration: session.text, kind: item.kind, title: item.title, org: item.org || null, url: item.url || null, entityId: item.entityId || null };
+    if (item.kind === 'pathway') {
+      recordStep({ ...base, id: item.id, action: 'Opened their sign-up page' });
+      renderAct(item, 'You opened their sign-up page in a new tab. Finish signing up there; they’ll confirm a shift or next step with you.', 'Saved to Your steps on Home, so you can say how it went.');
+      return;
+    }
+    if (item.kind === 'person') {
+      recordStep({ ...base, id: item.id, action: 'Looked at their profile' });
+      view(item);
+      return;
+    }
+    if (item.kind === 'start') {
+      recordStep({ ...base, id: `start:${Date.now()}`, title: session.text, action: 'Started a first move' });
+      const text = session.text;
+      close();
+      window.MobileTaskAssistance.openObjective(text);
+      return;
+    }
+    const button = event.currentTarget;
+    button.disabled = true;
+    result.textContent = 'Sending…';
+    try {
+      if (item.kind === 'project') {
+        await askToJoin(item.entityId);
+        item.role = 'pending';
+        session.data?.membership?.set(String(item.entityId), 'pending');
+        recordStep({ ...base, id: item.id, action: 'Asked to join' });
+        renderAct(item, 'Your request to join was sent. The project lead will see it and can accept you.', 'It’s in Your steps on Home. Once you’re accepted, the project appears under your projects.');
+      } else if (item.kind === 'opportunity') {
+        await expressInterest(item.entityId);
+        item.interested = true;
+        session.data?.interested?.add(String(item.entityId));
+        recordStep({ ...base, id: item.id, action: 'Shared interest' });
+        renderAct(item, 'Your interest was shared privately with whoever posted it. They can reach out to you.', 'It’s in Your steps on Home, so you can follow up.');
+      }
+    } catch (error) {
+      console.warn('[Discover] action failed:', error?.message || error);
+      button.disabled = false;
+      result.textContent = 'That didn’t go through. Check your connection and try again.';
+    }
+  }
+
+  function renderAct(item, what, next) {
+    session.back = () => renderDiscover(session.approach);
+    const panel = frame(4, 'Done: you took a real step', `
+      <div class="dsc-done-card"><span class="dsc-kind">${esc(item.kind === 'pathway' ? 'Charleston opportunity' : item.kind === 'project' ? 'Project' : 'Opportunity')}</span><strong>${esc(item.title)}</strong>${item.org ? `<span>${esc(item.org)}</span>` : ''}</div>
+      <p class="dsc-lead">${esc(what)}</p>
+      <p class="dsc-note">${esc(next)}</p>
+      <button type="button" class="dsc-primary" data-dsc-home>Back to Home</button>
+      <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-more>Look at another way in</button></div>`, { back: true });
+    panel.querySelector('[data-dsc-home]').addEventListener('click', () => { close(); window.AppNav?.go?.('home'); });
+    panel.querySelector('[data-dsc-more]').addEventListener('click', renderReframe);
+  }
+
+  async function open(text = '') {
+    if (!profile()?.id) { window.openLoginModal?.(); return; }
+    mount();
+    session = { text: String(text || '').trim(), pathways: [], data: undefined };
+    const current = session;
+    root.querySelector('.dsc-panel').innerHTML = '<p class="dsc-note" role="status">Loading…</p>';
+    current.pathways = await loadPathways();
+    if (session !== current) return;
+    if (current.text) {
+      current.reflection = reflect(current.text, profile()?.skills);
+      renderReflect();
+    } else renderListen();
+  }
+
+  window.Discover = { open, close, readSteps, updateStep, removeStep };
+  window.DiscoverTesting = { reflect, keyTerms, currentPathways, pathwayMatches, projectMatches, opportunityMatches, peopleMatches, approaches, startingPoints, THEMES };
+})();

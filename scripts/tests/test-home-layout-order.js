@@ -27,14 +27,14 @@ const discover = parse(lists[2]);
 
 const build = js.slice(js.indexOf('function build('), js.indexOf('async function refreshMine'));
 const sections = [...build.matchAll(/<section class="home-section[^"]*" data-home="([a-z]+)"/g)].map(m => m[1]);
-assert.deepEqual(sections.slice().sort(), ['attention', 'goal', 'happening', 'mine', 'picked', 'profile', 'signals']);
+assert.deepEqual(sections.slice().sort(), ['attention', 'goal', 'happening', 'mine', 'picked', 'profile', 'signals', 'steps']);
 
 // 1
 assert.deepEqual(participating.slice().sort(), sections.slice().sort(), 'every section in the returning-member order');
 assert.deepEqual(discover.slice().sort(), sections.slice().sort(), 'every section in the new-member order');
 // 2
-assert.deepEqual(participating, ['attention', 'goal', 'mine', 'signals', 'picked', 'happening', 'profile']);
-assert.deepEqual(discover, ['goal', 'attention', 'picked', 'mine', 'signals', 'happening', 'profile']);
+assert.deepEqual(participating, ['attention', 'goal', 'steps', 'mine', 'signals', 'picked', 'happening', 'profile']);
+assert.deepEqual(discover, ['goal', 'attention', 'steps', 'picked', 'mine', 'signals', 'happening', 'profile']);
 assert.ok(participating.indexOf('signals') < participating.indexOf('picked'), 'Your activity comes before recommendations');
 assert.ok(participating.indexOf('attention') === 0, 'Needs your attention comes first for returning members');
 // 3

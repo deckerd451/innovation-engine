@@ -88,8 +88,8 @@ const clearToasts = `(() => { if (!document.getElementById('test-hide-toasts')) 
 const scroller = `(() => { let el = document.querySelector('.home-view'); while (el && el !== document.body) { const cs = getComputedStyle(el); if (/(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight) return el; el = el.parentElement; } return document.scrollingElement; })()`;
 
 const ORDER = {
-  participating: ['attention', 'goal', 'mine', 'signals', 'picked', 'happening', 'profile'],
-  discover: ['goal', 'attention', 'picked', 'mine', 'signals', 'happening', 'profile'],
+  participating: ['attention', 'goal', 'steps', 'mine', 'signals', 'picked', 'happening', 'profile'],
+  discover: ['goal', 'attention', 'steps', 'picked', 'mine', 'signals', 'happening', 'profile'],
 };
 // ready: the page expression that says the expected sections are shown.
 const EXPECT = {
