@@ -38,7 +38,7 @@ class El extends EventTarget {
     this.scrolled = false;
     this._open = false;
   }
-  get isConnected() { return true; }
+  get isConnected() { return this.connected !== false; } // set connected = false to retire a mounted panel
   append(...nodes) { for (const node of nodes) if (node && typeof node === 'object') this.children.push(node); }
   appendChild(node) { this.append(node); return node; }
   prepend(...nodes) { this.children.unshift(...nodes.filter(node => node && typeof node === 'object')); }
@@ -47,7 +47,7 @@ class El extends EventTarget {
   focus() { doc.activeElement = this; }
   scrollIntoView() { this.scrolled = true; }
   click() { this.dispatchEvent(new Event('click')); }
-  add() {}
+  add(option) { (this.options ||= []).push(option); if (this.value === undefined) this.value = option.value; } // a select defaults to its first option
   contains(node) { return node === this || this.all().includes(node); }
   get open() { return this._open; }
   set open(value) {
@@ -105,17 +105,22 @@ const statusOf = container => panelOf(container).all().find(el => el.attributes.
 (async () => {
   // --- 1. The brief item's button ---------------------------------------------
   const digest = fs.readFileSync(path.join(root, 'assets/js/start-daily-digest.js'), 'utf8');
-  const start = digest.indexOf('function _renderBriefItem(');
-  const renderSource = digest.slice(start, digest.indexOf('\n}\n', start) + 2);
+  // The renderer and the label helpers it uses (from the stage labels to the end of _renderBriefItem).
+  const start = digest.indexOf('// HPOE collaboration stages');
+  const itemStart = digest.indexOf('function _renderBriefItem(', start);
+  const renderSource = digest.slice(start, digest.indexOf('\n}\n', itemStart) + 2);
   const opened = [];
-  const sandbox = { document: doc, window: { HPOECollaboration: { openCollaboration: id => opened.push(id) } }, String };
+  const sandbox = { document: doc, window: { HPOECollaboration: { openCollaboration: (id, options) => opened.push(JSON.parse(JSON.stringify([id, options]))) } }, String };
   vm.runInNewContext(renderSource + '\nthis.render = _renderBriefItem;', sandbox);
   const card = sandbox.render({ headline: 'You both agreed…', subhead: 'With Ann', action: { type: 'hpoe_open', collaborationId: 'acc', label: 'Record that we started' } });
   const actionButton = card.all().find(el => el.className === 'ie-brief-action');
   assert.ok(actionButton, 'the item has an action button');
   assert.equal(actionButton.textContent, 'Record that we started');
   actionButton.click();
-  assert.deepEqual(opened, ['acc'], 'it opens that collaboration');
+  assert.deepEqual(opened, [['acc', { focus: null }]], 'it opens that collaboration');
+  sandbox.render({ headline: 'x', action: { type: 'hpoe_open', collaborationId: 'c9', label: 'Review the outcome', focus: 'confirm' } })
+    .all().find(el => el.className === 'ie-brief-action').click();
+  assert.deepEqual(opened[1], ['c9', { focus: 'confirm' }], 'and asks for the step to focus');
   const noAction = sandbox.render({ headline: 'Waiting', action: null });
   assert.ok(!noAction.all().some(el => el.className === 'ie-brief-action'), 'no action, no button');
   sandbox.window.HPOECollaboration = {};
@@ -191,6 +196,109 @@ const statusOf = container => panelOf(container).all().find(el => el.attributes.
   // Nothing to open.
   assert.equal(engine.openCollaboration(''), false);
   assert.equal(engine.openCollaboration(null), false);
+  for (const panel of [container, failing, hidden, switched]) panel.connected = false;
+
+  // --- 5. Outcome steps: record, review, reuse --------------------------------
+  global.HPOEReusableOutcomes = true;
+  let outcomes = {
+    review: { proposal_id: 'p-review', collaboration_id: 'review', kind: 'asset', description: 'Shared checklist', own_proposal: false, confirmed: false, own_reuse: false, joint_reuse: false },
+    mine: { proposal_id: 'p-mine', collaboration_id: 'mine', kind: 'capability', description: 'Facilitation', own_proposal: true, confirmed: false, own_reuse: false, joint_reuse: false },
+    reuse: { proposal_id: 'p-reuse', collaboration_id: 'reuse', kind: 'asset', description: 'Guide', own_proposal: false, confirmed: true, own_reuse: false, joint_reuse: false },
+  };
+  let changeError = null;
+  const outcomeCalls = [];
+  const settled = id => ({ id, incoming: false, recipe: 'garden', phase: 'started', own_confirmed: true, jointly_confirmed: true, peer_profile_id: 'ann' });
+  const outcomeClient = (state = { eligible: true, enrolled: true, pending: false }) => ({
+    auth: { getUser: async () => ({ data: { user: { id: ACCOUNT } }, error: null }) },
+    rpc: async (name, args) => {
+      if (name === 'hpoe_status') return { data: [state], error: null };
+      if (name === 'hpoe_my_collaborations') return { data: ['none', 'review', 'mine', 'reuse'].map(settled), error: null };
+      if (name === 'hpoe_my_reusable_outcomes') return { data: args.p_collaborations.map(id => outcomes[id]).filter(Boolean), error: null };
+      if (name === 'hpoe_change_reusable_outcome') { outcomeCalls.push(args); return changeError ? { data: null, error: changeError } : { data: null, error: null }; }
+      return { data: [], error: null };
+    },
+    from: () => { const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: { user_id: ACCOUNT }, error: null }) }; return chain; },
+  });
+  const formOf = (panel, id) => {
+    const all = panelOf(panel).all();
+    const at = all.indexOf(headingFor(panel, id));
+    return all.slice(at).find(el => el.tagName === 'DETAILS');
+  };
+  const outcomePanel = new El('div');
+  engine.mount(outcomePanel, outcomeClient(), ACCOUNT, () => ({ user_id: ACCOUNT }));
+  await settle();
+
+  // Record what came out of it: the form opens on the description.
+  engine.openCollaboration('none', { focus: 'propose' });
+  await settle();
+  assert.equal(doc.activeElement?.tagName, 'INPUT', 'the description field is focused');
+  assert.equal(formOf(outcomePanel, 'none').open, true, 'the outcome form is expanded');
+  buttonsIn(outcomePanel, 'Propose for shared reuse')[0].click();
+  await settle();
+  assert.equal(outcomeCalls.length, 0, 'an empty description is not sent');
+  engine.openCollaboration('none', { focus: 'propose' });
+  await settle();
+  doc.activeElement.value = '  Planting guide  ';
+  buttonsIn(outcomePanel, 'Propose for shared reuse')[0].click();
+  await settle();
+  assert.deepEqual(outcomeCalls.at(-1), { p_collaboration: 'none', p_action: 'propose', p_kind: 'asset', p_description: 'Planting guide' }, 'proposed through hpoe_change_reusable_outcome');
+
+  // Review the outcome: the form opens on Confirm (only the other member has it).
+  engine.openCollaboration('review', { focus: 'confirm' });
+  await settle();
+  assert.equal(doc.activeElement?.textContent, 'Confirm outcome and agree to reuse together');
+  assert.equal(formOf(outcomePanel, 'review').open, true);
+  doc.activeElement.click();
+  await settle();
+  assert.deepEqual(outcomeCalls.at(-1), { p_collaboration: 'review', p_action: 'confirm', p_proposal: 'p-review' });
+
+  // The proposer has no Confirm: asking for it lands on the collaboration, says so.
+  engine.openCollaboration('mine', { focus: 'confirm' });
+  await settle();
+  assert.equal(doc.activeElement, headingFor(outcomePanel, 'mine'));
+  assert.match(statusOf(outcomePanel).textContent, /no longer available/);
+  assert.ok(!formOf(outcomePanel, 'mine').all().some(el => el.textContent === 'Confirm outcome and agree to reuse together'), 'the proposer cannot confirm their own outcome');
+
+  // Reuse: only once confirmed.
+  engine.openCollaboration('reuse', { focus: 'reuse' });
+  await settle();
+  assert.equal(doc.activeElement?.textContent, 'Report that we reused this outcome');
+  doc.activeElement.click();
+  await settle();
+  assert.deepEqual(outcomeCalls.at(-1), { p_collaboration: 'reuse', p_action: 'report_reuse', p_proposal: 'p-reuse' });
+  engine.openCollaboration('review', { focus: 'reuse' });
+  await settle();
+  assert.equal(doc.activeElement, headingFor(outcomePanel, 'review'), 'no reuse before confirmation');
+  assert.ok(!formOf(outcomePanel, 'review').all().some(el => el.textContent === 'Report that we reused this outcome'));
+
+  // Withdrawn by the other member before the review: the step is gone.
+  delete outcomes.review;
+  engine.openCollaboration('review', { focus: 'confirm' });
+  await settle();
+  assert.equal(doc.activeElement, headingFor(outcomePanel, 'review'));
+  assert.match(statusOf(outcomePanel).textContent, /no longer available/);
+
+  // A refused change (e.g. the server's checks) says so.
+  outcomes.review = { proposal_id: 'p-review', collaboration_id: 'review', kind: 'asset', description: 'Shared checklist', own_proposal: false, confirmed: false, own_reuse: false, joint_reuse: false };
+  changeError = { message: 'Outcome unavailable or changed', code: '42501' };
+  engine.openCollaboration('review', { focus: 'confirm' });
+  await settle();
+  doc.activeElement.click();
+  await settle();
+  assert.equal(formOf(outcomePanel, 'review').all().find(el => el.attributes.role === 'status').textContent, 'Could not complete that action. Please try again.');
+  changeError = null;
+  outcomePanel.connected = false;
+
+  // Actions paused for the account: no form to record with.
+  const paused = new El('div');
+  const pausedCalls = outcomeCalls.length;
+  engine.mount(paused, outcomeClient({ eligible: false, enrolled: true, pending: false }), ACCOUNT, () => ({ user_id: ACCOUNT }));
+  await settle();
+  engine.openCollaboration('none', { focus: 'propose' });
+  await settle();
+  assert.notEqual(doc.activeElement?.tagName, 'INPUT', 'no description field while actions are paused');
+  assert.equal(outcomeCalls.length, pausedCalls, 'and nothing is sent');
+  paused.connected = false;
 
   console.log('hpoe open collaboration (Journey 4): ok');
 })().catch((error) => { console.error(error); process.exit(1); });

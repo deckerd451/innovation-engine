@@ -34,6 +34,8 @@ const collaborations = [
   { id: 'both-none', incoming: false, recipe: 'coding', phase: 'started', own_confirmed: true, jointly_confirmed: true, peer_profile_id: 'ann' },
   { id: 'both-peer', incoming: false, recipe: 'garden', phase: 'started', own_confirmed: true, jointly_confirmed: true, peer_profile_id: 'bo' },
   { id: 'both-mine', incoming: true, recipe: 'garden', phase: 'started', own_confirmed: true, jointly_confirmed: true, peer_profile_id: 'bo' },
+  { id: 'both-reuse', incoming: false, recipe: 'coding', phase: 'started', own_confirmed: true, jointly_confirmed: true, peer_profile_id: 'ann' },
+  { id: 'both-reused-me', incoming: true, recipe: 'coding', phase: 'started', own_confirmed: true, jointly_confirmed: true, peer_profile_id: 'ann' },
   { id: 'inv', incoming: true, recipe: 'garden', phase: 'invited', own_confirmed: false, jointly_confirmed: false, peer_profile_id: null },
   { id: 'out', incoming: false, recipe: 'garden', phase: 'invited', own_confirmed: false, jointly_confirmed: false, peer_profile_id: null },
   { id: 'started', incoming: false, recipe: 'coding', phase: 'started', own_confirmed: false, jointly_confirmed: false, peer_profile_id: 'ann' },
@@ -45,6 +47,8 @@ const outcomes = [
   { proposal_id: 'o1', collaboration_id: 'both', kind: 'shared_resource', description: 'PAIR-PRIVATE-DESCRIPTION', own_proposal: false, confirmed: true, own_reuse: true, joint_reuse: true },
   { proposal_id: 'o2', collaboration_id: 'both-peer', kind: 'asset', description: 'PAIR-PRIVATE-PROPOSAL', own_proposal: false, confirmed: false, own_reuse: false, joint_reuse: false },
   { proposal_id: 'o3', collaboration_id: 'both-mine', kind: 'capability', description: 'PAIR-PRIVATE-MINE', own_proposal: true, confirmed: false, own_reuse: false, joint_reuse: false },
+  { proposal_id: 'o4', collaboration_id: 'both-reuse', kind: 'asset', description: 'PAIR-PRIVATE-REUSE', own_proposal: true, confirmed: true, own_reuse: false, joint_reuse: false },
+  { proposal_id: 'o5', collaboration_id: 'both-reused-me', kind: 'asset', description: 'PAIR-PRIVATE-REUSED', own_proposal: false, confirmed: true, own_reuse: true, joint_reuse: false },
 ];
 
 function query(table) {
@@ -107,7 +111,7 @@ global.window = {
   window.HPOEReusableOutcomes = true;
   brief = await run();
   const outcomeCall = rpcs().find(c => c.includes('hpoe_my_reusable_outcomes'));
-  assert.ok(outcomeCall && outcomeCall.includes('"p_collaborations":["both-none","both-peer","both-mine","both"]'), 'outcomes only for jointly confirmed collaborations');
+  assert.ok(outcomeCall && outcomeCall.includes('"p_collaborations":["both-none","both-peer","both-mine","both-reuse","both-reused-me","both"]'), 'outcomes only for jointly confirmed collaborations');
 
   // --- 2. Only consent-checked functions -----------------------------------
   assert.ok(!calls.some(c => /^from hpoe_/.test(c)), 'HPOE tables are never queried directly');
@@ -128,16 +132,23 @@ global.window = {
   const stageOf = id => items.find(entry => entry.collaboration_id === id)?.stage || null;
   assert.deepEqual(
     Object.fromEntries(collaborations.map(row => [row.id, stageOf(row.id)])),
-    { acc: 'start', 'both-none': 'outcome', 'both-peer': 'outcome_confirm', 'both-mine': 'outcome_waiting', inv: 'invitation', out: null, started: 'confirm', 'mine-confirmed': 'waiting', both: 'confirmed', declined: null },
+    { acc: 'start', 'both-none': 'outcome', 'both-peer': 'outcome_confirm', 'both-mine': 'outcome_waiting', 'both-reuse': 'reuse', 'both-reused-me': 'reuse_waiting', inv: 'invitation', out: null, started: 'confirm', 'mine-confirmed': 'waiting', both: 'confirmed', declined: null },
     'each collaboration at its stage; nothing for an outgoing invitation or a declined one');
   const item = id => items.find(entry => entry.collaboration_id === id);
   // The next step and its action.
   assert.deepEqual(item('inv').action, { type: 'hpoe_open', collaborationId: 'inv', label: 'Review invitation' });
   assert.deepEqual(item('acc').action, { type: 'hpoe_open', collaborationId: 'acc', label: 'Record that we started' });
   assert.deepEqual(item('started').action, { type: 'hpoe_open', collaborationId: 'started', label: 'Confirm the first action' });
-  assert.deepEqual(item('both-none').action, { type: 'hpoe_open', collaborationId: 'both-none', label: 'Record what came out of it' });
-  assert.deepEqual(item('both-peer').action, { type: 'hpoe_open', collaborationId: 'both-peer', label: 'Review the outcome' });
-  for (const id of ['mine-confirmed', 'both-mine', 'both']) assert.equal(item(id).action, null, `${id}: nothing for the member to do`);
+  assert.deepEqual(item('both-none').action, { type: 'hpoe_open', collaborationId: 'both-none', label: 'Record what came out of it', focus: 'propose' });
+  assert.deepEqual(item('both-peer').action, { type: 'hpoe_open', collaborationId: 'both-peer', label: 'Review the outcome', focus: 'confirm' });
+  assert.deepEqual(item('both-reuse').action, { type: 'hpoe_open', collaborationId: 'both-reuse', label: 'Report that you reused it', focus: 'reuse' });
+  for (const id of ['mine-confirmed', 'both-mine', 'both-reused-me', 'both']) assert.equal(item(id).action, null, `${id}: nothing for the member to do`);
+  // A proposal is never shown as confirmed: the proposer waits, the other member reviews.
+  assert.doesNotMatch(item('both-mine').headline + item('both-mine').subhead, /confirmed an outcome|Confirmed outcome/);
+  assert.doesNotMatch(item('both-peer').headline + item('both-peer').subhead, /confirmed an outcome|Confirmed outcome/);
+  assert.match(item('both-reuse').subhead, /Confirmed outcome: asset · report it when you use it/);
+  assert.match(item('both-reused-me').subhead, /Waiting for Ann to report reusing it too/);
+  assert.equal(item('both-reuse').supporting_evidence[0].level, 'verified_contribution', 'a confirmed outcome');
   // Wording, levels and privacy.
   assert.match(item('inv').headline, /invited you to explore "Explore a small community garden"/);
   assert.equal(item('inv').evidence, null, 'an invitation is not evidence');

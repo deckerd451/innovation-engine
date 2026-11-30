@@ -81,7 +81,7 @@ try {
     if (!await app.evaluate(onScreen('.home-signals'))) fail(`${layout}: Your activity is not on screen`);
     const text = await app.evaluate(signalsText);
     for (const expected of ['Your collaborations', 'Capability Memory', 'Your requests and offers', 'Work you finished',
-      'Confirmed by both of you', 'Self-reported · in progress', 'Your request · matches are listed skills, not verified', 'Marked done by your project team · not verified']) {
+      'First action confirmed by both · no outcome yet', 'Self-reported · in progress', 'Your request · matches are listed skills, not verified', 'Marked done by your project team · not verified']) {
       if (!text.toLowerCase().includes(expected.toLowerCase())) fail(`${layout}: missing "${expected}"`);
     }
     for (const secret of ['SECRET keynote plan', 'SECRET investor call', 'Quinn']) if (text.includes(secret)) fail(`${layout}: ${secret} leaked onto Home`);

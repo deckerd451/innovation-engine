@@ -2061,7 +2061,10 @@ function _buildCollaboration({ userProfile, hpoe, community, maxItems }) {
     signals: { level },
     scores: {},
   });
-  const open = (row, label) => (canAct ? { type: 'hpoe_open', collaborationId: String(row.id), label } : null);
+  // focus: which existing control the collaboration panel focuses: 'propose'
+  // (the outcome description), 'confirm' (Confirm outcome) or 'reuse' (Report
+  // reuse). Without it, the collaboration's heading.
+  const open = (row, label, focus = null) => (canAct ? { type: 'hpoe_open', collaborationId: String(row.id), label, ...(focus ? { focus } : {}) } : null);
 
   for (const row of hpoe.collaborations || []) {
     if (!row?.id) continue;
@@ -2137,7 +2140,7 @@ function _buildCollaboration({ userProfile, hpoe, community, maxItems }) {
           ...base,
           headline: both,
           subhead: 'Next: record what came out of it, a reusable asset or a capability you practiced',
-          action: open(row, 'Record what came out of it'),
+          action: open(row, 'Record what came out of it', 'propose'),
           score: 3,
           why_key: why(['Each of you confirmed the first action separately', 'No outcome has been recorded yet'], evidence.level),
         });
@@ -2146,7 +2149,7 @@ function _buildCollaboration({ userProfile, hpoe, community, maxItems }) {
           ...base,
           headline: `${peerName || 'Your collaborator'} proposed an outcome of "${_trunc(title, 40)}". Confirm it if you agree.`,
           subhead: 'An outcome counts once you both confirm it',
-          action: open(row, 'Review the outcome'),
+          action: open(row, 'Review the outcome', 'confirm'),
           score: 3,
           why_key: why(['Your collaborator proposed a reusable outcome', 'You have not confirmed it yet'], outcomeEvidence?.level || evidence.level),
         });
@@ -2159,12 +2162,31 @@ function _buildCollaboration({ userProfile, hpoe, community, maxItems }) {
           score: 1,
           why_key: why(['You proposed a reusable outcome', 'Your collaborator has not confirmed it yet'], outcomeEvidence?.level || evidence.level),
         });
+      } else if (outcome && outcome.own_reuse !== true) {
+        // Confirmed by both: each of you reports reusing it, separately.
+        push('reuse', {
+          ...base,
+          headline: `You${peerName ? ` and ${peerName}` : ' and your collaborator'} confirmed an outcome of "${_trunc(title, 40)}".`,
+          subhead: `Confirmed outcome: ${String(outcome.kind || 'recorded').replace(/_/g, ' ')} · report it when you use it in a follow-up`,
+          action: open(row, 'Report that you reused it', 'reuse'),
+          score: 0.8,
+          why_key: why(['You both confirmed this outcome', 'You have not reported reusing it yet'], outcomeEvidence?.level || evidence.level),
+        });
+      } else if (outcome && outcome.joint_reuse !== true) {
+        push('reuse_waiting', {
+          ...base,
+          headline: `You reported reusing the outcome of "${_trunc(title, 40)}".`,
+          subhead: `Waiting for ${peerName || 'your collaborator'} to report reusing it too`,
+          action: null,
+          score: 0.6,
+          why_key: why(['You both confirmed this outcome', 'You reported reusing it'], outcomeEvidence?.level || evidence.level),
+        });
       } else {
         push('confirmed', {
           ...base,
           headline: both,
           subhead: outcome
-            ? `Confirmed outcome: ${String(outcome.kind || 'recorded').replace(/_/g, ' ')}${outcome.joint_reuse === true ? ' · both reported reusing it' : ''}`
+            ? `Confirmed outcome: ${String(outcome.kind || 'recorded').replace(/_/g, ' ')} · both reported reusing it`
             : 'Confirmed by both of you',
           action: null,
           score: 0.5,

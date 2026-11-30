@@ -509,8 +509,35 @@ const EVIDENCE_SECTIONS = [
  * Items without an evidence record (recommendations, invitations) get none,
  * except an invitation, which says so.
  */
+// HPOE collaboration stages (daily-brief-engine.js _buildCollaboration):
+// the label follows the stage, so the first action being confirmed is never
+// read as an outcome being confirmed, and a proposed outcome never as a
+// confirmed one.
+const _COLLABORATION_STAGE_LABELS = {
+  invitation:      { tone: 'self', text: 'Invitation · not yet accepted' },
+  start:           { tone: 'self', text: 'Agreed · not started' },
+  confirm:         { tone: 'self', text: 'Started · not yet confirmed by both' },
+  waiting:         { tone: 'self', text: 'Started · not yet confirmed by both' },
+  outcome:         { tone: 'confirmed', text: 'First action confirmed by both · no outcome yet' },
+  outcome_confirm: { tone: 'self', text: 'Outcome proposed · not confirmed by both' },
+  outcome_waiting: { tone: 'self', text: 'Outcome proposed · not confirmed by both' },
+  reuse:           { tone: 'confirmed', text: 'Outcome confirmed by both of you' },
+  reuse_waiting:   { tone: 'confirmed', text: 'Outcome confirmed by both of you' },
+};
+function _collaborationStageLabel(item) {
+  if (item.stage === 'confirmed') {
+    const outcome = (item.supporting_evidence || []).find(record => record?.kind === 'collaboration_outcome');
+    if (outcome?.provenance?.confirmed === true) {
+      return { tone: 'confirmed', text: outcome.provenance.bothReportedReuse === true ? 'Outcome confirmed and reused by both of you' : 'Outcome confirmed by both of you' };
+    }
+    return { tone: 'confirmed', text: 'First action confirmed by both of you' };
+  }
+  return _COLLABORATION_STAGE_LABELS[item.stage] || null;
+}
+
 function _briefEvidenceLabel(item) {
   const category = String(item?.category || '');
+  if (category.startsWith('collaboration_') && item.stage) return _collaborationStageLabel(item);
   if (category === 'collaboration_invitation') return { tone: 'self', text: 'Invitation · not yet accepted' };
   const evidence = item?.evidence;
   if (!evidence || !evidence.level) return null;
@@ -608,7 +635,7 @@ function _renderBriefItem(item) {
     actionButton.style.cssText = 'background:rgba(0,224,255,0.12);border:1px solid rgba(0,224,255,0.45);border-radius:4px;color:#00e0ff;font-size:0.72rem;padding:0.17rem 0.5rem;cursor:pointer;margin-top:0.38rem;margin-right:0.35rem;';
     actionButton.addEventListener('click', function (event) {
       event.stopPropagation();
-      window.HPOECollaboration.openCollaboration(item.action.collaborationId);
+      window.HPOECollaboration.openCollaboration(item.action.collaborationId, { focus: item.action.focus || null });
     });
     card.appendChild(actionButton);
   }
