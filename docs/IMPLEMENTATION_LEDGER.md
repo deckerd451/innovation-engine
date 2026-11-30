@@ -2,7 +2,7 @@
 
 Concise record of what has been verified and changed since the 2026-11-29 reconciliation report, so later work does not repeat it. "Live" means the production Supabase project `mqbsjlgnsirqsmfnreqd`, inspected read-only. Nothing below has been applied, merged or deployed unless it says so.
 
-Main at the start: `888d762`. Last updated: 2026-11-30 03:10 UTC.
+Main at the start: `888d762`. Last updated: 2026-11-30 04:05 UTC.
 
 Every merge to `main` is published to the site by GitHub Pages, so a merge is a deployment. Migrations are never applied by CI; they are applied by hand only with the owner's explicit approval. Merging, deploying and applying are separate approvals: one never implies another.
 
@@ -57,7 +57,7 @@ Each authorization packet pins the migration and rollback checksums. Merging one
 
 | Journey | PR | Status |
 | --- | --- | --- |
-| 4. Accepted collaborations toward confirmed outcomes | #440 (draft; client only, no migration) | On hold until deployed features are confirmed working |
+| 4. Accepted collaborations toward confirmed outcomes | #443 (draft, head `924b319`; client only, no migration; includes all of #440) | **Awaiting merge authorization**. #440 kept open, unchanged; closing it needs separate authorization |
 | 1. Continue a Capability Memory attempt | — | Not started (on hold) |
 | 2. Create and manage requests and offers | — | Not started |
 | 3. Complete tasks and record outcomes, plus author verification (database change) | — | Not started |
