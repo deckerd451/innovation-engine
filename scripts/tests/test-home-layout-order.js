@@ -19,26 +19,19 @@ const root = path.resolve(__dirname, '../..');
 const js = fs.readFileSync(path.join(root, 'assets/js/home-view.js'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'assets/css/home-view.css'), 'utf8');
 
-const lists = js.match(/const order = participating\s*\?\s*(\[[^\]]*\])\s*:\s*(\[[^\]]*\]);/);
-assert.ok(lists, 'arrangeHome has its two order lists');
-const parse = text => JSON.parse(text.replace(/'/g, '"'));
-const participating = parse(lists[1]);
-const discover = parse(lists[2]);
+const list = js.match(/const order = (\[[^\]]*\]);/);
+assert.ok(list, 'arrangeHome has one order list');
+const order = JSON.parse(list[1].replace(/'/g, '"'));
 
 const build = js.slice(js.indexOf('function build('), js.indexOf('async function refreshMine'));
 const sections = [...build.matchAll(/<section class="home-section[^"]*" data-home="([a-z]+)"/g)].map(m => m[1]);
-assert.deepEqual(sections.slice().sort(), ['attention', 'goal', 'happening', 'mine', 'picked', 'profile', 'signals', 'steps']);
-
-// 1
-assert.deepEqual(participating.slice().sort(), sections.slice().sort(), 'every section in the returning-member order');
-assert.deepEqual(discover.slice().sort(), sections.slice().sort(), 'every section in the new-member order');
-// 2
-assert.deepEqual(participating, ['attention', 'goal', 'steps', 'mine', 'signals', 'picked', 'happening', 'profile']);
-assert.deepEqual(discover, ['goal', 'attention', 'steps', 'picked', 'mine', 'signals', 'happening', 'profile']);
-assert.ok(participating.indexOf('signals') < participating.indexOf('picked'), 'Your activity comes before recommendations');
-assert.ok(participating.indexOf('attention') === 0, 'Needs your attention comes first for returning members');
-// 3
-assert.deepEqual(sections, discover, 'built in the new-member order');
+const parts = [...build.matchAll(/<div class="home-part[^"]*" data-home="([a-z]+)"/g)].map(m => m[1]);
+// 1. Launchpad: Discover, what is waiting, Your steps, then one section for existing work.
+assert.deepEqual(sections, ['goal', 'attention', 'steps', 'more'], 'built in launchpad order');
+assert.deepEqual(order, sections, 'arranged in the same order for everyone');
+// 2. Existing work is kept, inside the secondary section; Your next step and the profile prompt are gone.
+assert.deepEqual(parts, ['mine', 'happening', 'signals']);
+assert.doesNotMatch(build, /data-home="(picked|profile)"/);
 // 4
 const desktop = css.match(/\.home-view\[data-layout="desktop"\] \.home-grid \{([^}]*)\}/);
 assert.ok(desktop, 'the desktop grid rule exists');

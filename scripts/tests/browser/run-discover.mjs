@@ -350,6 +350,8 @@ try {
     let steps = await callInPage(function (root) { return document.querySelector(root + ' [data-home="steps"]').innerText.replace(/\s+/g, ' '); }, rootSel());
     check(/Your steps/.test(steps) && /Pantry helper/.test(steps) && /Opened their sign-up page/.test(steps) && /Waiting to hear how it went/.test(steps),
       `${name}: the step appears under Your steps on Home`, steps);
+    check(!(await evaluate(`!!document.querySelector('${rootSel()} [data-step="pathway:pantry-helper"] [data-step-continue]')`)),
+      `${name}: a Charleston pathway step has no Continue (no in-app page)`);
     await click(`${rootSel()} [data-step-status="done"]`);
     await sleep(500);
     steps = await callInPage(function (root) { return document.querySelector(root + ' [data-home="steps"]').innerText.replace(/\s+/g, ' '); }, rootSel());
@@ -368,6 +370,15 @@ try {
     const pending = await evaluate(`window.supabase.__db.project_members.filter(r => r.project_id === 'p-flood' && r.user_id === window.__fixtureProfile.id).map(r => r.role).join()`);
     check(pending === 'pending', `${name}: Ask to join sends a real pending request`, pending);
     await click('[data-dsc-close]');
+    await waitFor(`document.querySelector('${rootSel()} [data-step="project:p-flood"] [data-step-continue]')`, 'Continue on the join step', 8000);
+    const cont = await callInPage(function (root) { return document.querySelector(root + ' [data-step="project:p-flood"] [data-step-continue]').textContent.trim(); }, rootSel());
+    check(cont === 'Open the project', `${name}: Your steps offers Open the project to continue`, cont);
+    await click(`${rootSel()} [data-step="project:p-flood"] [data-step-continue]`);
+    await waitFor(`/Flood map for West Ashley/.test(document.getElementById('project-detail-overlay')?.innerText || '')`, 'project page from Continue', 8000);
+    check(true, `${name}: Open the project opens that project’s page`);
+    await evaluate(`(() => { const o = document.getElementById('project-detail-overlay'); const close = o && [...o.querySelectorAll('button')].find(b => /close|back/i.test(b.getAttribute('aria-label') || b.textContent)); if (close) close.click(); else o?.remove(); return true; })()`);
+    await waitFor(`!document.getElementById('project-detail-overlay')`, 'project page closed', 5000);
+    await sleep(400);
 
     // An opportunity: I'm interested shares interest privately.
     o = await discover('Mentor students in a Python coding club');
@@ -381,6 +392,15 @@ try {
     const interest = await evaluate(`(window.supabase.__db.opportunity_interests || []).filter(r => r.opportunity_id === 'o-python' && r.community_id === window.__fixtureProfile.id).length`);
     check(interest === 1, `${name}: I’m interested records the interest`, String(interest));
     await click('[data-dsc-close]');
+    await waitFor(`document.querySelector('${rootSel()} [data-step="opportunity:o-python"] [data-step-continue]')`, 'Continue on the interest step', 8000);
+    const oppCont = await callInPage(function (root) { return document.querySelector(root + ' [data-step="opportunity:o-python"] [data-step-continue]').textContent.trim(); }, rootSel());
+    check(oppCont === 'See the opportunity', `${name}: Your steps offers See the opportunity`, oppCont);
+    await click(`${rootSel()} [data-step="opportunity:o-python"] [data-step-continue]`);
+    await waitFor(`/Python mentor for a coding club/.test(document.getElementById('node-side-panel')?.innerText || '') && document.querySelector('#opportunity-interest-toggle')`, 'opportunity panel from Continue', 8000);
+    const toggle = await evaluate(`document.querySelector('#opportunity-interest-toggle').textContent.trim()`);
+    check(toggle === 'Withdraw interest', `${name}: See the opportunity opens its details, showing the interest already shared`, toggle);
+    await evaluate(`window.closeNodePanel?.(); true`);
+    await sleep(400);
 
     // Review fix 1: the member's own posting is never offered as "I'm interested".
     await evaluate(`window.supabase.__db.opportunities.push({ id: 'o-own-python', title: 'Python study night', description: 'Students learn Python together', status: 'open', is_public: true, application_deadline: null, posted_by: window.__fixtureProfile.id, created_at: new Date().toISOString() }); true`);
@@ -457,6 +477,19 @@ try {
     if (o.approaches.includes('Find people who could help')) {
       o = await chooseWay('Find people who could help');
       check(!o.cards.some(c => /\(fixture\)|Quinn/.test(c.title)), `${name}: never a full name of someone not connected, never someone hidden`, JSON.stringify(o.cards.map(c => c.title)));
+      const personTitle = o.cards[0].title;
+      await click('.dsc-card [data-dsc-act]', 'View profile');
+      await waitFor(`!document.querySelector('.dsc-overlay') && document.getElementById('node-side-panel')?.innerText`, 'profile from Discover', 8000);
+      await evaluate(`window.closeNodePanel?.(); true`);
+      await sleep(400);
+      const personStep = await evaluate(`(window.Discover.readSteps().find(s => s.kind === 'person') || {}).id || ''`);
+      await waitFor(`document.querySelector('${rootSel()} [data-step="${personStep}"] [data-step-continue]')`, 'Continue on the person step', 8000);
+      const personCont = await callInPage(function (root, id) { return document.querySelector(root + ' [data-step="' + id + '"] [data-step-continue]').textContent.trim(); }, rootSel(), personStep);
+      await click(`${rootSel()} [data-step="${personStep}"] [data-step-continue]`);
+      await waitFor(`(document.getElementById('node-side-panel')?.innerText || '').includes(${JSON.stringify(personTitle.split(' ')[0])})`, 'profile from Continue', 8000);
+      check(personCont === 'View profile', `${name}: View profile on a person step opens that member’s profile`, personCont);
+      await evaluate(`window.closeNodePanel?.(); true`);
+      await sleep(400);
     } else check(false, `${name}: people who list a related skill are offered`, JSON.stringify(o.approaches));
     await click('[data-dsc-close]');
 
