@@ -71,8 +71,36 @@ Owner decisions: (1) recommendations stay visible when attention items exist, be
 | Phase | PR | Status |
 | --- | --- | --- |
 | 1. Collaboration obligations in Needs your attention | #444 | **Merged** (`7595d7c`, head `6d76587`), deployed 2026-11-30 10:46 UTC. No database change. |
-| 2. Section order and single column (layout only) | #445 | Ready for review, head `2656d92`, CI green; **awaiting merge authorization**. Ordering confirmed by the owner 2026-11-30. |
-| 3–7 | — | Not started; each needs its own authorization |
+| 2. Section order and single column (layout only) | #445 | **Merged by the owner** 2026-11-30 13:35 UTC (`bbbf7e8`, head `2656d92`); GitHub Pages deployed 13:36 UTC. No database change. |
+| 3–7 | — | Superseded by the Home redesign sequence below (A–G); nothing started |
+
+## Home redesign decisions (2026-11-30)
+
+Recorded from the owner's review of the Home usability review and the revised Home proposal. These are product decisions only. They do not authorize implementation, PRs, merges, deployments, migrations or production database changes; each step comes back for separate authorization.
+
+| # | Decision |
+| --- | --- |
+| 1 | **Public discovery: yes.** Real, active projects and opportunities are visible before sign-in, within privacy boundaries. Visitors can understand the work and what it needs; signing in is required to participate, contact members or see private information. |
+| 2 | **Pilot consent moves out of Home discovery.** Consent is shown in context, when a person is asked to join research or turn on a feature that needs consent. All existing consent and privacy protections stay. |
+| 3 | **Usability testing: 15 participants**: 5 newcomers, 5 returning members, 5 potential contributors. The initial benchmark is that 4 of 5 complete each task, per group. |
+| 4 | **"Your next step" and "Ways to get involved" merge into "Ways you could help"**, with a clear distinction between obligations and optional opportunities. Needs your attention stays first when a real response is required; for newcomers and contributors, Ways you could help leads. |
+| 5 | **The disappearing-match defect is the first implementation priority.** A relevant project must never disappear because another item is in Needs your attention (or, as found Nov 30, because a person suggestion is shown). |
+| 6 | **Published volunteer opportunities**: show the 27 reviewed, published Charleston opportunities (`data/hpe-published-opportunities.json`) to all visitors and members, not only participation-pilot participants. Privacy boundaries around member information and participation details stay. |
+| 7 | **Public projects**: a per-project, owner-controlled public-display setting, **private by default**. For the first rollout, ask the five current project owners to opt in; no project is shown publicly automatically. |
+| 8 | **Someone to meet moves to Explore.** Ways you could help stays focused on actionable projects, requests, offers and opportunities. |
+| 9 | **Ledger**: these decisions are recorded here; #432 is not merged. |
+
+### Home redesign sequence (order and dependencies kept)
+
+| Step | PR | Depends on | Database | Status |
+| --- | --- | --- | --- | --- |
+| A | Fix the disappearing match (first priority) | — | No | Not started; awaiting authorization |
+| B | Ways you could help (merge, action buttons, no person card per decision 8) | A | No | Not started |
+| C | Consent in context; lighter start (search last, "What are you good at?") | — | No | Not started |
+| D | Your work (next task, requests sent, interest shared, collaboration workspace) | B | No | Not started |
+| E | Plain wording for What you've done (evidence levels unchanged) | — | No | Not started |
+| F | Signed-out page: the 27 published opportunities (decision 6) | — (can run in parallel with A) | No | Not started |
+| G | Signed-out Innovation Engine projects and opportunities: read-only public-safe function; per-project setting, private by default (decision 7) | — | **Yes**, migration with its own authorization | Not started |
 
 ## Future hardening (not scheduled)
 
