@@ -2,7 +2,7 @@
 
 Concise record of what has been verified and changed since the 2026-11-29 reconciliation report, so later work does not repeat it. "Live" means the production Supabase project `mqbsjlgnsirqsmfnreqd`, inspected read-only. Nothing below has been applied, merged or deployed unless it says so.
 
-Main at the start: `888d762`. Last updated: 2026-11-30 01:40 UTC.
+Main at the start: `888d762`. Last updated: 2026-11-30 01:55 UTC.
 
 Every merge to `main` is published to the site by GitHub Pages, so a merge is a deployment. Migrations are never applied by CI; they are applied by hand only with the owner's explicit approval. Merging, deploying and applying are separate approvals: one never implies another.
 
@@ -42,12 +42,21 @@ Closed without merging: #436 (superseded by #435, per the owner's choice).
 
 Each authorization packet pins the migration and rollback checksums. Merging one of these PRs makes the others need `main` merged in; their head commits then change, but their migration files do not.
 
+## Diagnosis: #427–#431 deployed but not seen (2026-11-30, read-only)
+
+- The code is live and runs: every brief request from the signed-in account succeeded on each page load after the deploy, with no brief errors. Caching is not a factor (the service worker is network-first with `no-cache`).
+- The new sections render only in the "Next steps" side panel, under "Signals". On desktop that panel is hidden on Home (`body[data-destination="home"] #network-reflection { display:none }`), and Home is where every session starts, so they show only on Explore or Network. On phones the panel starts collapsed and "Signals" sits behind "More context".
+- Home's own content uses other brief sections (ways to join in, community) and none of the new ones. The Command Dashboard runs the brief but shows none of the new sections.
+- For the active account, the data would fill three sections (Capability Memory, requests and offers, collaborations); "Work you finished" is empty (no task done in 30 days) and an accepted collaboration is not shown on `main` (#440 adds it).
+- Unrelated: one request per page load fails because the reflection-watermark column was never added (open owner decision 7).
+- No change made; where the sections should appear is a product decision.
+
 ## Product journeys (one PR each, in this order)
 
 | Journey | PR | Status |
 | --- | --- | --- |
-| 4. Accepted collaborations toward confirmed outcomes | #440 (draft; client only, no migration) | **Awaiting merge authorization** |
-| 1. Continue a Capability Memory attempt | — | Not started |
+| 4. Accepted collaborations toward confirmed outcomes | #440 (draft; client only, no migration) | On hold until deployed features are confirmed working |
+| 1. Continue a Capability Memory attempt | — | Not started (on hold) |
 | 2. Create and manage requests and offers | — | Not started |
 | 3. Complete tasks and record outcomes, plus author verification (database change) | — | Not started |
 
