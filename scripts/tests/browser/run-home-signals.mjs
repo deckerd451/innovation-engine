@@ -29,7 +29,7 @@ const seed = (withRecords, role) => `(async () => {
   const me = window.currentUserProfile.id;
   const day = 86400000, ago = d => new Date(Date.now() - d * day).toISOString();
   const riley = '44444444-4444-4444-8444-444444444444', dana = '22222222-2222-4222-8222-222222222222', sam = '33333333-3333-4333-8333-333333333333';
-  window.currentUserProfile.role = ${JSON.stringify(role)};
+  window.currentUserProfile.role = ${role === 'admin' ? "'admin'" : 'null'};
   db.community.push({ id: 'quinn-hidden', user_id: 'auth-quinn', name: 'Quinn (hidden fixture)', skills: ['Public speaking'], interests: [], is_hidden: true });
   db.capability_packages.push({ id: 'pkg-riley-secret', project_id: null, creator_id: riley, title: 'SECRET keynote plan', goal: 'Hackathon speakers', summary: 'Private', steps: [], tools: [], constraints: {}, permission_mode: 'private', evidence_status: 'untested', version: 1, updated_at: ago(1) });
   db.project_tasks.push({ id: 'task-dana-secret', project_id: '${'cccccccc-cccc-4ccc-8ccc-cccccccccccc'}', title: 'SECRET investor call', owner_id: dana, status: 'done', completed_at: ago(1), created_at: ago(9) });
@@ -55,9 +55,17 @@ const seed = (withRecords, role) => `(async () => {
   return true;
 })()`;
 
-const onScreen = sel => `(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return false; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return !el.closest('[hidden]') && cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; })()`;
-const signalsText = `document.querySelector('.home-signals')?.innerText || ''`;
 const fail = msg => { throw new Error(msg); };
+
+// Whether an element is really on screen. Fixed expressions only: no page code
+// is built from variable strings.
+const visibleCheck = `window.__ieOnScreen = el => { if (!el) return false; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return !el.closest('[hidden]') && cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; }; true`;
+const ON_SCREEN = {
+  '.home-signals': `window.__ieOnScreen(document.querySelector('.home-signals'))`,
+  '#network-reflection': `window.__ieOnScreen(document.getElementById('network-reflection'))`,
+};
+const onScreen = sel => ON_SCREEN[sel] || fail(`unknown selector ${sel}`);
+const signalsText = `document.querySelector('.home-signals')?.innerText || ''`;
 
 const app = await appHarness();
 const results = [];
@@ -66,6 +74,7 @@ try {
     // Member with records.
     await app.load(width, height);
     await app.evaluate(seed(true, null));
+    await app.evaluate(visibleCheck);
     await app.wait(`document.querySelector('.home-signals') && !document.querySelector('.home-signals').hidden`, `${layout}: Your activity shown`);
     await app.evaluate(`document.querySelector('.home-signals').scrollIntoView({block:'start'}); true`);
     await app.sleep(300);

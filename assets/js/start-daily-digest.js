@@ -518,10 +518,18 @@ function _briefEvidenceLabel(item) {
   switch (evidence.kind) {
     case 'capability_method':
       return { tone: 'shared', text: 'Shared playbook · about the method, not about you' };
-    case 'capability_attempt':
-      if (level === 'verified_contribution') return { tone: 'confirmed', text: 'Verified by the playbook\'s author' };
-      if (level === 'completed') return { tone: 'self', text: 'Self-reported result · not verified' };
-      return { tone: 'self', text: 'Self-reported · in progress' };
+    case 'capability_attempt': {
+      // Evidence strength does not encode where the attempt is: use its
+      // recorded outcome and verification status.
+      const outcome = evidence.provenance?.outcomeStatus || 'planned';
+      const verification = evidence.provenance?.verificationStatus || 'self_reported';
+      if (verification === 'verified' && outcome === 'succeeded') return { tone: 'confirmed', text: 'Verified by the playbook\'s author' };
+      if (verification === 'rejected') return { tone: 'self', text: 'Self-reported result · not confirmed by the playbook\'s author' };
+      if (outcome === 'succeeded') return { tone: 'self', text: 'Self-reported result · not verified' };
+      if (outcome === 'not_succeeded') return { tone: 'self', text: 'Self-reported result · did not work out' };
+      if (outcome === 'in_progress') return { tone: 'self', text: 'Self-reported · in progress' };
+      return { tone: 'self', text: 'Self-reported · planned' };
+    }
     case 'stated_need':
       return { tone: 'self', text: 'Your request · matches are listed skills, not verified' };
     case 'stated_offer':

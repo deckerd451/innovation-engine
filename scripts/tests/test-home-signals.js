@@ -170,8 +170,20 @@ function renderHome(brief, profile) {
   const label = item => vm.runInContext('_briefEvidenceLabel', member.page)(item);
   assert.equal(label({ category: 'people_worth_knowing', evidence: null }), null, 'a recommendation carries no source claim');
   assert.equal(label({ category: 'capability_package', evidence: { kind: 'capability_method', level: 'demonstrated', permissionBasis: 'shared_by_author' } }).text, 'Shared playbook · about the method, not about you', 'a proven playbook is not your accomplishment');
-  assert.equal(label({ category: 'capability_attempt', evidence: { kind: 'capability_attempt', level: 'completed' } }).text, 'Self-reported result · not verified');
-  assert.equal(label({ category: 'capability_attempt', evidence: { kind: 'capability_attempt', level: 'verified_contribution' } }).tone, 'confirmed');
+  // Attempt labels follow the attempt's recorded outcome and verification,
+  // not just evidence strength (planned, failed and rejected share a level).
+  const attemptLabel = (outcomeStatus, verificationStatus, level) => label({ category: 'capability_attempt', evidence: { kind: 'capability_attempt', level, provenance: { outcomeStatus, verificationStatus } } });
+  assert.equal(attemptLabel('planned', 'self_reported', 'attempted').text, 'Self-reported · planned');
+  assert.equal(attemptLabel('in_progress', 'self_reported', 'attempted').text, 'Self-reported · in progress');
+  assert.equal(attemptLabel('not_succeeded', 'self_reported', 'attempted').text, 'Self-reported result · did not work out');
+  assert.equal(attemptLabel('succeeded', 'self_reported', 'completed').text, 'Self-reported result · not verified');
+  assert.equal(attemptLabel('succeeded', 'rejected', 'attempted').text, "Self-reported result · not confirmed by the playbook's author");
+  assert.equal(attemptLabel('not_succeeded', 'rejected', 'attempted').tone, 'self');
+  const verified = attemptLabel('succeeded', 'verified', 'verified_contribution');
+  assert.deepEqual([verified.tone, verified.text], ['confirmed', "Verified by the playbook's author"]);
+  for (const [o, v] of [['planned', 'self_reported'], ['in_progress', 'self_reported'], ['not_succeeded', 'self_reported'], ['succeeded', 'self_reported'], ['succeeded', 'rejected']]) {
+    assert.notEqual(attemptLabel(o, v, 'attempted').tone, 'confirmed', `${o}/${v} is never shown as confirmed`);
+  }
   assert.equal(label({ category: 'collaboration_invitation', evidence: null }).text, 'Invitation · not yet accepted');
   assert.equal(label({ category: 'collaboration_start', evidence: { kind: 'collaboration', level: 'declared' } }).text, 'Agreed · not started');
 
