@@ -368,6 +368,9 @@ try {
     const pending = await evaluate(`window.supabase.__db.project_members.filter(r => r.project_id === 'p-flood' && r.user_id === window.__fixtureProfile.id).map(r => r.role).join()`);
     check(pending === 'pending', `${name}: Ask to join sends a real pending request`, pending);
     await click('[data-dsc-close]');
+    await waitFor(`document.querySelector('${rootSel()} [data-step="project:p-flood"] [data-step-continue]')`, 'Continue on the join step', 8000);
+    const cont = await callInPage(function (root) { return document.querySelector(root + ' [data-step="project:p-flood"] [data-step-continue]').textContent.trim(); }, rootSel());
+    check(cont === 'Open the project', `${name}: Your steps offers Open the project to continue`, cont);
 
     // An opportunity: I'm interested shares interest privately.
     o = await discover('Mentor students in a Python coding club');

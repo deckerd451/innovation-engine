@@ -45,7 +45,8 @@ assert.match(nav, /unread > 0/);
 // Home keeps the member's projects (in Your community) and goal help; the
 // profile biography/intent is never presented as the member's objective.
 assert.match(home, /Your projects/);
-assert.match(home, /Your next step/);
+assert.doesNotMatch(home, /Your next step/);
+assert.match(home, /Already working on something\?/);
 assert.match(home, /window\.viewProjectDetails\?\.\(button\.dataset\.projectId\)/);
 assert.match(home, /What would you like to change or make possible/);
 assert.doesNotMatch(home, /profile\.(bio|intent)|p\?\.(bio|intent) *\?/);

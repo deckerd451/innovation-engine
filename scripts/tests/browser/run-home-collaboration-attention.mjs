@@ -67,7 +67,8 @@ const visit = `(async () => {
 })()`;
 const rowButton = `document.querySelector('[data-home=attention] [data-attention-collaboration]')`;
 const rowText = `(${rowButton}?.closest('.home-row')?.innerText || '')`;
-const signalsText = `(document.querySelector('.home-signals')?.hidden ? '' : document.querySelector('.home-signals')?.innerText || '')`;
+// Your activity is collapsed on Home; it is read with its disclosure open.
+const signalsText = `(document.querySelector('.home-signals')?.hidden ? '' : ((document.querySelector('.home-signals details') || {}).open = true, document.querySelector('.home-signals')?.innerText || ''))`;
 const scrollTop = `document.querySelector('#mobile-you-content')?.scrollTo(0,0); document.querySelector('#cd-home')?.scrollTo(0,0); document.querySelector('.home-view')?.scrollIntoView({block:'start'}); true`;
 const onFirstScreen = `(() => { const r = ${rowButton}?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight; })()`;
 // Harness-only notices from the fake client (as run-home-purpose-flow.mjs).
@@ -87,7 +88,8 @@ try {
     if (!/proposed an outcome of "Explore a small community garden"\. Confirm it if you agree\./.test(proposal)) fail(`${layout}: proposal text ${proposal}`);
     if (!proposal.includes('Review the outcome')) fail(`${layout}: proposal action`);
     if (/PAIR-PRIVATE/.test(proposal)) fail(`${layout}: outcome text copied into attention`);
-    if ((await app.evaluate(firstSection)) !== 'attention') fail(`${layout}: attention is not the first section`);
+    if ((await app.evaluate(firstSection)) !== 'goal') fail(`${layout}: Discover is not the first section`);
+    if ((await app.evaluate(`[...document.querySelector('.home-grid').children].filter(el => !el.hidden)[1]?.dataset.home`)) !== 'attention') fail(`${layout}: attention does not follow Discover`);
     await app.evaluate(scrollTop); await app.sleep(200);
     if (!await app.evaluate(onFirstScreen)) fail(`${layout}: the action is not on the first screen`);
     const below = await app.evaluate(signalsText);
@@ -116,11 +118,11 @@ try {
     await app.evaluate(visit);
     await app.evaluate(`window.dispatchEvent(new CustomEvent('total-unread-messages-updated', { detail: { count: 0 } })); true`);
     await app.wait(`${rowButton} && document.querySelectorAll('[data-home=attention] .home-row').length === 1`, `${layout}: only the collaboration row`);
-    await app.wait(`document.querySelector('[data-home=picked]').hidden === false`, `${layout}: next step visible beside a collaboration row`);
+    if (await app.evaluate(`Boolean(document.querySelector('[data-home=picked]'))`)) fail(`${layout}: a separate next-step card is still on Home`);
     await app.evaluate(`window.StartDailyDigest.inboundAttention = () => [{ key: 'pending_requests', count: 1, message: () => 'A connection request', action: 'See who', handler: 'openConnectionRequests' }]; window.dispatchEvent(new CustomEvent('total-unread-messages-updated', { detail: { count: 0 } })); true`);
-    await app.wait(`document.querySelector('[data-home=picked]').hidden === true`, `${layout}: an inbound request still takes priority (unchanged)`);
+    await app.wait(`document.querySelectorAll('[data-home=attention] .home-row').length === 2`, `${layout}: an inbound request joins the collaboration row in attention`);
     await app.evaluate(`window.StartDailyDigest.inboundAttention = window.__realInbound; window.StartDailyDigest.homeSuggestions = window.__realSuggestions; true`);
-    results.push(`${layout}: a collaboration row leaves the next step visible; an inbound request still hides it`);
+    results.push(`${layout}: no competing next-step card; collaboration and inbound rows both in attention`);
 
     // 5. Withdrawn before the click.
     await app.evaluate(visit);
