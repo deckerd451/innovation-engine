@@ -1045,9 +1045,12 @@
   // Kept on this device under their member id; "It happened" is their own
   // report and is labelled that way, never shown as verified.
   const STEP_STATUS = { started: 'Waiting to hear how it went', done: 'You said it happened', not_yet: 'Not yet', didnt: 'Didn’t work out' };
-  // Continue: back to the real thing the step is about. A Charleston
-  // opportunity (no in-app page) and a first move (Home never opens the
-  // worksheet itself) offer the follow-up choices and Build on this.
+  // Continue: back to the real thing the step is about, each a working
+  // in-app page: a project (its project page), an Innovation Engine
+  // opportunity (its detail panel, with the interest control) or a member
+  // (their profile). A reviewed Charleston pathway (step kind "pathway") has
+  // no in-app page and a first move is never opened from Home, so those rows
+  // get no Continue; they keep the follow-up choices and Build on this.
   function continueLabel(step) {
     if (step.kind === 'project' && step.entityId) return 'Open the project';
     if (step.kind === 'opportunity' && step.entityId) return 'See the opportunity';
