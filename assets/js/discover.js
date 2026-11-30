@@ -634,6 +634,11 @@
     } else renderListen();
   }
 
+  // Discover belongs to the page it was opened from: leaving it (any
+  // navigation) or signing out closes it, as task assistance does.
+  window.addEventListener('app-destination-changed', () => close());
+  window.addEventListener('user-logged-out', () => close());
+
   window.Discover = { open, close, readSteps, updateStep, removeStep };
   window.DiscoverTesting = { reflect, keyTerms, currentPathways, pathwayMatches, projectMatches, opportunityMatches, peopleMatches, approaches, startingPoints, THEMES };
 })();
