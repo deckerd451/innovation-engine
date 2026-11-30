@@ -71,7 +71,8 @@ Owner decisions: (1) recommendations stay visible when attention items exist, be
 | Phase | PR | Status |
 | --- | --- | --- |
 | 1. Collaboration obligations in Needs your attention | #444 | **Merged** (`7595d7c`, head `6d76587`), deployed 2026-11-30 10:46 UTC. No database change. |
-| 2–7 | — | Not started; each needs its own authorization |
+| 2. Section order and single column (layout only) | #445 | Draft, head `2656d92`, CI green; **awaiting review and merge authorization**. Your activity placed after Continue your projects and before Your next step (owner decision 1). |
+| 3–7 | — | Not started; each needs its own authorization |
 
 ## Future hardening (not scheduled)
 
