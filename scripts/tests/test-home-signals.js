@@ -153,7 +153,7 @@ function renderHome(brief, profile) {
   assert.deepEqual(member.sections.map(s => s.key), ['collaboration', 'capability_evidence', 'needs_and_offers', 'completed_work']);
   assert.deepEqual(member.sections.map(s => s.title.replace(/^\S+\s/, '')), ['Your collaborations', 'Capability Memory', 'Your requests and offers', 'Work you finished']);
   const sources = Object.fromEntries(member.sections.map(s => [s.key, s.items.map(i => i.source)]));
-  assert.deepEqual(sources.collaboration, ['Confirmed by both of you']);
+  assert.deepEqual(sources.collaboration, ['First action confirmed by both · no outcome yet'], 'no outcome recorded yet: never an outcome confirmation');
   assert.ok(sources.capability_evidence.includes('Self-reported · in progress'), 'own attempt: self-reported');
   assert.deepEqual(sources.needs_and_offers, ['Your request · matches are listed skills, not verified']);
   assert.deepEqual(sources.completed_work, ['Marked done by your project team · not verified']);
@@ -164,7 +164,7 @@ function renderHome(brief, profile) {
   // --- 5. Labels never overstate ----------------------------------------------
   const allSources = member.sections.flatMap(s => s.items.map(i => i.source || ''));
   for (const label of allSources) {
-    if (/Confirmed|Verified/.test(label)) assert.ok(/Confirmed by both of you|Verified by the playbook's author/.test(label), `only real confirmations say confirmed: ${label}`);
+    if (/[Cc]onfirmed|Verified/.test(label) && !/not (yet )?confirmed/.test(label)) assert.ok(/First action confirmed by both|Outcome confirmed by both of you|Outcome confirmed and reused by both of you|Verified by the playbook's author/.test(label), `only real confirmations say confirmed: ${label}`);
   }
   assert.ok(!sources.needs_and_offers.some(l => /confirmed|verified\b(?!,)/i.test(l.replace('not verified', ''))), 'a match is never called confirmed');
   const label = item => vm.runInContext('_briefEvidenceLabel', member.page)(item);
@@ -185,7 +185,17 @@ function renderHome(brief, profile) {
     assert.notEqual(attemptLabel(o, v, 'attempted').tone, 'confirmed', `${o}/${v} is never shown as confirmed`);
   }
   assert.equal(label({ category: 'collaboration_invitation', evidence: null }).text, 'Invitation · not yet accepted');
-  assert.equal(label({ category: 'collaboration_start', evidence: { kind: 'collaboration', level: 'declared' } }).text, 'Agreed · not started');
+  assert.equal(label({ category: 'collaboration_start', stage: 'start', evidence: { kind: 'collaboration', level: 'declared' } }).text, 'Agreed · not started');
+  // Collaboration labels follow the stage: the first action confirmed is not
+  // an outcome confirmed, and a proposed outcome is never confirmed.
+  const stageLabel = (stage, extra = {}) => label({ category: `collaboration_${stage}`, stage, evidence: { kind: 'collaboration', level: 'verified_contribution' }, ...extra }).text;
+  assert.equal(stageLabel('outcome'), 'First action confirmed by both · no outcome yet');
+  assert.equal(stageLabel('outcome_confirm'), 'Outcome proposed · not confirmed by both');
+  assert.equal(stageLabel('outcome_waiting'), 'Outcome proposed · not confirmed by both');
+  assert.equal(stageLabel('reuse'), 'Outcome confirmed by both of you');
+  assert.equal(stageLabel('confirmed'), 'First action confirmed by both of you', 'outcomes unavailable: only the first action is claimed');
+  assert.equal(stageLabel('confirmed', { supporting_evidence: [{ kind: 'collaboration_outcome', provenance: { confirmed: true, bothReportedReuse: true } }] }), 'Outcome confirmed and reused by both of you');
+  assert.equal(stageLabel('confirmed', { supporting_evidence: [{ kind: 'collaboration_outcome', provenance: { confirmed: false } }] }), 'First action confirmed by both of you', 'an unconfirmed outcome is never called confirmed');
 
   // --- 3. Privacy: no other member's private records; admin = member ---------
   for (const secret of ['PRIVATE keynote shortlist', 'PRIVATE investor call', 'Quinn', 'Investor day (private)']) {
