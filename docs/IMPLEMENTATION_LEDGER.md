@@ -2,7 +2,7 @@
 
 Concise record of what has been verified and changed since the 2026-11-29 reconciliation report, so later work does not repeat it. "Live" means the production Supabase project `mqbsjlgnsirqsmfnreqd`, inspected read-only. Nothing below has been applied, merged or deployed unless it says so.
 
-Main at the start: `888d762`. Last updated: 2026-11-30 03:25 UTC.
+Main at the start: `888d762`. Last updated: 2026-11-30 03:10 UTC.
 
 Every merge to `main` is published to the site by GitHub Pages, so a merge is a deployment. Migrations are never applied by CI; they are applied by hand only with the owner's explicit approval. Merging, deploying and applying are separate approvals: one never implies another.
 
@@ -25,6 +25,7 @@ Every merge to `main` is published to the site by GitHub Pages, so a merge is a 
 | #426 | `award_xp` made server-side only; XP recorded as untrusted display data | `5e5ec91` |
 | #425 | Capability Journey steps stored through `telemetry.js` | `87a37a6` |
 | #427–#431 | Daily Brief evidence sections (Capability Memory, own requests and offers, completed tasks, own HPOE collaborations, Nearify gate) | `f27d1f7` … `1f72273` (deployed 2026-11-29 22:38) |
+| #442 | Home shows the member's own signals ("Your activity"); source labels on brief items (client only) | `71a5d74` (head `33131a1`; deployed 2026-11-30 02:59 UTC, verified in the deployed files; signed-in view to be checked by the owner) |
 
 The site the app is served from is `deckerd451.github.io/innovation-engine`.
 
@@ -36,7 +37,6 @@ The site the app is served from is `deckerd451.github.io/innovation-engine`.
 | #438 | `product_events` keeps only the privileges telemetry uses (MAINTAIN left unchanged, per review) | `20261129h` + rollback | **Awaiting authorization** (packet on the PR) | **Awaiting authorization** |
 | #439 | `collaboration_outcome_recorded` allowed, with no pointer; client sends none | `20261129i` + rollback | **Awaiting authorization** (merging deploys the client change) | **Awaiting authorization** |
 | #437 | Nearify presence is stored only while authorization is active | `20261129g` + rollback | Awaiting decision | Awaiting decision |
-| #442 | Home shows the member's own signals ("Your activity"); source labels on brief items | None (client only) | Merge authorized for `7928f29` only; **not merged**: blocked by two review findings (CodeQL, attempt labels), both fixed in `33131a1`, CI green. **Awaiting re-authorization for `33131a1`** | n/a |
 | #441 | Known issue: recurring 400 from the unapplied reflection-watermark column (documentation only) | None | Awaiting decision | n/a |
 | #432 | This ledger | None | Kept separate, unmerged | n/a |
 
