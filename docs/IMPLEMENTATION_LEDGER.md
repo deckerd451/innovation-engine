@@ -2,7 +2,7 @@
 
 Concise record of what has been verified and changed since the 2026-11-29 reconciliation report, so later work does not repeat it. "Live" means the production Supabase project `mqbsjlgnsirqsmfnreqd`, inspected read-only. Nothing below has been applied, merged or deployed unless it says so.
 
-Main at the start: `888d762`. Last updated: 2026-11-30 01:10 UTC.
+Main at the start: `888d762`. Last updated: 2026-11-30 01:40 UTC.
 
 Every merge to `main` is published to the site by GitHub Pages, so a merge is a deployment. Migrations are never applied by CI; they are applied by hand only with the owner's explicit approval. Merging, deploying and applying are separate approvals: one never implies another.
 
@@ -33,7 +33,7 @@ The site the app is served from is `deckerd451.github.io/innovation-engine`.
 | PR | Change | Database change | Merge | Apply |
 | --- | --- | --- | --- | --- |
 | #435 | Member identity by account id in eight project and connection rules | `20261129f` + rollback | Approved in principle; **awaiting explicit authorization** (packet on the PR) | **Awaiting explicit authorization** |
-| #438 | `product_events` keeps only the privileges telemetry uses (MAINTAIN left unchanged) | `20261129h` + rollback | **Awaiting authorization** (packet on the PR) | **Awaiting authorization** |
+| #438 | `product_events` keeps only the privileges telemetry uses (MAINTAIN left unchanged, per review) | `20261129h` + rollback | **Awaiting authorization** (packet on the PR) | **Awaiting authorization** |
 | #439 | `collaboration_outcome_recorded` allowed, with no pointer; client sends none | `20261129i` + rollback | **Awaiting authorization** (merging deploys the client change) | **Awaiting authorization** |
 | #437 | Nearify presence is stored only while authorization is active | `20261129g` + rollback | Awaiting decision | Awaiting decision |
 | #432 | This ledger | None | Kept separate, unmerged | n/a |
@@ -46,7 +46,7 @@ Each authorization packet pins the migration and rollback checksums. Merging one
 
 | Journey | PR | Status |
 | --- | --- | --- |
-| 4. Accepted collaborations toward confirmed outcomes | (in progress) | Not merged |
+| 4. Accepted collaborations toward confirmed outcomes | #440 (draft; client only, no migration) | **Awaiting merge authorization** |
 | 1. Continue a Capability Memory attempt | — | Not started |
 | 2. Create and manage requests and offers | — | Not started |
 | 3. Complete tasks and record outcomes, plus author verification (database change) | — | Not started |
