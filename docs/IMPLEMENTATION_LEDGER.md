@@ -2,7 +2,7 @@
 
 Concise record of what has been verified and changed since the 2026-11-29 reconciliation report, so later work does not repeat it. "Live" means the production Supabase project `mqbsjlgnsirqsmfnreqd`, inspected read-only. Nothing below has been applied, merged or deployed unless it says so.
 
-Main at the start: `888d762`. Last updated: 2026-11-30 04:05 UTC.
+Main at the start: `888d762`. Last updated: 2026-11-30 04:10 UTC.
 
 Every merge to `main` is published to the site by GitHub Pages, so a merge is a deployment. Migrations are never applied by CI; they are applied by hand only with the owner's explicit approval. Merging, deploying and applying are separate approvals: one never implies another.
 
@@ -26,6 +26,7 @@ Every merge to `main` is published to the site by GitHub Pages, so a merge is a 
 | #425 | Capability Journey steps stored through `telemetry.js` | `87a37a6` |
 | #427–#431 | Daily Brief evidence sections (Capability Memory, own requests and offers, completed tasks, own HPOE collaborations, Nearify gate) | `f27d1f7` … `1f72273` (deployed 2026-11-29 22:38) |
 | #442 | Home shows the member's own signals ("Your activity"); source labels on brief items (client only) | `71a5d74` (head `33131a1`; deployed 2026-11-30 02:59 UTC, verified in the deployed files; signed-in view to be checked by the owner) |
+| #443 | Collaboration outcomes from Home: record, review, reuse (client only; includes #440) | `2a990bc` (head `924b319`; deployed 2026-11-30 04:01 UTC, verified in the deployed files) |
 
 The site the app is served from is `deckerd451.github.io/innovation-engine`.
 
@@ -40,7 +41,7 @@ The site the app is served from is `deckerd451.github.io/innovation-engine`.
 | #441 | Known issue: recurring 400 from the unapplied reflection-watermark column (documentation only) | None | Awaiting decision | n/a |
 | #432 | This ledger | None | Kept separate, unmerged | n/a |
 
-Closed without merging: #436 (superseded by #435, per the owner's choice).
+Closed without merging: #436 (superseded by #435) and #440 (superseded by #443), both per the owner's authorization.
 
 Each authorization packet pins the migration and rollback checksums. Merging one of these PRs makes the others need `main` merged in; their head commits then change, but their migration files do not.
 
@@ -57,7 +58,7 @@ Each authorization packet pins the migration and rollback checksums. Merging one
 
 | Journey | PR | Status |
 | --- | --- | --- |
-| 4. Accepted collaborations toward confirmed outcomes | #443 (draft, head `924b319`; client only, no migration; includes all of #440) | **Awaiting merge authorization**. #440 kept open, unchanged; closing it needs separate authorization |
+| 4. Accepted collaborations toward confirmed outcomes | #443 | **Merged** (`2a990bc`, head `924b319`), deployed 2026-11-30 04:01 UTC. #440 closed as superseded (owner-authorized) |
 | 1. Continue a Capability Memory attempt | — | Not started (on hold) |
 | 2. Create and manage requests and offers | — | Not started |
 | 3. Complete tasks and record outcomes, plus author verification (database change) | — | Not started |
