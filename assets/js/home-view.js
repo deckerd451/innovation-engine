@@ -967,7 +967,10 @@
       const keyword = idea && idea.split(/\s+/).length <= 2 && !/^(?:i|we|help|how|what|start|learn)\b/i.test(idea);
       const explicit = searchMode || keyword || /^(?:search for|find)\s+/i.test(idea);
       searchMode = false;
-      if (!explicit && window.Discover?.open) { window.Discover.open(idea); return; }
+      // Collaboration pilot members keep their collaboration lookup first
+      // (it falls through to Discover when it has nothing to offer).
+      const discoverNow = !explicit && window.Discover?.open && !(collaboration && idea);
+      if (discoverNow) { window.Discover.open(idea); return; }
       if (!idea) return;
       const search = ++searchRequest;
       const memberId = state.memberId;
@@ -990,8 +993,15 @@
       };
       if (!learning && !explicitSearch && collaboration) {
         try {
-          if (await collaboration.explore(idea, slot, current, searchCommunity)) return;
+          if (await collaboration.explore(idea, slot, current, searchCommunity)) {
+            if (current() && window.Discover?.open && !slot.querySelector('[data-idea-discover]')) {
+              slot.insertAdjacentHTML('afterbegin', `<p class="home-idea-discover"><button type="button" class="home-link" data-idea-discover>Discover ways to act on “${esc(idea)}”</button></p>`);
+              slot.querySelector('[data-idea-discover]').addEventListener('click', () => window.Discover.open(idea));
+            }
+            return;
+          }
         } catch (error) { console.warn('[Home] collaboration lookup unavailable:', error?.message || error); }
+        if (!explicit && window.Discover?.open && current()) { slot.innerHTML = ''; window.Discover.open(idea); return; }
       }
       await searchCommunity();
     });
