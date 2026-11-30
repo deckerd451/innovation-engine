@@ -926,6 +926,20 @@
     paintMeet();
     paintJoin();
     paintHappening();
+    paintSignals();
+  }
+
+  // Your activity: the brief's evidence sections (collaborations, Capability
+  // Memory, requests and offers, finished work), rendered by the same code as
+  // the Next steps panel from the same brief, so Home reads nothing new. The
+  // panel is hidden on Home, so each item is on screen once. Empty sections
+  // are left out; with none, the whole section stays hidden.
+  function paintSignals() {
+    const el = part('signals');
+    const slot = el?.querySelector('[data-home-signals]');
+    if (!el || !slot) return;
+    const count = digest().renderHomeSignals?.(slot) || 0;
+    el.hidden = count === 0;
   }
 
   // ---------------------------------------------------------------- frame
@@ -943,6 +957,11 @@
             <div class="home-part" data-home="meet" hidden></div>
             <div class="home-part" data-home="join" hidden></div>
           </section>
+        <section class="home-section home-signals" data-home="signals" aria-labelledby="home-signals-title" hidden>
+          <h2 class="home-heading" id="home-signals-title">Your activity</h2>
+          <p class="home-signals-note">From your own records. Each item says where it comes from: self-reported, shared by others, or confirmed. Only you see this summary.</p>
+          <div data-home-signals></div>
+        </section>
         <section class="home-section home-mine" data-home="mine" aria-labelledby="home-mine-title" hidden></section>
         <section class="home-section home-happening" data-home="happening" aria-labelledby="home-happening-title" hidden></section>
         <section class="home-section home-profile" data-home="profile" aria-labelledby="home-curious-title" hidden></section>
@@ -1045,7 +1064,7 @@
   // chooseNextTask: the rule a project's own overview uses for its next step
   // (node-panel.js); Home itself no longer picks a task.
   window.HomeView = { show, clear, focusGoal, chooseNextTask, enrollPilot, withdrawPilot };
-  window.HomeViewTesting = { taskScore, chooseNextTask, loadMine, wantsCuriosityPrompt, matchIdea, focusIdeaResults, preferParticipation, learningQuery, externalPick, pilotEligible };
+  window.HomeViewTesting = { paintSignals: () => paintSignals(), taskScore, chooseNextTask, loadMine, wantsCuriosityPrompt, matchIdea, focusIdeaResults, preferParticipation, learningQuery, externalPick, pilotEligible };
 
   window.addEventListener('daily-brief-updated', () => { if (host) calmly(paintSuggestions); });
   window.addEventListener('total-unread-messages-updated', (event) => {

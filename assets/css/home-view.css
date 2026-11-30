@@ -306,3 +306,8 @@
 .home-possibility summary { min-height: 32px; padding-block: .35rem; cursor: pointer; color: #bbefdc; }
 .home-possibility li { margin-block: .25rem; line-height: 1.5; }
 .home-possibility .home-link { margin-inline-end: .8rem; }
+
+/* Your activity: the brief's evidence sections on Home (start-daily-digest.js renderHomeSignals). */
+.home-signals-note{margin:0 0 .7rem;color:rgba(255,255,255,.58);font-size:.8rem;line-height:1.4}
+.home-signals .ie-home-signal-section{margin-bottom:.85rem!important}
+.home-signals .ie-home-signal-section:last-child{margin-bottom:0!important}

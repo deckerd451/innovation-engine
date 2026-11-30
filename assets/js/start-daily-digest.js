@@ -489,6 +489,64 @@ async function _renderWhyExpansion(container, why_key) {
  * Build a single ReportItem card.
  * Headline/subhead use textContent; structural chrome uses inline styles only.
  */
+// The evidence sections: the member's own records, shown on Home and in the
+// Next steps panel. Titles match the panel's.
+const EVIDENCE_SECTIONS = [
+  { key: 'collaboration',       title: 'Your collaborations',      icon: '🧩' },
+  { key: 'capability_evidence', title: 'Capability Memory',        icon: '🧭' },
+  { key: 'needs_and_offers',    title: 'Your requests and offers', icon: '🤝' },
+  { key: 'completed_work',      title: 'Work you finished',        icon: '✅' },
+];
+
+/**
+ * A short label for where a brief item comes from, derived only from its
+ * evidence record (assets/js/intelligence/evidence-adapter.js):
+ *   tone 'self'      — the member's own report or statement
+ *   tone 'shared'    — shared by another member (a playbook), or recorded by
+ *                      a project team; not verified
+ *   tone 'confirmed' — confirmed by both members, or verified by the
+ *                      playbook's author
+ * Items without an evidence record (recommendations, invitations) get none,
+ * except an invitation, which says so.
+ */
+function _briefEvidenceLabel(item) {
+  const category = String(item?.category || '');
+  if (category === 'collaboration_invitation') return { tone: 'self', text: 'Invitation · not yet accepted' };
+  const evidence = item?.evidence;
+  if (!evidence || !evidence.level) return null;
+  const level = evidence.level;
+  switch (evidence.kind) {
+    case 'capability_method':
+      return { tone: 'shared', text: 'Shared playbook · about the method, not about you' };
+    case 'capability_attempt': {
+      // Evidence strength does not encode where the attempt is: use its
+      // recorded outcome and verification status.
+      const outcome = evidence.provenance?.outcomeStatus || 'planned';
+      const verification = evidence.provenance?.verificationStatus || 'self_reported';
+      if (verification === 'verified' && outcome === 'succeeded') return { tone: 'confirmed', text: 'Verified by the playbook\'s author' };
+      if (verification === 'rejected') return { tone: 'self', text: 'Self-reported result · not confirmed by the playbook\'s author' };
+      if (outcome === 'succeeded') return { tone: 'self', text: 'Self-reported result · not verified' };
+      if (outcome === 'not_succeeded') return { tone: 'self', text: 'Self-reported result · did not work out' };
+      if (outcome === 'in_progress') return { tone: 'self', text: 'Self-reported · in progress' };
+      return { tone: 'self', text: 'Self-reported · planned' };
+    }
+    case 'stated_need':
+      return { tone: 'self', text: 'Your request · matches are listed skills, not verified' };
+    case 'stated_offer':
+      return { tone: 'self', text: 'Your offer · matches are listed needs, not commitments' };
+    case 'completed_task':
+      return { tone: 'shared', text: 'Marked done by your project team · not verified' };
+    case 'collaboration':
+      if (level === 'verified_contribution') return { tone: 'confirmed', text: 'Confirmed by both of you' };
+      if (level === 'attempted') return { tone: 'self', text: 'Started · not yet confirmed by both' };
+      return { tone: 'self', text: 'Agreed · not started' };
+    case 'event_presence':
+      return { tone: 'self', text: 'Attendance only' };
+    default:
+      return null;
+  }
+}
+
 function _renderBriefItem(item) {
   const card = document.createElement('div');
   card.style.cssText = [
@@ -512,6 +570,18 @@ function _renderBriefItem(item) {
     sub.style.cssText = 'color:rgba(255,255,255,0.42);font-size:0.77rem;margin-top:0.18rem;';
     sub.textContent   = item.subhead;
     card.appendChild(sub);
+  }
+
+  // Where this comes from: self-reported, shared or confirmed. Never implies
+  // more than the record does (see evidence-adapter.js).
+  const source = _briefEvidenceLabel(item);
+  if (source) {
+    const badge = document.createElement('span');
+    badge.className = 'ie-brief-source ie-brief-source-' + source.tone;
+    badge.textContent = source.text;
+    badge.style.cssText = 'display:inline-block;margin-top:0.32rem;margin-right:0.35rem;padding:0.05rem 0.42rem;border-radius:999px;font-size:0.66rem;font-weight:600;letter-spacing:0.01em;border:1px solid ' +
+      (source.tone === 'confirmed' ? 'rgba(0,255,136,0.45);color:#74ffb2' : source.tone === 'shared' ? 'rgba(0,224,255,0.35);color:#8beeff' : 'rgba(255,255,255,0.22);color:rgba(255,255,255,0.66)') + ';';
+    card.appendChild(badge);
   }
 
   const ref = Array.isArray(item.primary_refs) && item.primary_refs[0];
@@ -1944,6 +2014,32 @@ function _setAsideSuggestion(id) {
 }
 
 window.StartDailyDigest.homeSuggestions = _homeSuggestions;
+
+/**
+ * Home: the member's evidence sections (collaborations, Capability Memory,
+ * requests and offers, finished work) from the brief already generated for
+ * the Next steps panel. Nothing is fetched or recomputed here, so Home shows
+ * exactly what the brief allows; empty sections are left out. Returns the
+ * number of sections rendered (0 when the brief is not ready or is for
+ * another account).
+ */
+window.StartDailyDigest.renderHomeSignals = function (root) {
+  if (!root) return 0;
+  root.textContent = '';
+  const brief = _lastDailyBrief;
+  if (!_briefIsCurrent(brief)) return 0;
+  let rendered = 0;
+  EVIDENCE_SECTIONS.forEach(function (meta) {
+    const section = _renderBriefSection(meta, (brief.sections && brief.sections[meta.key]) || []);
+    if (section) {
+      section.classList?.add('ie-home-signal-section');
+      section.dataset && (section.dataset.briefSection = meta.key);
+      root.appendChild(section);
+      rendered++;
+    }
+  });
+  return rendered;
+};
 window.StartDailyDigest.setAsideSuggestion = _setAsideSuggestion;
 window.StartDailyDigest.inboundAttention = data => _reflectionAttentionActions(data?.immediate_actions || {});
 window.StartDailyDigest.renderIntroduction = function (root, candidate, onEmpty) {
