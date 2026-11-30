@@ -551,6 +551,7 @@
       slot.innerHTML = `<section class="dsc-ai dsc-ai-ask" aria-labelledby="dsc-ai-ask-title">
         <h2 class="dsc-h2" id="dsc-ai-ask-title">Get more ideas from Google Gemini?</h2>
         <p class="dsc-note">Gemini can read the sentence above and suggest other ways to approach it and related things to look for. Only that sentence is sent: not your name, profile or anything else. Innovation Engine doesn’t keep it, but it’s sent on Gemini’s free tier, where Google may use it to improve its products.</p>
+        <p class="dsc-note">Because Google may use what you send, please don’t include anything sensitive or private.</p>
         <p class="dsc-note">Gemini’s ideas are suggestions. The opportunities, projects and people you’ll see are still real listings.</p>
         <div class="dsc-ai-actions"><button type="button" class="dsc-secondary dsc-ai-yes" data-dsc-ai-yes>Yes, use Gemini</button><button type="button" class="dsc-link" data-dsc-ai-no>No thanks</button></div>
       </section>`;

@@ -1,4 +1,4 @@
-import { createHandler, CONSENT_VERSION, minimize, validate } from "./handler.ts";
+import { createHandler, CONSENT_VERSION, FREE_TEXT_MODELS, minimize, validate } from "./handler.ts";
 import type { Dependencies } from "./handler.ts";
 import { deepStrictEqual, equal, match, ok } from "node:assert/strict";
 
@@ -36,11 +36,12 @@ const request = (body: unknown, auth = "Bearer token") =>
 const ask = { aspiration: "I want to help kids read. Email me at jo@example.com or 843 555 0100", consent: CONSENT_VERSION };
 
 Deno.test("fails closed unless enabled, free tier confirmed and a free-text model", async () => {
-  for (const over of [{ DISCOVER_AI_ENABLED: undefined }, { DISCOVER_AI_FREE_TIER_CONFIRMED: "false" }, { DISCOVER_GEMINI_MODEL: "gemini-3.1-pro-preview" }, { GEMINI_API_KEY: undefined }]) {
+  for (const over of [{ DISCOVER_AI_ENABLED: undefined }, { DISCOVER_AI_FREE_TIER_CONFIRMED: "false" }, { DISCOVER_GEMINI_MODEL: "gemini-3.1-pro-preview" }, { DISCOVER_GEMINI_MODEL: "gemini-2.5-flash" }, { DISCOVER_GEMINI_MODEL: "gemini-3.5-flash" }, { GEMINI_API_KEY: undefined }]) {
     const { handler, sent } = setup(over);
     equal((await handler(request(ask))).status, 503);
     equal(sent.length, 0);
   }
+  deepStrictEqual([...FREE_TEXT_MODELS], ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"]);
 });
 
 Deno.test("requires sign-in, exact body and consent; quota is enforced before any provider call", async () => {

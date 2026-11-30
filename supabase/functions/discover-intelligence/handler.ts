@@ -11,13 +11,15 @@
 
 export const CONSENT_VERSION = "discover-ai-v1";
 export const MAX_ASPIRATION = 400;
-// Gemini models documented with free standard text input/output
-// (ai.google.dev/gemini-api/docs/pricing, checked 2026-11-30).
+// Exact model IDs whose Free Tier column shows free standard text input and
+// output on Google's pricing page (aistudio.google.com/docs/pricing, checked
+// 2026-11-30), with no deprecation, shutdown or routing notice.
+// gemini-2.5-flash is excluded: deprecated, routed to another model from
+// 2026-12-01.
 export const FREE_TEXT_MODELS = new Set([
+  "gemini-3.5-flash-lite",
   "gemini-3.1-flash-lite",
   "gemini-2.5-flash-lite",
-  "gemini-2.5-flash",
-  "gemini-3.5-flash",
 ]);
 
 const cors = {

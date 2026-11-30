@@ -531,7 +531,7 @@ try {
       return true;
     })()`);
     o = await discover('I want to help people get enough food to eat');
-    check(/Get more ideas from Google Gemini\?/.test(o.text) && /Only that sentence is sent/.test(o.text) && /Google may use it to improve its products/.test(o.text) && (await evaluate('window.__aiCalls.length')) === 0,
+    check(/Get more ideas from Google Gemini\?/.test(o.text) && /Only that sentence is sent/.test(o.text) && /Google may use it to improve its products/.test(o.text) && /don’t include anything sensitive or private/.test(o.text) && (await evaluate('window.__aiCalls.length')) === 0,
       `${name}: Gemini is offered with a plain disclosure, and nothing is sent before the member says yes`);
     await click('[data-dsc-ai-yes]');
     await waitFor(`document.querySelector('.dsc-overlay .dsc-ai-reflection')`, 'Gemini reading', 8000);
