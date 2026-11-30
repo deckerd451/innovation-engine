@@ -374,7 +374,9 @@ async function askIdea(idea) {
     s.scrollIntoView({ block: 'start' });
     const i = s.querySelector('#home-idea-input');
     i.value = text;
-    i.form.requestSubmit();
+    // Name and keyword search is the explicit search path; the plain
+    // submit opens Discover (scripts/tests/browser/run-discover.mjs).
+    s.querySelector('[data-idea-search]').click();
     return true;
   }, ROOT(), idea);
   await waitFor(`!/Looking…|Searching the community…/.test(document.querySelector('${ROOT()} .home-idea-results')?.textContent || 'Looking…')`, 'idea results', 8000);
@@ -401,7 +403,7 @@ try {
       const s = document.querySelector(root + ' [data-home="goal"]');
       return { tag: s.tagName, text: [s.querySelector('h2')?.textContent, s.querySelector('p')?.textContent].join(' ').replace(/\s+/g, ' ').trim(), inputs: s.querySelectorAll('form input').length, buttons: [...s.querySelectorAll('form button')].map(b => b.textContent.trim()), resume: !!document.querySelector(root + ' .home-resume'), beforeMine: !!(s.compareDocumentPosition(document.querySelector(root + ' [data-home="mine"]')) & Node.DOCUMENT_POSITION_FOLLOWING) };
     }, ROOT());
-    check(/What would you like to make possible/i.test(section.text) && section.inputs === 1 && JSON.stringify(section.buttons) === '["Explore"]',
+    check(/What would you like to change or make possible/i.test(section.text) && section.inputs === 1 && JSON.stringify(section.buttons) === '["Discover"]',
       `${name}: one input and one action, with the plain promise`, JSON.stringify(section));
     check(!section.resume && !/worksheet|draft|Get help|next step/i.test(section.text) && section.beforeMine, `${name}: available before projects for participating members; no worksheet language or draft resume`, JSON.stringify(section));
 

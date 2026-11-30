@@ -103,6 +103,7 @@
   // previous one on top of the next.
   function leave(previous) {
     window.MobileTaskAssistance?.close?.();
+    window.Discover?.close?.();
     if (SCREENS[previous]) hideScreen(previous);
   }
 

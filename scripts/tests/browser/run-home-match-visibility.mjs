@@ -109,7 +109,7 @@ try {
       }
       // #445 order unchanged; Ways to get involved after Your activity / projects.
       const order = await app.evaluate(`[...document.querySelector('.home-grid').children].map(el => el.dataset.home).join(',')`);
-      if (order !== 'attention,goal,mine,signals,picked,happening,profile') fail(`${tag}: section order ${order}`);
+      if (order !== 'attention,goal,steps,mine,signals,picked,happening,profile') fail(`${tag}: section order ${order}`);
 
       await app.evaluate(hide);
       await app.evaluate(scrollTo(state === 'pilot' ? SEL.picked : SEL.happening));

@@ -140,8 +140,8 @@
     // Returning members: what needs them, their work, what came of it, then
     // recommendations. New members keep discovery first.
     const order = participating
-      ? ['attention', 'goal', 'mine', 'signals', 'picked', 'happening', 'profile']
-      : ['goal', 'attention', 'picked', 'mine', 'signals', 'happening', 'profile'];
+      ? ['attention', 'goal', 'steps', 'mine', 'signals', 'picked', 'happening', 'profile']
+      : ['goal', 'attention', 'steps', 'picked', 'mine', 'signals', 'happening', 'profile'];
     const grid = view.querySelector('.home-grid');
     order.forEach((name, index) => {
       const section = part(name);
@@ -345,8 +345,12 @@
   let externalLoading = false;
   let externalGeneration = 0;
 
+  // Reviewed Charleston pathways are shown to every signed-in member (owner
+  // decision, 2026-11-30); expiry and review rules are unchanged.
+  const pathwaysOn = () => !!profile()?.id;
+
   async function refreshExternalInventory() {
-    if (!pilotActive() || !state.memberId || externalLoading ||
+    if (!pathwaysOn() || !state.memberId || externalLoading ||
         Date.now() - externalLoadedAt < 300000) return;
     externalLoading = true;
     const generation = externalGeneration;
@@ -375,12 +379,12 @@
     const items = (suggestions.joinIn || []).slice(0, 1);
     const member = profile()?.id;
     if (externalMember !== member) { externalDismissed.clear(); externalMember = member; }
-    const external = member && pilotActive() && suggestions.status !== 'loading' && !items.length
+    const external = member && pathwaysOn() && suggestions.status !== 'loading' && !items.length
       ? externalPick(externalInventory, externalDismissed, Date.now(), listedTerms(profile()?.interests), 'charleston-sc') : null;
     if (external) {
-      setSection('join', `<ul class="home-picks"><li class="home-pick"><span class="home-kind">External opportunity</span><strong>${esc(external.title)}</strong><p class="home-muted">${esc(external.organization)} · Check availability with provider</p><div class="home-pick-actions"><a class="home-action" href="${esc(external.url)}" target="_blank" rel="noopener noreferrer">Visit provider (new tab)</a><button type="button" class="home-dismiss" data-external-skip>Not now</button></div></li></ul>`);
+      setSection('join', `<ul class="home-picks"><li class="home-pick"><span class="home-kind">Charleston opportunity</span><strong>${esc(external.title)}</strong><p class="home-muted">${esc(external.organization)} · They confirm openings and eligibility</p><div class="home-pick-actions"><a class="home-action" href="${esc(external.url)}" target="_blank" rel="noopener noreferrer">Sign up on their site (new tab)</a><button type="button" class="home-dismiss" data-external-skip>Not now</button></div></li></ul>`);
       part('join')?.querySelector('a')?.addEventListener('click', event => {
-        const current = pilotActive() && externalPick(externalInventory, externalDismissed,
+        const current = pathwaysOn() && externalPick(externalInventory, externalDismissed,
           Date.now(), listedTerms(profile()?.interests), 'charleston-sc');
         if (current?.url === external.url && current?.dismissalKey === external.dismissalKey) return;
         event.preventDefault();
@@ -713,6 +717,10 @@
         slot.insertAdjacentHTML('beforeend', `<h3 class="home-subheading">${heading}</h3><ul class="home-mine-list">${rows.map(item=>row(`data-search-kind="${attr}" data-search-id="${esc(item.id)}"`, '', item[name], '')).join('')}</ul>`);
       }
     }
+    if (window.Discover?.open && result !== 'error') {
+      slot.insertAdjacentHTML('afterbegin', `<p class="home-idea-discover"><button type="button" class="home-link" data-idea-discover>Discover ways to act on “${esc(idea)}”</button></p>`);
+      slot.querySelector('[data-idea-discover]').addEventListener('click', () => window.Discover.open(idea));
+    }
     slot.querySelectorAll('[data-search-kind]').forEach(button=>button.addEventListener('click',()=> {
       if(button.dataset.searchKind==='skill') openSkill(button.dataset.searchId);
       else open({type:button.dataset.searchKind,entityId:button.dataset.searchId});
@@ -908,14 +916,14 @@
     const el = part('goal');
     if (!el || el.dataset.mounted === 'true') return;
     el.dataset.mounted = 'true';
-    el.innerHTML = `<h2 class="home-heading" id="home-idea-title">What would you like to make possible?</h2>
-      <p class="home-entry-description">Find people and projects, learn something new, or explore an idea together.</p>
+    el.innerHTML = `<h2 class="home-heading" id="home-idea-title">What would you like to change or make possible?</h2>
+      <p class="home-entry-description">Say it in your own words. Discover reflects it back, shows ways in, and connects you to real Charleston opportunities, projects and people.</p>
       <form class="home-idea-form" aria-labelledby="home-idea-title">
-        <label class="home-sr" for="home-idea-input">What would you like to make possible?</label>
-        <input id="home-idea-input" name="idea" required maxlength="280" autocomplete="off" enterkeyhint="go" placeholder="Share an idea, name, or skill…">
-        <button type="submit">Explore</button>
+        <label class="home-sr" for="home-idea-input">What would you like to change or make possible?</label>
+        <input id="home-idea-input" name="idea" maxlength="280" autocomplete="off" enterkeyhint="go" placeholder="Something you care about, want to learn or start…">
+        <button type="submit">Discover</button>
       </form>
-      <p class="home-idea-example">Try <button type="button" class="home-link" data-idea-example="I'm looking for help with community building">Community building</button></p>
+      <p class="home-idea-example">Try <button type="button" class="home-link" data-idea-example="I'm looking for help with community building">Community building</button> · <button type="button" class="home-link" data-idea-search>Search by name or keyword instead</button></p>
       <div class="home-idea-results" aria-live="polite"></div>
       <div class="home-entry-settings">
         <details data-participation-settings hidden><summary>Participation settings</summary><div data-pilot-control hidden></div></details>
@@ -942,10 +950,27 @@
       searchRequest += 1;
       el.querySelector('.home-idea-results').innerHTML = '';
     });
+    // Discover is the main path. "Search for …"/"find …", and the explicit
+    // search link, keep the existing search (and the collaboration lookup).
+    let searchMode = false;
+    el.querySelector('[data-idea-search]').addEventListener('click', () => {
+      const input = el.querySelector('#home-idea-input');
+      if (input.value.trim()) { searchMode = true; el.querySelector('form').requestSubmit(); }
+      else { input.placeholder = 'A name, skill or keyword…'; input.focus(); searchMode = true; }
+    });
     el.querySelector('form').addEventListener('submit', async (event) => {
       event.preventDefault();
       const input = event.currentTarget.querySelector('input');
       const idea = input.value.trim();
+      // A name or a keyword or two is a search; a sentence is something to
+      // discover. Results of a search offer Discover too.
+      const keyword = idea && idea.split(/\s+/).length <= 2 && !/^(?:i|we|help|how|what|start|learn)\b/i.test(idea);
+      const explicit = searchMode || keyword || /^(?:search for|find)\s+/i.test(idea);
+      searchMode = false;
+      // Collaboration pilot members keep their collaboration lookup first
+      // (it falls through to Discover when it has nothing to offer).
+      const discoverNow = !explicit && window.Discover?.open && !(collaboration && idea);
+      if (discoverNow) { window.Discover.open(idea); return; }
       if (!idea) return;
       const search = ++searchRequest;
       const memberId = state.memberId;
@@ -968,8 +993,15 @@
       };
       if (!learning && !explicitSearch && collaboration) {
         try {
-          if (await collaboration.explore(idea, slot, current, searchCommunity)) return;
+          if (await collaboration.explore(idea, slot, current, searchCommunity)) {
+            if (current() && window.Discover?.open && !slot.querySelector('[data-idea-discover]')) {
+              slot.insertAdjacentHTML('afterbegin', `<p class="home-idea-discover"><button type="button" class="home-link" data-idea-discover>Discover ways to act on “${esc(idea)}”</button></p>`);
+              slot.querySelector('[data-idea-discover]').addEventListener('click', () => window.Discover.open(idea));
+            }
+            return;
+          }
         } catch (error) { console.warn('[Home] collaboration lookup unavailable:', error?.message || error); }
+        if (!explicit && window.Discover?.open && current()) { slot.innerHTML = ''; window.Discover.open(idea); return; }
       }
       await searchCommunity();
     });
@@ -1004,8 +1036,40 @@
     target.addEventListener('blur', later, true);
   }
 
+  // Your steps: what the member chose in Discover, and whether it happened.
+  // Kept on this device under their member id; "It happened" is their own
+  // report and is labelled that way, never shown as verified.
+  const STEP_STATUS = { started: 'Waiting to hear how it went', done: 'You said it happened', not_yet: 'Not yet', didnt: 'Didn’t work out' };
+  function paintSteps() {
+    const el = part('steps');
+    if (!el) return;
+    const steps = (window.Discover?.readSteps?.(profile()?.id) || []).slice(0, 5);
+    if (!steps.length) { setSection('steps', ''); return; }
+    setSection('steps', `<h2 class="home-heading" id="home-steps-title">Your steps</h2>
+      <p class="home-signals-note">Steps you chose in Discover. Kept on this device; “It happened” is your own report.</p>
+      <ul class="home-steps-list">${steps.map(step => `<li class="home-step" data-step="${esc(step.id)}">
+        <strong>${esc(step.title)}</strong>
+        <span class="home-muted">${esc([step.org, `${step.action} ${shortDate(step.at)}`].filter(Boolean).join(' · '))}</span>
+        <span class="home-step-status">${esc(STEP_STATUS[step.status] || '')}</span>
+        <div class="home-pick-actions">${step.status === 'done'
+          ? '<button type="button" class="home-action" data-step-build>Build on this</button>'
+          : step.status === 'didnt'
+            ? '<button type="button" class="home-action" data-step-build>Find another way</button>'
+            : '<button type="button" class="home-action" data-step-status="done">It happened</button><button type="button" class="home-dismiss" data-step-status="not_yet">Not yet</button><button type="button" class="home-dismiss" data-step-status="didnt">Didn’t work out</button>'}
+          <button type="button" class="home-dismiss" data-step-remove aria-label="Remove ${esc(step.title)} from your steps">Remove</button></div>
+      </li>`).join('')}</ul>`);
+    el.querySelectorAll('[data-step]').forEach(row => {
+      const step = steps.find(item => item.id === row.dataset.step);
+      row.querySelectorAll('[data-step-status]').forEach(button => button.addEventListener('click', () => window.Discover.updateStep(step.id, button.dataset.stepStatus)));
+      row.querySelector('[data-step-remove]')?.addEventListener('click', () => window.Discover.removeStep(step.id));
+      row.querySelector('[data-step-build]')?.addEventListener('click', () => window.Discover.open(step.aspiration || ''));
+    });
+  }
+  window.addEventListener('discover-steps-changed', () => { if (host) calmly(paintSteps); });
+
   function paintSuggestions() {
     if (!host) return;
+    paintSteps();
     paintMeet();
     paintJoin();
     paintHappening();
@@ -1035,6 +1099,7 @@
       <div class="home-grid">
         <section class="home-section home-idea" data-home="goal" aria-labelledby="home-idea-title"></section>
           <section class="home-section home-attention" data-home="attention" aria-labelledby="home-attention-title" hidden></section>
+          <section class="home-section home-steps" data-home="steps" aria-labelledby="home-steps-title" hidden></section>
           <section class="home-section home-picked" data-home="picked" aria-labelledby="home-picked-title" hidden>
             <h2 class="home-heading" id="home-picked-title" tabindex="-1">Your next step</h2>
             <div class="home-part" data-home="meet" hidden></div>
