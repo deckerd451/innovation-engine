@@ -2,27 +2,67 @@
 
 Concise record of what has been verified and changed since the 2026-11-29 reconciliation report, so later work does not repeat it. "Live" means the production Supabase project `mqbsjlgnsirqsmfnreqd`, inspected read-only. Nothing below has been applied, merged or deployed unless it says so.
 
-Main at the start: `888d762`.
+Main at the start: `888d762`. Last updated: 2026-11-30 01:10 UTC.
 
-## Pull requests
+Every merge to `main` is published to the site by GitHub Pages, so a merge is a deployment. Migrations are never applied by CI; they are applied by hand only with the owner's explicit approval. Merging, deploying and applying are separate approvals: one never implies another.
 
-| PR | Change | Database change | Status (2026-11-29) |
+## Applied to production (owner-approved, one at a time)
+
+| Migration | PR | Applied (UTC) | Verified |
 | --- | --- | --- | --- |
-| #424 | S1: `get_unread_notification_count(uuid)` made server-side only | Migration `20261129b` + rollback | Merged (`77926df`); **migration not applied** |
-| #425 | Capability Journey steps stored through `telemetry.js`; `capability_saved` allowed | Migration `20261129c` + rollback | Merged (`87a37a6`); **migration not applied** (events are dropped until it is) |
-| #426 | I1: `award_xp` made server-side only; XP/level recorded as untrusted display data | Migration `20261129d` + rollback | Merged (`5e5ec91`); **migration not applied** |
-| #427–#431 | Daily Brief evidence adapter: Capability Memory, own needs/offers, completed tasks, own HPOE collaborations, Nearify presence gated on authorization | None | Merged in order (`f27d1f7` … `1f72273`); live on the site |
-| #433 | `activity_log` write and read rules | Migration `20261129e` + rollback | Merged (`1177a16`); **applied to production** with owner approval |
-| #434 | Recommendation logic stops reading `activity_log` | None | Merged (`d1c3dd1`) |
-| #435 / #436 | Member identity by account id in eight project/connection rules (two alternative approaches; both use prefix `20261129f`) | Migration + rollback | Open; owner to choose one; not applied |
+| `20261129e_activity_log_integrity` | #433 | 2026-11-29 | Yes: rules and privileges as reviewed |
+| `20261129b_notification_count_execute_revoke` | #424 | 2026-11-29 | Yes: grants `postgres`, `service_role` only; member and visitor calls refused |
+| `20261129d_award_xp_execute_revoke` | #426 | 2026-11-29 | Yes: function body unchanged; member and visitor calls refused |
+| `20261129c_capability_journey_event_types` | #425 | 2026-11-29 ~23:00 | Yes: 13 allowed types; no test data persisted; no real Capability Journey events yet |
 
-Every merge to `main` is published to the site by GitHub Pages, so a merge is a deployment. Migrations are never applied by CI; they are applied by hand only with owner approval.
+## Merged to `main` (each merge deployed by GitHub Pages)
+
+| PR | Change | Merge commit |
+| --- | --- | --- |
+| #433 | `activity_log` write and read rules | `1177a16` |
+| #434 | Recommendation logic stops reading `activity_log` | `d1c3dd1` |
+| #424 | Unread-notification count made server-side only | `77926df` |
+| #426 | `award_xp` made server-side only; XP recorded as untrusted display data | `5e5ec91` |
+| #425 | Capability Journey steps stored through `telemetry.js` | `87a37a6` |
+| #427–#431 | Daily Brief evidence sections (Capability Memory, own requests and offers, completed tasks, own HPOE collaborations, Nearify gate) | `f27d1f7` … `1f72273` (deployed 2026-11-29 22:38) |
+
+The site the app is served from is `deckerd451.github.io/innovation-engine`.
+
+## Open: outstanding approvals
+
+| PR | Change | Database change | Merge | Apply |
+| --- | --- | --- | --- | --- |
+| #435 | Member identity by account id in eight project and connection rules | `20261129f` + rollback | Approved in principle; **awaiting explicit authorization** (packet on the PR) | **Awaiting explicit authorization** |
+| #438 | `product_events` keeps only the privileges telemetry uses (MAINTAIN left unchanged) | `20261129h` + rollback | **Awaiting authorization** (packet on the PR) | **Awaiting authorization** |
+| #439 | `collaboration_outcome_recorded` allowed, with no pointer; client sends none | `20261129i` + rollback | **Awaiting authorization** (merging deploys the client change) | **Awaiting authorization** |
+| #437 | Nearify presence is stored only while authorization is active | `20261129g` + rollback | Awaiting decision | Awaiting decision |
+| #432 | This ledger | None | Kept separate, unmerged | n/a |
+
+Closed without merging: #436 (superseded by #435, per the owner's choice).
+
+Each authorization packet pins the migration and rollback checksums. Merging one of these PRs makes the others need `main` merged in; their head commits then change, but their migration files do not.
+
+## Product journeys (one PR each, in this order)
+
+| Journey | PR | Status |
+| --- | --- | --- |
+| 4. Accepted collaborations toward confirmed outcomes | (in progress) | Not merged |
+| 1. Continue a Capability Memory attempt | — | Not started |
+| 2. Create and manage requests and offers | — | Not started |
+| 3. Complete tasks and record outcomes, plus author verification (database change) | — | Not started |
+
+## Future hardening (not scheduled)
+
+- Remove MAINTAIN from `anon` and `authenticated` on `product_events`; needs PostgreSQL 17 testing first (CI runs 16).
+- The `activity_log` rollback (#433) does not re-grant visitor MAINTAIN, so on PostgreSQL 17 it is not exact for that one privilege.
+- `product_sessions` holds the same unused visitor privileges as `product_events` did.
+- Capability attempt verification is impossible today: only a different package author may verify, but only the attempt's own member may update it (Journey 3).
 
 ## Verified facts (live, 2026-11-29)
 
 - **Notification bell** reads `notifications`/`messages` directly; it calls neither `get_unread_notification_count` nor `get_unread_count`.
 - **XP**: members can set their own `community.xp`/`level` directly (column grants + `community_update_self`); `daily-engagement.js` relies on this. XP is display-only and read by no evidence or recommendation code.
-- **`product_events`** allow-list had 7 types; `collaboration_outcome_recorded` (logged by `collaboration-concierge.js`) is not among them and is silently dropped. Not fixed.
+- **`product_events`** allow-list has 13 types since #425; `collaboration_outcome_recorded` is still not among them and is silently dropped until #439 is merged and applied.
 - **Capability Memory**: package evidence is derived by the database (`tested` = 1+ finished attempt, `proven` = 2+ verified successes); only a *different* package author can verify. Members see only their own attempts and attempts on packages they authored. There is no verification screen for authors.
 - **Community intents**: no member SELECT grant; only `get_my_community_intents()` (own rows). Authors choose "only me" or "authorized community experiences". Other members' intents are not used by the brief.
 - **Project tasks**: team-only RLS; any non-pending team member can mark a task done; `completed_at` is set by the database; who marked it is not recorded.
