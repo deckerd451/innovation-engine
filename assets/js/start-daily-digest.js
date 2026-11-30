@@ -155,7 +155,7 @@ function _getConciergeCandidate(brief, profile) {
  */
 async function _loadBriefEngine() {
   if (!_briefEnginePromise) {
-    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=nearify-gate-20261129';
+    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=collab-outcome-20261130';
     _briefEnginePromise = import(url).catch(err => {
       _briefEnginePromise = null;   // allow retry
       throw err;
@@ -595,6 +595,22 @@ function _renderBriefItem(item) {
       selectReflectionEntity(ref.nodeType, ref.nodeId, ref.label);
     });
     card.appendChild(viewButton);
+  }
+
+  // One next step for a collaboration: opens that collaboration on Home,
+  // where the existing consent-checked controls take the action.
+  if (item.action && item.action.type === 'hpoe_open' && item.action.collaborationId &&
+      typeof window.HPOECollaboration?.openCollaboration === 'function') {
+    const actionButton = document.createElement('button');
+    actionButton.type = 'button';
+    actionButton.className = 'ie-brief-action';
+    actionButton.textContent = String(item.action.label || 'Open collaboration');
+    actionButton.style.cssText = 'background:rgba(0,224,255,0.12);border:1px solid rgba(0,224,255,0.45);border-radius:4px;color:#00e0ff;font-size:0.72rem;padding:0.17rem 0.5rem;cursor:pointer;margin-top:0.38rem;margin-right:0.35rem;';
+    actionButton.addEventListener('click', function (event) {
+      event.stopPropagation();
+      window.HPOECollaboration.openCollaboration(item.action.collaborationId);
+    });
+    card.appendChild(actionButton);
   }
 
   // Why? toggle — lazy-loads explanation on first click.

@@ -77,7 +77,7 @@ import {
   hpoeCollaborationEvidence,
   hpoeOutcomeEvidence,
   nearifyPresenceEvidence,
-} from './evidence-adapter.js?v=nearify-gate-20261129';
+} from './evidence-adapter.js?v=collab-outcome-20261130';
 // The adapter's version must match the engine's (start-daily-digest.js and
 // command-dashboard.js load the engine with the same ?v= value), so a
 // browser never pairs a new engine with a cached older adapter.
@@ -906,7 +906,7 @@ async function _fetchCoreGraph(supabase, { communityId, userAuthId, windowDays, 
  * not opted in, and nothing here invites anyone to opt in.
  */
 async function _fetchHpoe(_safe, supabase, userAuthId) {
-  const empty = { status: null, collaborations: [], outcomes: [] };
+  const empty = { status: null, collaborations: [], outcomes: [], outcomesEnabled: false };
   const root = typeof window !== 'undefined' ? window : {};
   if (root.HPOECollaborationPilot !== true || !userAuthId) return empty;
   const statusRows = await _safe('hpoe_status', () => supabase.rpc('hpoe_status', { p_actor: userAuthId }));
@@ -914,10 +914,22 @@ async function _fetchHpoe(_safe, supabase, userAuthId) {
   if (!status?.enrolled) return { ...empty, status };
   const collaborations = await _safe('hpoe_my_collaborations', () => supabase.rpc('hpoe_my_collaborations', { p_actor: userAuthId, p_offset: 0 }));
   const confirmedIds = (collaborations || []).filter(row => row?.jointly_confirmed === true).map(row => row.id).slice(0, 20);
-  const outcomes = root.HPOEReusableOutcomes === true && confirmedIds.length
-    ? await _safe('hpoe_my_reusable_outcomes', () => supabase.rpc('hpoe_my_reusable_outcomes', { p_collaborations: confirmedIds }))
-    : [];
-  return { status, collaborations: collaborations || [], outcomes: outcomes || [] };
+  // Outcome prompts are shown only when outcomes are on and were read: a
+  // failed read must not look like "no outcome yet".
+  let outcomes = [];
+  let outcomesEnabled = false;
+  if (root.HPOEReusableOutcomes === true) {
+    if (!confirmedIds.length) outcomesEnabled = true;
+    else {
+      const read = await _safe('hpoe_my_reusable_outcomes', async () => {
+        const result = await supabase.rpc('hpoe_my_reusable_outcomes', { p_collaborations: confirmedIds });
+        if (!result?.error && Array.isArray(result?.data)) outcomesEnabled = true;
+        return result;
+      });
+      outcomes = Array.isArray(read) ? read : [];
+    }
+  }
+  return { status, collaborations: collaborations || [], outcomes, outcomesEnabled };
 }
 
 // ================================================================
@@ -2005,29 +2017,40 @@ function _buildCompletedWork({ userProfile, myCompletedTasks, attemptTasks, capa
 }
 
 /**
- * 4g) collaboration — the member's own HPOE collaborations (pair-private).
- * Built only from the consent-checked HPOE functions (see _fetchHpoe):
- *   - an invitation waiting for the member
- *   - a started collaboration the member has not yet confirmed
- *   - a collaboration both members confirmed (bilateral confirmation), with
- *     its confirmed reusable outcome when there is one
+ * 4g) collaboration — the member's own HPOE collaborations (pair-private),
+ * one item per collaboration at its current stage, each with the one next
+ * step and an action that opens that collaboration on Home:
+ *   invited (incoming)            -> review the invitation
+ *   accepted                      -> record that you started
+ *   started, you have not confirmed -> confirm the first action
+ *   started, you confirmed         -> waiting for your collaborator
+ *   both confirmed, no outcome     -> record what came out of it
+ *   outcome proposed by the other  -> confirm the outcome
+ *   outcome proposed by you        -> waiting for your collaborator
+ *   outcome confirmed by both      -> done (bilateral confirmation)
+ * Built only from the consent-checked HPOE functions (see _fetchHpoe).
  * Never aggregated, never in the community summary, never about anyone
- * other than the member and their collaborator.
+ * other than the member and their collaborator; outcome descriptions are
+ * never copied into the brief.
  */
 function _hpoeRecipeTitle(key) {
   const title = typeof window !== 'undefined' ? window.HPOECollaboration?.recipeTitle?.(key) : null;
   return title || 'a collaboration idea';
 }
 
+// The outcome to act on for one collaboration: a confirmed one, else the
+// first proposal.
+function _hpoeOutcomeFor(outcomes, collaborationId) {
+  const rows = (outcomes || []).filter(outcome => outcome?.proposal_id && String(outcome.collaboration_id) === String(collaborationId));
+  return rows.find(outcome => outcome.confirmed === true) || rows[0] || null;
+}
+
 function _buildCollaboration({ userProfile, hpoe, community, maxItems }) {
   if (!userProfile?.id || !hpoe?.status?.enrolled) return [];
   const me = String(userProfile.id);
+  const canAct = hpoe.status.eligible === true;
+  const outcomesEnabled = hpoe.outcomesEnabled === true;
   const names = new Map((community || []).filter(person => person?.id).map(person => [String(person.id), person.name]));
-  const outcomesByCollaboration = new Map();
-  for (const outcome of hpoe.outcomes || []) {
-    if (outcome?.confirmed !== true || outcomesByCollaboration.has(String(outcome.collaboration_id))) continue;
-    outcomesByCollaboration.set(String(outcome.collaboration_id), outcome);
-  }
   const createdAt = new Date().toISOString();
   const items = [];
   const why = (factors, level) => registerWhy({
@@ -2038,63 +2061,116 @@ function _buildCollaboration({ userProfile, hpoe, community, maxItems }) {
     signals: { level },
     scores: {},
   });
+  const open = (row, label) => (canAct ? { type: 'hpoe_open', collaborationId: String(row.id), label } : null);
 
   for (const row of hpoe.collaborations || []) {
     if (!row?.id) continue;
-    const title = _hpoeRecipeTitle(row.recipe);
+    const title = _trunc(_hpoeRecipeTitle(row.recipe), 45);
     const peerName = row.peer_profile_id != null ? names.get(String(row.peer_profile_id)) || null : null;
+    const withPeer = peerName ? `With ${peerName} · ` : '';
     const refs = row.peer_profile_id != null ? [{ nodeType: 'person', nodeId: String(row.peer_profile_id), label: peerName }] : [];
+    const push = (stage, fields) => items.push({
+      id: _itemId(`collaboration_${stage}`, String(row.id)),
+      category: `collaboration_${stage}`,
+      stage,
+      collaboration_id: String(row.id),
+      confidence: 1,
+      created_at: createdAt,
+      ...fields,
+    });
 
-    if (row.phase === 'invited' && row.incoming === true) {
-      items.push({
-        id: _itemId('collaboration_invitation', String(row.id)),
-        category: 'collaboration_invitation',
-        headline: `A connection invited you to explore "${_trunc(title, 45)}".`,
-        subhead: 'Accept or decline on Home under "Review collaboration invitation" · accepting opens contact with them',
+    if (row.phase === 'invited') {
+      if (row.incoming !== true) continue; // your own sent invitation needs nothing from you
+      push('invitation', {
+        headline: `A connection invited you to explore "${title}".`,
+        subhead: 'Review it to accept or decline · accepting opens contact with them',
         evidence: null,
         provenance: { source: 'hpoe', sourceTable: 'hpoe_collaboration', sourceId: String(row.id), permissionBasis: 'hpoe_pilot_opt_in', visibility: 'you_and_collaborator', expiresAt: null },
-        confidence: 1,
-        score: 3,
-        primary_refs: [],
+        action: open(row, 'Review invitation'),
+        score: 6,
+        primary_refs: [], // nobody is named before the invitation is accepted
         why_key: why(['You were invited by a connection who also opted in'], null),
-        created_at: createdAt,
       });
       continue;
     }
 
     const evidence = hpoeCollaborationEvidence(row, { viewerId: me });
-    if (!evidence) continue;
-    if (row.phase === 'started' && row.jointly_confirmed !== true && row.own_confirmed !== true) {
-      items.push({
-        id: _itemId('collaboration_confirm', String(row.id)),
-        category: 'collaboration_confirm',
-        headline: `When the first action of "${_trunc(title, 40)}" is done, confirm it.`,
-        subhead: `${peerName ? `With ${peerName} · ` : ''}it counts once you both confirm`,
+    if (!evidence) continue; // declined or unknown stages need nothing
+
+    if (row.phase === 'accepted') {
+      push('start', {
+        headline: `You both agreed to explore "${title}". When you begin, record that you started.`,
+        subhead: `${withPeer}agreed, not started yet`,
         evidence,
-        confidence: 1,
-        score: 2,
+        action: open(row, 'Record that we started'),
+        score: 5,
+        primary_refs: refs,
+        why_key: why(['You and your collaborator both accepted', 'Nobody has recorded starting yet'], evidence.level),
+      });
+    } else if (row.phase === 'started' && row.jointly_confirmed !== true && row.own_confirmed !== true) {
+      push('confirm', {
+        headline: `When the first action of "${title}" is done, confirm it.`,
+        subhead: `${withPeer}it counts once you both confirm`,
+        evidence,
+        action: open(row, 'Confirm the first action'),
+        score: 4,
         primary_refs: refs,
         why_key: why(['You both started this collaboration', 'You have not confirmed the first action yet'], evidence.level),
-        created_at: createdAt,
       });
-    } else if (row.jointly_confirmed === true) {
-      const outcome = outcomesByCollaboration.get(String(row.id));
-      const outcomeEvidence = outcome ? hpoeOutcomeEvidence(outcome, { viewerId: me }) : null;
-      items.push({
-        id: _itemId('collaboration_confirmed', String(row.id)),
-        category: 'collaboration_confirmed',
-        headline: `You${peerName ? ` and ${peerName}` : ' and your collaborator'} both confirmed the first action of "${_trunc(title, 40)}".`,
-        subhead: outcomeEvidence
-          ? `Confirmed outcome: ${String(outcome.kind || 'recorded').replace(/_/g, ' ')}${outcome.joint_reuse === true ? ' · both reported reusing it' : ''}`
-          : 'Confirmed by both of you',
+    } else if (row.phase === 'started' && row.jointly_confirmed !== true) {
+      push('waiting', {
+        headline: `You confirmed the first action of "${title}".`,
+        subhead: `${withPeer}waiting for ${peerName || 'your collaborator'} to confirm too`,
         evidence,
-        supporting_evidence: outcomeEvidence ? [outcomeEvidence] : [],
-        confidence: 1,
+        action: null,
         score: 1,
         primary_refs: refs,
-        why_key: why(['Each of you confirmed the first action separately', outcomeEvidence ? 'You both confirmed a reusable outcome' : null].filter(Boolean), evidence.level),
-        created_at: createdAt,
+        why_key: why(['You confirmed the first action', 'Your collaborator has not confirmed yet'], evidence.level),
       });
+    } else if (row.jointly_confirmed === true) {
+      const outcome = outcomesEnabled ? _hpoeOutcomeFor(hpoe.outcomes, row.id) : null;
+      const outcomeEvidence = outcome ? hpoeOutcomeEvidence(outcome, { viewerId: me }) : null;
+      const both = `You${peerName ? ` and ${peerName}` : ' and your collaborator'} both confirmed the first action of "${_trunc(title, 40)}".`;
+      const base = { evidence, primary_refs: refs, supporting_evidence: outcomeEvidence ? [outcomeEvidence] : [] };
+      if (outcomesEnabled && !outcome) {
+        push('outcome', {
+          ...base,
+          headline: both,
+          subhead: 'Next: record what came out of it, a reusable asset or a capability you practiced',
+          action: open(row, 'Record what came out of it'),
+          score: 3,
+          why_key: why(['Each of you confirmed the first action separately', 'No outcome has been recorded yet'], evidence.level),
+        });
+      } else if (outcome && outcome.confirmed !== true && outcome.own_proposal !== true) {
+        push('outcome_confirm', {
+          ...base,
+          headline: `${peerName || 'Your collaborator'} proposed an outcome of "${_trunc(title, 40)}". Confirm it if you agree.`,
+          subhead: 'An outcome counts once you both confirm it',
+          action: open(row, 'Review the outcome'),
+          score: 3,
+          why_key: why(['Your collaborator proposed a reusable outcome', 'You have not confirmed it yet'], outcomeEvidence?.level || evidence.level),
+        });
+      } else if (outcome && outcome.confirmed !== true) {
+        push('outcome_waiting', {
+          ...base,
+          headline: `You proposed an outcome of "${_trunc(title, 40)}".`,
+          subhead: `Waiting for ${peerName || 'your collaborator'} to confirm it`,
+          action: null,
+          score: 1,
+          why_key: why(['You proposed a reusable outcome', 'Your collaborator has not confirmed it yet'], outcomeEvidence?.level || evidence.level),
+        });
+      } else {
+        push('confirmed', {
+          ...base,
+          headline: both,
+          subhead: outcome
+            ? `Confirmed outcome: ${String(outcome.kind || 'recorded').replace(/_/g, ' ')}${outcome.joint_reuse === true ? ' · both reported reusing it' : ''}`
+            : 'Confirmed by both of you',
+          action: null,
+          score: 0.5,
+          why_key: why(['Each of you confirmed the first action separately', outcome ? 'You both confirmed a reusable outcome' : null].filter(Boolean), evidence.level),
+        });
+      }
     }
   }
   return items.sort((a, b) => b.score - a.score).slice(0, maxItems);
