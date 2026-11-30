@@ -7,18 +7,23 @@
 -- rules already allow only: a signed-in member inserting their own events
 -- and reading their own events. The other privileges are unused and only
 -- widen what a future rule change could expose. This file:
---   - revokes every privilege from anon (signed-out visitors never write or
---     read telemetry: telemetry.js does nothing without a signed-in user);
---   - revokes UPDATE, DELETE, TRUNCATE, REFERENCES and TRIGGER (and, on
---     PostgreSQL 17, MAINTAIN) from authenticated.
+--   - revokes SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES and
+--     TRIGGER from anon (signed-out visitors never write or read telemetry:
+--     telemetry.js does nothing without a signed-in user);
+--   - revokes UPDATE, DELETE, TRUNCATE, REFERENCES and TRIGGER from
+--     authenticated.
+-- MAINTAIN (PostgreSQL 17) is deliberately left unchanged for both roles:
+-- removing it is a separate future hardening item that needs PostgreSQL 17
+-- testing first.
 -- Kept: authenticated INSERT and SELECT, still limited by the unchanged
 -- rules "insert own events" and "select own events". service_role, the
 -- owner (postgres) and get_admin_retention_analytics (SECURITY DEFINER,
 -- owned by postgres) are unaffected. product_sessions is not changed here.
 --
 -- Preconditions (else nothing changes): the right project; RLS on; exactly
--- the two own-row rules; anon and authenticated hold either every privilege
--- (as live on 2026-11-29) or exactly what this file leaves (re-run).
+-- the two own-row rules; ignoring MAINTAIN, anon and authenticated hold
+-- either every privilege (as live on 2026-11-29) or exactly what this file
+-- leaves (re-run).
 --
 -- Apply by hand in the SQL Editor (see scripts/check-migrations.js).
 -- Idempotent. Rollback:
@@ -50,7 +55,8 @@ begin
   if v_rules is distinct from 'insert own events|a|authenticated||(user_id = auth.uid());select own events|r|authenticated|(user_id = auth.uid())|' then
     raise exception 'public.product_events rules differ from the reviewed ones (%). Nothing was changed.', v_rules;
   end if;
-  -- Privileges compared as sets; MAINTAIN (PostgreSQL 17) is handled below.
+  -- Privileges compared as sets, ignoring MAINTAIN (PostgreSQL 17), which
+  -- this file does not change.
   select coalesce(string_agg(a.privilege_type, ',' order by a.privilege_type) filter (where a.grantee = 'anon'::regrole and a.privilege_type <> 'MAINTAIN'), ''),
          coalesce(string_agg(a.privilege_type, ',' order by a.privilege_type) filter (where a.grantee = 'authenticated'::regrole and a.privilege_type <> 'MAINTAIN'), '')
     into v_anon, v_auth
@@ -60,21 +66,16 @@ begin
   end if;
 end $guard$;
 
-revoke all on table public.product_events from anon;
+revoke select, insert, update, delete, truncate, references, trigger on table public.product_events from anon;
 revoke update, delete, truncate, references, trigger on table public.product_events from authenticated;
-do $maintain$ begin
-  if current_setting('server_version_num')::int >= 170000 then
-    execute 'revoke maintain on table public.product_events from authenticated';
-  end if;
-end $maintain$;
 
 do $check$
 declare
   v_anon text;
   v_auth text;
 begin
-  select coalesce(string_agg(a.privilege_type, ',' order by a.privilege_type) filter (where a.grantee = 'anon'::regrole), ''),
-         coalesce(string_agg(a.privilege_type, ',' order by a.privilege_type) filter (where a.grantee = 'authenticated'::regrole), '')
+  select coalesce(string_agg(a.privilege_type, ',' order by a.privilege_type) filter (where a.grantee = 'anon'::regrole and a.privilege_type <> 'MAINTAIN'), ''),
+         coalesce(string_agg(a.privilege_type, ',' order by a.privilege_type) filter (where a.grantee = 'authenticated'::regrole and a.privilege_type <> 'MAINTAIN'), '')
     into v_anon, v_auth
     from pg_class c, aclexplode(c.relacl) a where c.oid = 'public.product_events'::regclass;
   if v_anon <> '' or v_auth <> 'INSERT,SELECT' then
