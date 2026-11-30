@@ -147,7 +147,9 @@
 
 @media (min-width: 1024px) {
   .home-view[data-layout="desktop"] { padding:.4rem 1rem 2rem; }
-  .home-view[data-layout="desktop"] .home-grid { grid-template-columns:minmax(0, 1.6fr) minmax(0, 1fr); align-items:start; }
+  /* One column: sections follow each other in reading order, with no row
+     gaps left by a taller neighbour. */
+  .home-view[data-layout="desktop"] .home-grid { grid-template-columns:minmax(0, 1fr); align-items:start; max-width:56rem; }
   .home-view[data-layout="desktop"] .home-picks, .home-view[data-layout="desktop"] .home-invites { grid-template-columns:repeat(auto-fill, minmax(15rem, 1fr)); }
 }
 
