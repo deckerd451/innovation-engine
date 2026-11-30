@@ -40,6 +40,7 @@ The site the app is served from is `deckerd451.github.io/innovation-engine`.
 | #437 | Nearify presence is stored only while authorization is active | `20261129g` + rollback | Awaiting decision | Awaiting decision |
 | #441 | Known issue: recurring 400 from the unapplied reflection-watermark column (documentation only) | None | Awaiting decision | n/a |
 | #432 | This ledger | None | Kept separate, unmerged | n/a |
+| #444 | Home plan Phase 1: collaboration steps someone is waiting on (an invitation received, an outcome proposed for you) in Needs your attention (client only) | None | Draft, head `6d76587`, CI green; **awaiting merge authorization** | n/a |
 
 Closed without merging: #436 (superseded by #435) and #440 (superseded by #443), both per the owner's authorization.
 
@@ -62,6 +63,15 @@ Each authorization packet pins the migration and rollback checksums. Merging one
 | 1. Continue a Capability Memory attempt | — | Not started (on hold) |
 | 2. Create and manage requests and offers | — | Not started |
 | 3. Complete tasks and record outcomes, plus author verification (database change) | — | Not started |
+
+## Home plan (approved 2026-11-29)
+
+Owner decisions: (1) recommendations stay visible when attention items exist, below Needs your attention and Your work, never hiding a pending action; Your work keeps its own next action. (2) Needs your attention holds only incoming collaboration invitations and collaborator-proposed outcomes; other collaboration stages belong in Your work.
+
+| Phase | PR | Status |
+| --- | --- | --- |
+| 1. Collaboration obligations in Needs your attention | #444 | Draft, head `6d76587`, awaiting merge authorization. Owner authorized building Phase 1 only. |
+| 2–7 | — | Not started; each needs its own authorization |
 
 ## Future hardening (not scheduled)
 
