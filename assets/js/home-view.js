@@ -717,6 +717,10 @@
         slot.insertAdjacentHTML('beforeend', `<h3 class="home-subheading">${heading}</h3><ul class="home-mine-list">${rows.map(item=>row(`data-search-kind="${attr}" data-search-id="${esc(item.id)}"`, '', item[name], '')).join('')}</ul>`);
       }
     }
+    if (window.Discover?.open && result !== 'error') {
+      slot.insertAdjacentHTML('afterbegin', `<p class="home-idea-discover"><button type="button" class="home-link" data-idea-discover>Discover ways to act on “${esc(idea)}”</button></p>`);
+      slot.querySelector('[data-idea-discover]').addEventListener('click', () => window.Discover.open(idea));
+    }
     slot.querySelectorAll('[data-search-kind]').forEach(button=>button.addEventListener('click',()=> {
       if(button.dataset.searchKind==='skill') openSkill(button.dataset.searchId);
       else open({type:button.dataset.searchKind,entityId:button.dataset.searchId});
@@ -958,7 +962,10 @@
       event.preventDefault();
       const input = event.currentTarget.querySelector('input');
       const idea = input.value.trim();
-      const explicit = searchMode || /^(?:search for|find)\s+/i.test(idea);
+      // A name or a keyword or two is a search; a sentence is something to
+      // discover. Results of a search offer Discover too.
+      const keyword = idea && idea.split(/\s+/).length <= 2 && !/^(?:i|we|help|how|what|start|learn)\b/i.test(idea);
+      const explicit = searchMode || keyword || /^(?:search for|find)\s+/i.test(idea);
       searchMode = false;
       if (!explicit && window.Discover?.open) { window.Discover.open(idea); return; }
       if (!idea) return;
