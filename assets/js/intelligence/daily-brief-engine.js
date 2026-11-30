@@ -77,7 +77,7 @@ import {
   hpoeCollaborationEvidence,
   hpoeOutcomeEvidence,
   nearifyPresenceEvidence,
-} from './evidence-adapter.js?v=collab-outcome-20261130';
+} from './evidence-adapter.js?v=home-attention-20261130';
 // The adapter's version must match the engine's (start-daily-digest.js and
 // command-dashboard.js load the engine with the same ?v= value), so a
 // browser never pairs a new engine with a cached older adapter.
@@ -2150,7 +2150,9 @@ function _buildCollaboration({ userProfile, hpoe, community, maxItems }) {
           headline: `${peerName || 'Your collaborator'} proposed an outcome of "${_trunc(title, 40)}". Confirm it if you agree.`,
           subhead: 'An outcome counts once you both confirm it',
           action: open(row, 'Review the outcome', 'confirm'),
-          score: 3,
+          // Someone is waiting on you: ranked just after an invitation and
+          // above your own next steps, so the section's cap keeps it.
+          score: 5.5,
           why_key: why(['Your collaborator proposed a reusable outcome', 'You have not confirmed it yet'], outcomeEvidence?.level || evidence.level),
         });
       } else if (outcome && outcome.confirmed !== true) {

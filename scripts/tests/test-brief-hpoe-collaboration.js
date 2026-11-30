@@ -168,11 +168,22 @@ global.window = {
   assert.equal(item('both').supporting_evidence[0].level, 'verified_contribution');
   assert.doesNotMatch(JSON.stringify(items), /PAIR-PRIVATE/, 'outcome descriptions are not copied into the brief');
   assert.doesNotMatch(JSON.stringify(items), /\bCy\b/, 'nobody other than the returned collaborator is named');
-  // Ordering: what needs the member first; waiting and done last.
-  assert.deepEqual(items.slice(0, 2).map(entry => entry.stage), ['invitation', 'start']);
+  // Ordering: what someone is waiting on first (an invitation, then an
+  // outcome proposed to the member), then the member's own next steps;
+  // waiting and done last.
+  assert.deepEqual(items.slice(0, 3).map(entry => entry.stage), ['invitation', 'outcome_confirm', 'start']);
   assert.deepEqual(items.slice(-1).map(entry => entry.stage), ['confirmed']);
-  // The default brief keeps the top five.
-  assert.equal((await run()).sections.collaboration.length, 5);
+  // The default brief keeps the top five, and both steps someone is waiting
+  // on survive that cap (Home's Needs your attention reads this section).
+  const topFive = (await run()).sections.collaboration;
+  assert.equal(topFive.length, 5);
+  assert.deepEqual(topFive.filter(entry => ['invitation', 'outcome_confirm'].includes(entry.stage)).map(entry => entry.stage), ['invitation', 'outcome_confirm']);
+  // Even with more of the member's own next steps than the cap holds.
+  const extra = [1, 2, 3, 4, 5].map(n => ({ id: `acc-extra-${n}`, incoming: false, recipe: 'coding', phase: 'accepted', own_confirmed: false, jointly_confirmed: false, peer_profile_id: 'ann' }));
+  collaborations.push(...extra);
+  const crowded = (await run()).sections.collaboration;
+  collaborations.splice(collaborations.length - extra.length, extra.length);
+  assert.deepEqual(crowded.slice(0, 2).map(entry => entry.collaboration_id), ['inv', 'both-peer'], 'an invitation and a proposed outcome are never capped out');
 
   // --- Failed and paused states ---------------------------------------------
   failing = new Set(['hpoe_my_reusable_outcomes']);

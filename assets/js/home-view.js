@@ -13,7 +13,11 @@
   let request = 0;
   // unread: the live count (as the Inbox badge shows it); the report's own
   // count can be minutes old, so it is only used until the first update.
-  const state = { memberId: null, accountId: null, mine: null, attention: null, personId: null, unread: null };
+  const state = { memberId: null, accountId: null, mine: null, attention: null, personId: null, unread: null,
+    // Brief items shown under Needs your attention (not repeated below), and
+    // how many attention rows are inbound requests rather than collaboration
+    // steps (only those keep their existing effect on the next step).
+    attentionItemIds: new Set(), inboundAttention: 0 };
 
   const profile = () => window.currentUserProfile || window.CHProfile?.state?.profile || null;
   // Session-only explicit enrollment; no inferred age or location.
@@ -143,11 +147,32 @@
 
   }
 
+  // The collaboration steps another member is waiting on (an invitation
+  // received, an outcome proposed for you to confirm), from the brief. They
+  // open that collaboration with the existing controls (#443); nothing is
+  // decided here, and the server still checks every action.
+  function collaborationRows() {
+    if (typeof window.HPOECollaboration?.openCollaboration !== 'function') return [];
+    return (digest().collaborationAttention?.() || []).map(item => ({
+      key: item.key, count: 1, message: () => item.text, action: item.action, collaboration: item,
+    }));
+  }
+
   function paintAttention() {
-    const rows = (digest().inboundAttention?.(state.attention || {}) || []).filter(row => row.key !== 'unread_messages');
+    const inbound = (digest().inboundAttention?.(state.attention || {}) || []).filter(row => row.key !== 'unread_messages');
     const unread = state.unread ?? Number(state.attention?.immediate_actions?.unread_messages?.count || 0);
-    if (unread > 0) rows.splice(0, 0, { key: 'unread_messages', count: unread, message: n => `${n} unread message${n === 1 ? '' : 's'}`, action: 'Open Inbox', handler: 'openMessaging' });
-    const attentionRow = row => `<li class="home-row"><span>${esc(row.message(row.count))}</span><button type="button" class="home-action" data-attention="${esc(row.handler)}">${esc(row.action)}</button></li>`;
+    const collaboration = collaborationRows();
+    // Replies first, then what a collaborator is waiting on, then requests and offers.
+    const rows = [
+      ...(unread > 0 ? [{ key: 'unread_messages', count: unread, message: n => `${n} unread message${n === 1 ? '' : 's'}`, action: 'Open Inbox', handler: 'openMessaging' }] : []),
+      ...collaboration,
+      ...inbound,
+    ];
+    state.inboundAttention = rows.length - collaboration.length;
+    state.attentionItemIds = new Set(collaboration.map(row => row.collaboration.itemId));
+    const attentionRow = row => row.collaboration
+      ? `<li class="home-row"><span>${esc(row.message(row.count))}</span><button type="button" class="home-action" data-attention-collaboration="${esc(row.key)}">${esc(row.action)}</button></li>`
+      : `<li class="home-row"><span>${esc(row.message(row.count))}</span><button type="button" class="home-action" data-attention="${esc(row.handler)}">${esc(row.action)}</button></li>`;
     setSection('attention', rows.length ? `<h2 class="home-heading" id="home-attention-title">Needs your attention</h2>
       <ul class="home-rows">${rows.slice(0, 1).map(attentionRow).join('')}</ul>${rows.length > 1 ? `<details class="home-more-list"><summary>More to respond to (${rows.length - 1})</summary><ul class="home-rows">${rows.slice(1).map(attentionRow).join('')}</ul></details>` : ''}` : '');
     part('attention')?.querySelectorAll('[data-attention]').forEach(button => button.addEventListener('click', (event) => {
@@ -155,8 +180,13 @@
       if (handler === 'openMessaging') window.AppNav?.go?.('inbox');
       else window.EnhancedStartUI?.handleAction?.(handler, event);
     }));
+    part('attention')?.querySelectorAll('[data-attention-collaboration]').forEach(button => button.addEventListener('click', (event) => {
+      const row = collaboration.find(item => item.key === event.currentTarget.dataset.attentionCollaboration);
+      if (row) window.HPOECollaboration?.openCollaboration?.(row.collaboration.collaborationId, { focus: row.collaboration.focus });
+    }));
     paintPicked();
     paintHappening();
+    paintSignals();
     arrangeHome();
   }
 
@@ -249,7 +279,9 @@
     const selected = preferParticipation(pilotActive(), hasInvitation, hasMeet);
     if (meet) meet.hidden = selected !== 'meet';
     if (join) join.hidden = selected !== 'join';
-    picked.hidden = part('attention')?.hidden === false || !selected;
+    // Inbound requests keep their existing priority over a recommendation;
+    // a collaboration step in attention does not hide it.
+    picked.hidden = (part('attention')?.hidden === false && state.inboundAttention > 0) || !selected;
   }
 
   function paintMeet() {
@@ -938,7 +970,7 @@
     const el = part('signals');
     const slot = el?.querySelector('[data-home-signals]');
     if (!el || !slot) return;
-    const count = digest().renderHomeSignals?.(slot) || 0;
+    const count = digest().renderHomeSignals?.(slot, { skipIds: state.attentionItemIds }) || 0;
     el.hidden = count === 0;
   }
 
@@ -1020,6 +1052,8 @@
     state.attention = null;
     state.personId = null;
     state.unread = null;
+    state.attentionItemIds = new Set();
+    state.inboundAttention = 0;
     waiting.clear();
   }
 
@@ -1066,7 +1100,8 @@
   window.HomeView = { show, clear, focusGoal, chooseNextTask, enrollPilot, withdrawPilot };
   window.HomeViewTesting = { paintSignals: () => paintSignals(), taskScore, chooseNextTask, loadMine, wantsCuriosityPrompt, matchIdea, focusIdeaResults, preferParticipation, learningQuery, externalPick, pilotEligible };
 
-  window.addEventListener('daily-brief-updated', () => { if (host) calmly(paintSuggestions); });
+  // The brief carries the collaboration steps in Needs your attention too.
+  window.addEventListener('daily-brief-updated', () => { if (host) { calmly(paintSuggestions); calmly(paintAttention); } });
   window.addEventListener('total-unread-messages-updated', (event) => {
     state.unread = Math.max(0, parseInt(event.detail?.count, 10) || 0);
     if (host) calmly(paintAttention);
