@@ -513,6 +513,62 @@ try {
     check(JSON.stringify(points.slice().sort()) === JSON.stringify(['Food and hunger', 'Housing and homelessness', 'Reading and literacy', 'Children and young people'].filter(p => points.includes(p)).sort()) && points.includes('Food and hunger') && points.includes('Reading and literacy'),
       `${name}: starting points come from current pathways`, JSON.stringify(points));
     await click('[data-dsc-close]');
+
+    // Gemini ideas (mocked function; nothing reaches a provider).
+    await evaluate(`(() => {
+      window.DiscoverIntelligence = true; window.__aiCalls = []; window.__aiFail = false;
+      try { localStorage.removeItem('discover-ai-consent:v1:' + window.__fixtureProfile.id); } catch (_) {}
+      window.supabase.functions = { invoke: async (name, options) => {
+        window.__aiCalls.push({ name, body: options.body });
+        if (window.__aiFail) return { data: null, error: { message: 'unavailable' } };
+        return { data: { source: 'gemini', verified: false, suggestions: {
+          reflection: 'It sounds like you want to make fresh food easier to get in your neighborhood.',
+          approaches: [
+            { title: 'Grow food together', why: 'Gardens turn neighbors into growers.', firstStep: 'List three spots that could host a raised bed.', searchTerms: ['gardening', 'soil testing'] },
+            { title: 'Cook and share meals', why: 'Shared cooking builds skills and connections.', firstStep: 'Ask two neighbors about a monthly potluck.', searchTerms: ['potluck planning'] },
+          ], searchTerms: ['nutrition'] } }, error: null };
+      } };
+      return true;
+    })()`);
+    o = await discover('I want to help people get enough food to eat');
+    check(/Get more ideas from Google Gemini\?/.test(o.text) && /Only that sentence is sent/.test(o.text) && /Google may use it to improve its products/.test(o.text) && (await evaluate('window.__aiCalls.length')) === 0,
+      `${name}: Gemini is offered with a plain disclosure, and nothing is sent before the member says yes`);
+    await click('[data-dsc-ai-yes]');
+    await waitFor(`document.querySelector('.dsc-overlay .dsc-ai-reflection')`, 'Gemini reading', 8000);
+    const call = await evaluate('JSON.stringify(window.__aiCalls)');
+    check(call === JSON.stringify([{ name: 'discover-intelligence', body: { aspiration: 'I want to help people get enough food to eat', consent: 'discover-ai-v1' } }]),
+      `${name}: only the aspiration and the consent version are sent`, call);
+    o = await overlay();
+    check(/Gemini’s reading suggestion/i.test(o.text) && /make fresh food easier/.test(o.text) && /gardening/.test(o.text) && /That’s not what I meant/.test(o.text),
+      `${name}: Gemini’s reading is labelled a suggestion, with ideas the member can turn off`, o.text.slice(0, 400));
+    o = await toWays();
+    const angleCounts = await callInPage(function () { return [...document.querySelectorAll('.dsc-approach')].filter(b => b.querySelector('.dsc-ai-tag')).map(b => b.querySelector('em')?.textContent.trim() || ''); });
+    check(o.approaches.includes('Grow food together') && angleCounts.length === 2 && angleCounts.every(t => /^\d+ real listings? found$|^No matching listings yet/.test(t)),
+      `${name}: Gemini’s angles become ways in, counting only real listings`, JSON.stringify([o.approaches, angleCounts]));
+    o = await chooseWay('Grow food together');
+    const grow = o.cards.map(c => c.title);
+    check(grow.includes('Slow soil testing lab') && grow.includes('Shape this first step') && /A first step to try: List three spots/.test(o.text) && /The listings below are real/.test(o.text),
+      `${name}: an angle shows real listings found for it, and its first step`, JSON.stringify(grow));
+    await click('[data-dsc-close]');
+    // Unavailable: said plainly; everything else still works.
+    await evaluate('window.__aiFail = true; true');
+    o = await discover('I want to help kids read more books');
+    await waitFor(`/aren’t available right now/.test(document.querySelector('.dsc-overlay')?.innerText || '')`, 'Gemini unavailable note', 8000);
+    o = await toWays();
+    check(o.approaches[0] === 'Join people already doing this' && !/Idea from Gemini/.test(o.text), `${name}: when Gemini is unavailable Discover works as before`, JSON.stringify(o.approaches));
+    await click('[data-dsc-close]');
+    // Turned off: no further requests.
+    await evaluate('window.__aiFail = false; true');
+    o = await discover('I want to teach coding to teenagers');
+    await waitFor(`document.querySelector('.dsc-overlay [data-dsc-ai-stop]')`, 'turn off control', 8000);
+    await click('[data-dsc-ai-stop]');
+    const before = await evaluate('window.__aiCalls.length');
+    await click('[data-dsc-close]');
+    o = await discover('I want to start a repair cafe');
+    await sleep(600);
+    check((await evaluate('window.__aiCalls.length')) === before && /Gemini ideas are off/.test((await overlay()).text), `${name}: turned off, nothing more is sent`);
+    await click('[data-dsc-close]');
+    await evaluate('window.DiscoverIntelligence = false; true');
   }
 } catch (error) {
   check(false, 'Run aborted', error.message);
