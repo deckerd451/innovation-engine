@@ -25,8 +25,10 @@ const fail = msg => { throw new Error(msg); };
 // kind: 'returning' (records, nothing pending), 'returning-attention'
 // (a collaborator's proposed outcome and an inbound request), 'returning-empty'
 // (projects, no records), 'new' (no projects or connections).
+// Page code is built only from these fixed literals.
+const KIND_LITERAL = { returning: "'returning'", 'returning-attention': "'returning-attention'", 'returning-empty': "'returning-empty'", new: "'new'" };
 const seed = kind => `(async () => {
-  const kind = ${JSON.stringify(kind)};
+  const kind = ${KIND_LITERAL[kind]};
   const db = window.supabase.__db;
   const me = window.currentUserProfile.id;
   const sam = '33333333-3333-4333-8333-333333333333';
@@ -89,11 +91,16 @@ const ORDER = {
   participating: ['attention', 'goal', 'mine', 'signals', 'picked', 'happening', 'profile'],
   discover: ['goal', 'attention', 'picked', 'mine', 'signals', 'happening', 'profile'],
 };
+// ready: the page expression that says the expected sections are shown.
 const EXPECT = {
-  returning: { mode: 'participating', shown: ['goal', 'mine', 'signals', 'picked', 'happening'] },
-  'returning-attention': { mode: 'participating', shown: ['attention', 'goal', 'mine', 'signals', 'happening'] },
-  'returning-empty': { mode: 'participating', shown: ['goal', 'mine', 'picked', 'happening'] },
-  new: { mode: 'discover', shown: ['goal', 'mine', 'happening'] },
+  returning: { mode: 'participating', shown: ['goal', 'mine', 'signals', 'picked', 'happening'],
+    ready: "m.mode === 'participating' && ['goal', 'mine', 'signals', 'picked', 'happening'].every(h => s.includes(h))" },
+  'returning-attention': { mode: 'participating', shown: ['attention', 'goal', 'mine', 'signals', 'happening'],
+    ready: "m.mode === 'participating' && ['attention', 'goal', 'mine', 'signals', 'happening'].every(h => s.includes(h))" },
+  'returning-empty': { mode: 'participating', shown: ['goal', 'mine', 'picked', 'happening'],
+    ready: "m.mode === 'participating' && ['goal', 'mine', 'picked', 'happening'].every(h => s.includes(h))" },
+  new: { mode: 'discover', shown: ['goal', 'mine', 'happening'],
+    ready: "m.mode === 'discover' && ['goal', 'mine', 'happening'].every(h => s.includes(h))" },
 };
 
 const app = await appHarness();
@@ -105,7 +112,8 @@ try {
       await app.load(width, height);
       await app.evaluate(seed(kind));
       const want = EXPECT[kind];
-      await app.wait(`(() => { const m = ${measure}; const s = m.sections.map(x => x.home); return m.mode === ${JSON.stringify(want.mode)} && ${JSON.stringify(want.shown)}.every(h => s.includes(h)); })()`, `${tag}: expected sections shown`, 20000);
+      await app.wait(`(() => { const m = ${measure}; const s = m.sections.map(x => x.home); return ${want.ready}; })()`, `${tag}: expected sections shown`, 20000);
+      if (want.mode !== (await app.evaluate(measure)).mode) fail(`${tag}: mode`);
       await app.sleep(800);
       const m = await app.evaluate(measure);
       const shown = m.sections.map(s => s.home);
