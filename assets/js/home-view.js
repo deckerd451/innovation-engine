@@ -412,6 +412,57 @@
     paintPicked();
   }
 
+  // The line under a card that says why it fits: the needs the member lists
+  // ("You list Python"), from the item's own listed needs and the member's
+  // listed skills, the same for a community card and a match. With no such
+  // need, a match keeps the brief's own reason (for example, people the
+  // member is connected to); a community card says nothing.
+  function whyItFits(needs, reason, skills) {
+    const mine = new Set((skills || []).map(term => String(term).toLowerCase()));
+    const hits = (needs || []).filter(need => mine.has(String(need).toLowerCase()));
+    return hits.length ? `You list ${hits.join(', ')}` : String(reason || '').split(' · ')[0];
+  }
+
+  // What Ways to get involved lists (at most 3: up to 2 projects, then
+  // opportunities). The member's matches (joinIn: up to two, a project and an
+  // opportunity) are each shown exactly once on Home. The one visible as Your
+  // next step (visiblePick) is left out here; any match not on screen there
+  // (the next step shows a person, or is hidden while something needs
+  // attention, or shows only one) comes first here, so the list's limit never
+  // drops it. Own projects and anything set aside with "Not now" never reach
+  // joinIn or the community list (start-daily-digest.js homeSuggestions).
+  function waysToGetInvolved({ joinIn = [], visiblePick = null, community = {} }) {
+    const communityProjects = community.projects || [];
+    const communityOpportunities = community.opportunities || [];
+    const matchIds = new Set(joinIn.map(item => String(item.entityId)));
+    const inCommunity = (type, id) => (type === 'project' ? communityProjects : communityOpportunities).find(item => String(item.id) === id);
+    // A match the community list doesn't hold (it keeps the newest six, open
+    // and recruiting projects only, so an active project is never there) is
+    // shown from the match itself, with the needs the brief gives for it, so
+    // its card says which the member lists ("You list Python") exactly as a
+    // community card does.
+    const fromMatch = (item) => item.type === 'project'
+      ? { id: item.entityId, title: item.name, about: '', needs: item.needs || [], people: 0, reason: item.reason }
+      : { id: item.entityId, title: item.name, about: '', organization: null, deadline: item.until || null, kind: null, needs: item.needs || [], reason: item.reason };
+    const chosen = joinIn.filter(item => !(visiblePick && String(visiblePick.entityId) === String(item.entityId)))
+      .map(item => {
+        const listed = inCommunity(item.type, String(item.entityId));
+        return { type: item.type, row: listed ? { ...listed, reason: item.reason } : fromMatch(item) };
+      });
+    for (const row of communityProjects) {
+      if (chosen.length >= 3 || chosen.filter(entry => entry.type === 'project').length >= 2) break;
+      if (!matchIds.has(String(row.id))) chosen.push({ type: 'project', row });
+    }
+    for (const row of communityOpportunities) {
+      if (chosen.length >= 3) break;
+      if (!matchIds.has(String(row.id))) chosen.push({ type: 'opportunity', row });
+    }
+    return {
+      projects: chosen.filter(entry => entry.type === 'project').map(entry => entry.row),
+      opportunities: chosen.filter(entry => entry.type === 'opportunity').map(entry => entry.row),
+    };
+  }
+
   // Happening in the community: what is open to everyone, from the brief's
   // non-personalized summary. A short preview; Explore has the rest.
   function paintHappening() {
@@ -419,9 +470,9 @@
     const suggestions = digest().homeSuggestions?.({ ownProjectIds }) || {};
     const community = suggestions.community;
     if (suggestions.status !== 'ready' || !community) { setSection('happening', ''); return; }
-    const pickedIds = new Set(part('picked')?.hidden === false && part('join')?.hidden === false ? (suggestions.joinIn || []).slice(0, 1).map(item => String(item.entityId)) : []);
-    const projects = community.projects.filter(item => !pickedIds.has(String(item.id))).slice(0, 2);
-    const opportunities = community.opportunities.filter(item => !pickedIds.has(String(item.id))).slice(0, 3 - projects.length);
+    const joinIn = suggestions.joinIn || [];
+    const visiblePick = part('picked')?.hidden === false && part('join')?.hidden === false ? joinIn[0] || null : null;
+    const { projects, opportunities } = waysToGetInvolved({ joinIn, visiblePick, community });
     // Skills open a way to people when Home has no one to introduce.
     const skills = []; // Skill browsing belongs in Explore, not another Home list.
     const empty = !projects.length && !opportunities.length && !skills.length;
@@ -432,11 +483,8 @@
     // what it says about itself, what it needs or who runs it, and which of
     // that the member lists. Only what the rows hold; a sparse one is just
     // its kind and title.
-    const mine = new Set(listedTerms(profile()?.skills).map(term => term.toLowerCase()));
-    const youList = (needs) => {
-      const hits = (needs || []).filter(need => mine.has(String(need).toLowerCase()));
-      return hits.length ? `You list ${hits.join(', ')}` : '';
-    };
+    const memberSkills = listedTerms(profile()?.skills);
+    const youList = (needs, reason) => whyItFits(needs, reason, memberSkills);
     const card = (attrs, kind, title, about, meta, match) => `<li><button type="button" class="home-invite" ${attrs}>
       <span class="home-invite-kind">${esc(kind)}</span>
       <strong class="home-invite-title">${esc(title)}</strong>
@@ -447,10 +495,10 @@
     </button></li>`;
     const projectCard = (project, index) => card(`data-project="${index}"`,
       ['Project', project.people > 1 ? `${project.people} people` : ''].filter(Boolean).join(' · '),
-      project.title, project.about, project.needs.length ? `Needs ${project.needs.join(', ')}` : '', youList(project.needs));
+      project.title, project.about, project.needs.length ? `Needs ${project.needs.join(', ')}` : '', youList(project.needs, project.reason));
     const opportunityCard = (opp, index) => card(`data-opportunity="${index}"`,
       ['Opportunity', opp.kind ? opp.kind.charAt(0).toUpperCase() + opp.kind.slice(1) : ''].filter(Boolean).join(' · '),
-      opp.title, opp.about, [opp.organization, opp.deadline ? `Closes ${shortDate(opp.deadline)}` : ''].filter(Boolean).join(' · '), youList(opp.needs));
+      opp.title, opp.about, [opp.organization, opp.deadline ? `Closes ${shortDate(opp.deadline)}` : ''].filter(Boolean).join(' · '), youList(opp.needs, opp.reason));
     setSection('happening', `${newcomer
       ? '<h2 class="home-heading" id="home-happening-title" tabindex="-1">Ways to get involved</h2><p class="home-sub">Projects and opportunities you can take part in. Nothing to set up first.</p>'
       : '<h2 class="home-heading" id="home-happening-title" tabindex="-1">Ways to get involved</h2><p class="home-sub">Projects and opportunities you can take part in.</p>'}
@@ -1101,7 +1149,7 @@
   // chooseNextTask: the rule a project's own overview uses for its next step
   // (node-panel.js); Home itself no longer picks a task.
   window.HomeView = { show, clear, focusGoal, chooseNextTask, enrollPilot, withdrawPilot };
-  window.HomeViewTesting = { paintSignals: () => paintSignals(), taskScore, chooseNextTask, loadMine, wantsCuriosityPrompt, matchIdea, focusIdeaResults, preferParticipation, learningQuery, externalPick, pilotEligible };
+  window.HomeViewTesting = { paintSignals: () => paintSignals(), taskScore, chooseNextTask, loadMine, wantsCuriosityPrompt, matchIdea, focusIdeaResults, preferParticipation, learningQuery, externalPick, pilotEligible, waysToGetInvolved, whyItFits };
 
   // The brief carries the collaboration steps in Needs your attention too.
   window.addEventListener('daily-brief-updated', () => { if (host) { calmly(paintSuggestions); calmly(paintAttention); } });
