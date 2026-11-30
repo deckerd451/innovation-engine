@@ -27,6 +27,7 @@ Every merge to `main` is published to the site by GitHub Pages, so a merge is a 
 | #427–#431 | Daily Brief evidence sections (Capability Memory, own requests and offers, completed tasks, own HPOE collaborations, Nearify gate) | `f27d1f7` … `1f72273` (deployed 2026-11-29 22:38) |
 | #442 | Home shows the member's own signals ("Your activity"); source labels on brief items (client only) | `71a5d74` (head `33131a1`; deployed 2026-11-30 02:59 UTC, verified in the deployed files; signed-in view to be checked by the owner) |
 | #443 | Collaboration outcomes from Home: record, review, reuse (client only; includes #440) | `2a990bc` (head `924b319`; deployed 2026-11-30 04:01 UTC, verified in the deployed files) |
+| #444 | Home Phase 1: an invitation received and an outcome proposed for you appear in Needs your attention (client only) | `7595d7c` (head `6d76587`; owner-authorized; deployed 2026-11-30 10:46 UTC, verified in the deployed files) |
 
 The site the app is served from is `deckerd451.github.io/innovation-engine`.
 
@@ -40,7 +41,6 @@ The site the app is served from is `deckerd451.github.io/innovation-engine`.
 | #437 | Nearify presence is stored only while authorization is active | `20261129g` + rollback | Awaiting decision | Awaiting decision |
 | #441 | Known issue: recurring 400 from the unapplied reflection-watermark column (documentation only) | None | Awaiting decision | n/a |
 | #432 | This ledger | None | Kept separate, unmerged | n/a |
-| #444 | Home plan Phase 1: collaboration steps someone is waiting on (an invitation received, an outcome proposed for you) in Needs your attention (client only) | None | Draft, head `6d76587`, CI green; **awaiting merge authorization** | n/a |
 
 Closed without merging: #436 (superseded by #435) and #440 (superseded by #443), both per the owner's authorization.
 
@@ -70,7 +70,7 @@ Owner decisions: (1) recommendations stay visible when attention items exist, be
 
 | Phase | PR | Status |
 | --- | --- | --- |
-| 1. Collaboration obligations in Needs your attention | #444 | Draft, head `6d76587`, awaiting merge authorization. Owner authorized building Phase 1 only. |
+| 1. Collaboration obligations in Needs your attention | #444 | **Merged** (`7595d7c`, head `6d76587`), deployed 2026-11-30 10:46 UTC. No database change. |
 | 2–7 | — | Not started; each needs its own authorization |
 
 ## Future hardening (not scheduled)
