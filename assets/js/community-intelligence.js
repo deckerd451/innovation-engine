@@ -194,13 +194,21 @@
         if (!item) continue;
         const declared = skills.filter(skill => roleSkillOf(skill, item));
         const viaOrg = roleKey === 'local' ? orgs : [];
-        if (!declared.length && !viaOrg.length) continue;
+        const projectText = (project) => `${project.title} ${project.description || ''} ${listed(project.tags).join(' ')}`;
+        const related = projects.filter(project => touches(projectText(project), topic).length
+          || listed(project.required_skills).some(need => roleSkillOf(need, item)));
+        // Active work on this very idea, in a project that calls for this role,
+        // qualifies someone even without a matching listed skill. It is shown as
+        // participation only, never as expertise or an endorsement.
+        const roleWords = new Set(item.triggers);
+        const active = related.filter(project => !DONE.has(lower(project.status)) && touches(projectText(project), topic).length
+          && (listed(project.required_skills).some(need => roleSkillOf(need, item))
+            || wordsOf(projectText(project)).some(word => roleWords.has(word))));
+        if (!declared.length && !viaOrg.length && !active.length) continue;
         const evidence = [];
         let score = 0;
-        const related = projects.filter(project => touches(`${project.title} ${project.description || ''} ${listed(project.tags).join(' ')}`, topic).length
-          || listed(project.required_skills).some(need => roleSkillOf(need, item)));
         if (related.length) {
-          const live = related.find(p => !DONE.has(lower(p.status))) || related[0];
+          const live = active[0] || related.find(p => !DONE.has(lower(p.status))) || related[0];
           score += 3;
           evidence.push({ kind: 'participation', text: `${DONE.has(lower(live.status)) ? 'Took part in' : 'Takes part in'} “${live.title}”` });
         }
@@ -224,14 +232,22 @@
       }
     }
     for (const list of candidates.values()) list.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-    // One person per role, strongest evidence first; a few alternates each.
-    const members = [], gaps = [], used = new Set();
+    // One person per role. The strongest evidence anywhere is placed first, so
+    // someone is put where their evidence is best rather than wherever their
+    // role happens to come first; a few alternates each.
+    const picked = new Map(), used = new Set();
+    const pairs = [...candidates.values()].flat().sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+    for (const c of pairs) {
+      if (picked.has(c.roleKey) || used.has(c.id)) continue;
+      picked.set(c.roleKey, c);
+      used.add(c.id);
+    }
+    const members = [], gaps = [];
     for (const entry of roles) {
-      const list = (candidates.get(entry.key) || []).filter(c => !used.has(c.id));
-      const pick = list[0];
+      const pick = picked.get(entry.key);
       if (!pick) { gaps.push(entry); continue; }
-      used.add(pick.id);
-      members.push({ ...pick, role: entry, alternates: list.slice(1, 3).map(c => c.name) });
+      const alternates = (candidates.get(entry.key) || []).filter(c => c.id !== pick.id && !used.has(c.id)).slice(0, 2).map(c => c.name);
+      members.push({ ...pick, role: entry, alternates });
     }
     const organizations = (data.organizations || []).map(org => {
       const hits = touches(`${org.name} ${org.description || ''} ${org.industry || ''}`, topic);
@@ -263,7 +279,7 @@
       ...team.gaps.slice(0, 1).map(g => `Find someone who could help with ${g.label.toLowerCase()}`),
       'Try one small first version and note what you learn',
     ].slice(0, 5);
-    return { success: 'A small group has agreed to try a first version together.', question: 'Who would use this first, and what do they need most?', steps };
+    return { success: 'You’ve asked a few people who might help and tried one small first version, whatever they decide.', question: 'Who would use this first, and what do they need most?', steps };
   }
 
   window.CommunityIntelligence = { ROLES, understand, assembleTeam, strongest, teamPlan, fits, limitedName };

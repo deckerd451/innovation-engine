@@ -553,6 +553,20 @@ try {
       db.endorsements.push({ id: 'e1', endorsed_community_id: 'nc-olivia', skill: 'Community Organizing' }, { id: 'e2', endorsed_community_id: 'nc-olivia', skill: 'Community Organizing' });
       db.organizations.push({ id: 'org-nc', name: 'Lowcountry Newcomers Network', description: 'Helping newcomers settle in Charleston', industry: 'Nonprofit', status: 'active' });
       db.organization_members.push({ id: 'om1', organization_id: 'org-nc', community_id: 'nc-lena', title: 'Volunteer lead', status: 'active' });
+      // Participation without a matching listed skill: one active member of a
+      // directly relevant project, plus a former member, a pending one and a
+      // member of a finished project, none of whom may be offered.
+      person('nc-paul', 'Paul Participant', ['Pottery']);
+      person('nc-fran', 'Fran Former', ['Pottery']);
+      person('nc-pete', 'Pete Pending', ['Pottery']);
+      person('nc-cody', 'Cody Closed', ['Pottery']);
+      db.projects.push({ id: 'p-circle', title: 'Newcomer welcome circle', description: 'Helping newcomers find friends', status: 'active', creator_id: 'nc-owen', required_skills: ['Community Outreach'], tags: [] });
+      db.projects.push({ id: 'p-coffee', title: 'Newcomer coffee hour', description: 'Welcoming newcomers', status: 'completed', creator_id: 'nc-owen', required_skills: ['Community Outreach'], tags: [] });
+      db.project_members.push(
+        { id: 'pm-paul', project_id: 'p-circle', user_id: 'nc-paul', role: 'member', left_at: null },
+        { id: 'pm-fran', project_id: 'p-circle', user_id: 'nc-fran', role: 'member', left_at: '2026-10-01T00:00:00Z' },
+        { id: 'pm-pete', project_id: 'p-circle', user_id: 'nc-pete', role: 'pending', left_at: null },
+        { id: 'pm-cody', project_id: 'p-coffee', user_id: 'nc-cody', role: 'member', left_at: null });
       return true;
     })()`);
     const newcomerText = 'I want to help newcomers to Charleston find their place and start contributing';
@@ -573,6 +587,12 @@ try {
       `${name}: newcomers: a real organizer, ranked by participation and endorsements, never a designer`, JSON.stringify(ci.team));
     check(ci.team.some(t => /Lena L\./.test(t) && /Member of Lowcountry Newcomers Network/.test(t)) && ci.orgs.some(t => /Lowcountry Newcomers Network/.test(t) && /Lena L\. \(Volunteer lead\)/.test(t)),
       `${name}: newcomers: local knowledge through a real organization and its member`, JSON.stringify([ci.team, ci.orgs]));
+    const paul = ci.team.find(t => /Paul P\./.test(t)) || '';
+    check(/^Outreach and bringing people in Paul P\./i.test(paul) && /Takes part in “Newcomer welcome circle”/.test(paul) && !/Lists|Endorsed|Member of/.test(paul) && !ci.gaps.some(g => /Outreach/.test(g)),
+      `${name}: newcomers: an active participant in a directly relevant project is offered on that basis alone, shown as participation only`, JSON.stringify([paul, ci.gaps]));
+    const overlayText = await evaluate(`document.querySelector('.dsc-overlay').innerText`);
+    check(!/Fran|Pete|Cody/.test(overlayText), `${name}: newcomers: former, pending and finished-project members are not offered`, overlayText.slice(0, 1500));
+    check(!/\b(agreed|has committed|is available|will help|confirmed)\b/i.test(overlayText), `${name}: newcomers: nobody is presented as having agreed, committed or being available`);
     check(ci.headings.includes('Who could help') && ci.headings.includes('Already happening') && ci.headings.includes('More ways in'), `${name}: newcomers: who could help, what’s already happening, more ways in`, JSON.stringify(ci.headings));
     // Ask to connect: the member sees and edits the note before anything is sent.
     await callInPage(function () { const row = [...document.querySelectorAll('.dsc-person')].find(r => /Olivia O\./.test(r.innerText)); row.querySelector('[data-dsc-connect]').click(); return true; });
@@ -586,6 +606,23 @@ try {
     check(row === JSON.stringify([{ from: true, status: 'pending', type: 'collaborator', context_type: 'collaboration_concierge', context_status: 'pending', reason: note.replace(/\s+/g, ' ').trim() }]),
       `${name}: newcomers: one pending request with exactly the note they approved`, row);
     check(await evaluate(`window.Discover.readSteps().some(s => s.id === 'person:nc-olivia' && s.action === 'Asked to connect')`), `${name}: newcomers: the request is in Your steps`);
+    // Paul: the note names the project he takes part in, not a skill he doesn't list.
+    await callInPage(function () { const row = [...document.querySelectorAll('.dsc-person')].find(r => /Paul P\./.test(r.innerText)); row.querySelector('[data-dsc-connect]').click(); return true; });
+    await waitFor(`[...document.querySelectorAll('.dsc-person')].find(r => /Paul P\./.test(r.innerText))?.querySelector('[data-dsc-note]')`, 'note for Paul', 5000);
+    const paulNote = await evaluate(`[...document.querySelectorAll('.dsc-person')].find(r => /Paul P\./.test(r.innerText)).querySelector('[data-dsc-note]').value`);
+    check(/because you take part in “Newcomer welcome circle”/.test(paulNote) && !/you list/.test(paulNote), `${name}: newcomers: the note for a participant names the project, not a skill`, paulNote);
+    // The database's unique constraint (23505) is reported as already asked: no new row, no step.
+    await evaluate(`(() => {
+      const from = window.supabase.from.bind(window.supabase);
+      window.__dupFrom = window.supabase.from;
+      window.supabase.from = (table) => { const api = from(table); if (table === 'connections') api.insert = () => Promise.resolve({ data: null, error: { code: '23505' } }); return api; };
+      return true;
+    })()`);
+    await callInPage(function () { [...document.querySelectorAll('.dsc-person')].find(r => /Paul P\./.test(r.innerText)).querySelector('[data-dsc-send]').click(); return true; });
+    await waitFor(`/You’ve already asked to connect/.test([...document.querySelectorAll('.dsc-person')].find(r => /Paul P\./.test(r.innerText))?.innerText || '')`, 'already asked', 5000);
+    await evaluate('window.supabase.from = window.__dupFrom; true');
+    check((await evaluate(`window.supabase.__db.connections.filter(c => c.to_user_id === 'nc-paul').length`)) === 0 && !(await evaluate(`window.Discover.readSteps().some(s => s.id === 'person:nc-paul')`)),
+      `${name}: newcomers: a duplicate request is reported as already asked, with nothing new saved`);
     // Start it as a project: the form opens with their words; nothing is created.
     const projectsBefore = await evaluate('window.supabase.__db.projects.length');
     await click('[data-dsc-start-project]');
@@ -595,6 +632,17 @@ try {
     check(parsed.description === newcomerText && newcomerText.startsWith(parsed.name.replace(/…$/, '')) && /community organizing/.test(parsed.skills) && (await evaluate('window.supabase.__db.projects.length')) === projectsBefore,
       `${name}: newcomers: Start it as a project fills the form with their words and creates nothing`, form);
     await evaluate(`['project-name','project-description','project-skills'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); window.hideCreateProjectForm?.(); window.closeProjectsModal?.(); true`);
+    await sleep(300);
+    // Plan the first steps: what done looks like depends only on the member; nobody has agreed.
+    o = await discover(newcomerText);
+    o = await toWays();
+    await click('[data-dsc-plan]');
+    await waitFor(`document.querySelector('.mta-overlay [data-ai-key="plan.s1"]')`, 'team plan worksheet', 8000);
+    const teamSheet = await evaluate(`(() => { const v = k => document.querySelector('.mta-overlay [data-ai-key="' + k + '"]')?.value || ''; return { done: v('shape.done'), steps: [1,2,3,4,5].map(i => v('plan.s' + i)).filter(Boolean) }; })()`);
+    check(teamSheet.done === 'You’ve asked a few people who might help and tried one small first version, whatever they decide.'
+      && teamSheet.steps.some(s => /Ask Olivia O\. whether they’d help/.test(s)) && !/\b(agreed|committed|available|confirmed)\b/i.test(JSON.stringify(teamSheet)),
+      `${name}: newcomers: the plan's outcome is prospective and nobody is said to have agreed`, JSON.stringify(teamSheet));
+    await evaluate('window.MobileTaskAssistance.close(); true');
     await sleep(300);
 
     // Gemini ideas (mocked function; nothing reaches a provider).

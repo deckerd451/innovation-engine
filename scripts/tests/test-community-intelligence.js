@@ -89,4 +89,33 @@ assert.ok(plan.steps.length >= 3 && plan.steps.length <= 5);
 assert.ok(plan.steps.some(s => s.includes('Olivia O.')));
 assert.ok(!plan.steps.some(s => /\d{1,2}[/:]\d|monday|deadline/i.test(s)));
 
+// Active work on this idea qualifies someone without a matching listed skill,
+// and is shown only as participation (not as a skill or an endorsement).
+const welcomeCircle = { id: 'pr2', title: 'Newcomer welcome circle', description: 'Helping newcomers find friends', required_skills: 'Community Outreach', tags: [], status: 'active' };
+const pastCircle = { id: 'pr3', title: 'Newcomer coffee hour', description: 'Welcoming newcomers', required_skills: 'Community Outreach', tags: [], status: 'completed' };
+const studyGroup = { id: 'pr4', title: 'Python study group', description: 'Weekly coding practice', required_skills: 'Python', tags: [], status: 'active' };
+const withParticipants = {
+  ...data,
+  people: [...people,
+    { id: 'p-part', user_id: 'u7', name: 'Paul Participant', skills: 'Pottery' },
+    { id: 'p-past', user_id: 'u8', name: 'Fran Former', skills: 'Pottery' },
+    { id: 'p-code', user_id: 'u9', name: 'Cody Coder', skills: 'Pottery' }],
+  participation: new Map([...data.participation, ['p-part', [welcomeCircle]], ['p-past', [pastCircle]], ['p-code', [studyGroup]]]),
+};
+const participants = CI.assembleTeam(withParticipants, { text: newcomer, roles: u.roles, concepts: [], steps: [] });
+const reach = participants.members.find(m => m.role.key === 'connect');
+assert.equal(reach?.name, 'Paul P.', 'an active participant in a directly relevant project can fill the role');
+assert.deepEqual(plain(reach.evidence.map(e => e.kind)), ['participation']);
+assert.equal(plain(reach.evidence)[0].text, 'Takes part in “Newcomer welcome circle”');
+assert.equal(reach.skill, null, 'no skill is claimed for him');
+assert.ok(!participants.gaps.some(g => g.key === 'connect'));
+// The endorsed organizer stays in the role her evidence best supports.
+assert.equal(participants.members.find(m => m.role.key === 'organize').name, 'Olivia O.');
+// A finished project or an unrelated one doesn't qualify anyone on its own.
+assert.ok(!participants.members.some(m => /Fran|Cody/.test(m.name) || m.alternates.some(a => /Fran|Cody/.test(a))));
+
+// The plan's outcome depends only on the member's own actions: nobody has agreed to anything.
+assert.ok(!/agreed|committed|available|confirmed/i.test(plan.success), plan.success);
+assert.ok(!/agreed|committed|available|confirmed/i.test(plan.steps.join(' ')));
+
 console.log('community intelligence: ok');

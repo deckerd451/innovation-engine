@@ -383,7 +383,7 @@
     .filter(item => item && /^[\p{L}\p{N}][\p{L}\p{N} '&+/-]*$/u.test(item)))].slice(0, max);
   // A plan: what done looks like, one open question, 3-5 steps. No dates,
   // deadlines, times, money or claims that anything is agreed (as the server).
-  const UNGROUNDED = /\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|deadline|due|by the end of|next (week|month)|guarantee[ds]?|committed|confirmed|registered|signed up)\b|\d{1,2}[/:]\d{1,2}|\$\s?\d|\d+\s?(am|pm)\b/i;
+  const UNGROUNDED = /\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|deadline|due|by the end of|next (week|month)|guarantee[ds]?|committed|agreed|confirmed|registered|signed up)\b|\d{1,2}[/:]\d{1,2}|\$\s?\d|\d+\s?(am|pm)\b/i;
   const planLine = (value, max) => { const text = aiText(value, max); return text && !UNGROUNDED.test(text) ? text : ''; };
   function cleanPlan(value) {
     if (!value || typeof value !== 'object') return null;
@@ -924,7 +924,10 @@
     });
     row.querySelector('[data-dsc-connect]')?.addEventListener('click', () => {
       // The member sees and edits exactly what the other person will read.
-      const about = member.skill ? `you list ${member.skill}` : member.evidence.find(e => e.kind === 'organization')?.text.replace(/^Member of/, 'you’re part of') || 'your experience fits';
+      const about = member.skill ? `you list ${member.skill}`
+        : member.evidence.find(e => e.kind === 'organization')?.text.replace(/^Member of/, 'you’re part of')
+        || member.evidence.find(e => e.kind === 'participation')?.text.replace(/^Takes part in/, 'you take part in').replace(/^Took part in/, 'you took part in')
+        || 'your experience fits';
       const note = `Hi, I’m working on: “${r.text.slice(0, 200)}”. I found you through Discover because ${about}, and I think you could help with ${member.role.label.toLowerCase()}. Would you be open to connecting?`;
       const slot = row.querySelector('[data-dsc-composer]');
       slot.innerHTML = `<label class="dsc-composer"><span>Your note. They’ll see it with your request, and can accept or decline.</span>
