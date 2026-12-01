@@ -30,7 +30,7 @@ for (const [name, z] of Object.entries(layers)) {
 }
 
 // design-system.css is linked with a cache-buster so returning visitors get the fix.
-assert.match(index, /assets\/css\/design-system\.css\?v=logout-confirm-20261015/);
+assert.match(index, /assets\/css\/design-system\.css\?v=projects-layer-20261201/);
 
 // The Log out buttons that use the dialog.
 // You (the profile) holds Log out at every width; Home has none.
