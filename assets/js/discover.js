@@ -778,6 +778,7 @@
       session.data = data;
     }
     return {
+      aiIncluded: !!ai,
       pathways: pathwayMatches(r, session.pathways || []),
       projects: projectMatches(r, data),
       opportunities: opportunityMatches(r, data),
@@ -848,6 +849,7 @@
       <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-edit>Change what I heard</button><button type="button" class="dsc-link" data-dsc-explore>Browse everything in Explore</button></div>`;
     panel.querySelectorAll('[data-dsc-approach]').forEach(button => button.addEventListener('click', () => renderDiscover(list[Number(button.dataset.dscApproach)])));
     panel.querySelector('[data-dsc-edit]').addEventListener('click', renderReflect);
+    bindAIOffer(panel);
     panel.querySelector('[data-dsc-explore]').addEventListener('click', () => { close(); window.AppNav?.go?.('explore'); });
     const existingSlot = panel.querySelector('[data-dsc-existing]');
     if (existingSlot) bindCards(existingSlot, existing);
@@ -951,6 +953,7 @@
     });
     panel.querySelectorAll('[data-dsc-approach]').forEach(button => button.addEventListener('click', () => renderDiscover(list[Number(button.dataset.dscApproach)])));
     panel.querySelector('[data-dsc-edit]').addEventListener('click', renderReflect);
+    bindAIOffer(panel);
     panel.querySelector('[data-dsc-explore]').addEventListener('click', () => { close(); window.AppNav?.go?.('explore'); });
     panel.querySelector('[data-dsc-explore-projects]')?.addEventListener('click', () => { close(); window.AppNav?.go?.('explore'); });
     panel.querySelectorAll('[data-dsc-person]').forEach(row => bindPerson(row, team.members[Number(row.dataset.dscPerson)]));
@@ -1139,19 +1142,26 @@
     const ai = session?.ai;
     if (!aiEnabled() || aiChoice() !== 'yes' || !ai || ai.text !== session.reflection?.text || ai.dismissed) return '';
     if (ai.status === 'loading') return '<p class="dsc-note dsc-ai-wait" role="status" data-dsc-ai-note>Gemini is still thinking about other ways in. You can add them here when they’re ready.</p>';
+    // Ready, but these results were found before it arrived (for example
+    // while they were still loading): offer it rather than lose it.
+    if (ai.status === 'ready' && session.found && !session.found.aiIncluded) return `<p class="dsc-note dsc-ai-ready" role="status" data-dsc-ai-note>${AI_OFFER}</p>`;
     if (ai.status === 'failed') return `<p class="dsc-fine" role="status">${ai.failure === 'busy' ? 'Gemini was busy, so these come from Innovation Engine alone.' : 'Gemini ideas aren’t available right now, so these come from Innovation Engine alone.'}</p>`;
     return '';
   }
 
+  const AI_OFFER = 'Gemini has more ideas for this. <button type="button" class="dsc-link" data-dsc-ai-show>Add them</button>';
+  const bindAIOffer = (scope) => scope?.querySelector('[data-dsc-ai-show]')?.addEventListener('click', () => renderReframe());
   // A Gemini answer that arrives on the results screen only changes its note.
+  // If the results are still loading there is no note yet: they offer it
+  // themselves when they render (see aiNote).
   function paintLateAI(panel) {
     const note = panel?.querySelector('[data-dsc-ai-note]');
     const ai = session?.ai;
     if (!note || !ai) return;
     if (ai.status === 'ready') {
       note.className = 'dsc-note dsc-ai-ready';
-      note.innerHTML = 'Gemini has more ideas for this. <button type="button" class="dsc-link" data-dsc-ai-show>Add them</button>';
-      note.querySelector('[data-dsc-ai-show]').addEventListener('click', () => renderReframe());
+      note.innerHTML = AI_OFFER;
+      bindAIOffer(note);
     } else {
       note.className = 'dsc-fine';
       note.textContent = ai.failure === 'busy' ? 'Gemini was busy, so these come from Innovation Engine alone.' : 'Gemini ideas aren’t available right now, so these come from Innovation Engine alone.';
