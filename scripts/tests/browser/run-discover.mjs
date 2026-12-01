@@ -495,8 +495,10 @@ try {
 
     // Nothing real: it says so and offers only a first move, which opens the worksheet.
     o = await discover('quantum chromodynamics lattice');
+    check(/Nothing in your words points to a particular kind of help yet/.test(o.text) && !/Organizing and coordinating|Outreach and bringing people in/.test(o.text.split('Add another kind of help')[0]),
+      `${name}: an unrelated idea gets no roles made up to fill a quota`, o.text.slice(0, 500));
     o = await toWays();
-    check(/Nothing here does this yet/i.test(o.text) && /Start it as a project/.test(o.text) && o.approaches.length === 1 && /Start/.test(o.approaches[0]),
+    check(/Nothing here does this yet/i.test(o.text) && /Start it as a project/.test(o.text) && /No member you can see lists what this needs yet/.test(o.text) && !(await evaluate(`document.querySelectorAll('.dsc-overlay .dsc-person').length`)) && o.approaches.length === 1 && /Start/.test(o.approaches[0]),
       `${name}: with nothing real it says so and invents nothing`, JSON.stringify(o.approaches));
     await click('.dsc-approach');
     await waitFor(`document.querySelector('.dsc-overlay .dsc-card')`, 'first move', 5000);
@@ -569,7 +571,7 @@ try {
         { id: 'pm-cody', project_id: 'p-coffee', user_id: 'nc-cody', role: 'member', left_at: null });
       return true;
     })()`);
-    const newcomerText = 'I want to help newcomers to Charleston find their place and start contributing';
+    const newcomerText = 'I want to coordinate a way to help newcomers to Charleston find their place and start contributing';
     o = await discover(newcomerText);
     check(/What it would take/.test(o.text) && /Outreach and bringing people in/.test(o.text) && /you said “newcomers”/.test(o.text) && /Who it’s for/.test(o.text) && /Newcomers/.test(o.text),
       `${name}: newcomers: Reflect shows what it would take and who it’s for, from their words`, o.text.slice(0, 600));
@@ -658,6 +660,18 @@ try {
       `${name}: newcomers: Start it as a project fills the form with their words and creates nothing`, form);
     await evaluate(`['project-name','project-description','project-skills'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); window.hideCreateProjectForm?.(); window.closeProjectsModal?.(); true`);
     await sleep(300);
+    // Roles come only from what the idea calls for, in the real flow (areas included).
+    const teamOf = () => callInPage(function () { return [...document.querySelectorAll('.dsc-overlay .dsc-person')].map(el => el.innerText.replace(/\s+/g, ' ').trim()); });
+    o = await discover('Organize a neighborhood festival');
+    o = await toWays();
+    const festival = await teamOf();
+    check(festival.some(t => /^Organizing and coordinating (Olivia|Owen) O\./i.test(t) && /Event Planning|Community Organizing/.test(t)),
+      `${name}: a festival still finds a real organizer`, JSON.stringify(festival));
+    o = await discover('Build an app for local food access');
+    o = await toWays();
+    const foodApp = await teamOf();
+    check(!foodApp.some(t => /Olivia|Owen|^Organizing and coordinating/i.test(t)), `${name}: a food access app doesn’t bring in organizers by default`, JSON.stringify(foodApp));
+    await click('[data-dsc-close]');
     // Plan the first steps: what done looks like depends only on the member; nobody has agreed.
     o = await discover(newcomerText);
     o = await toWays();

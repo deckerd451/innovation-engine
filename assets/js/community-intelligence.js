@@ -52,7 +52,7 @@
       triggers: ['charleston', 'neighborhood', 'neighborhoods', 'local', 'city', 'downtown', 'ashley', 'newcomer', 'newcomers', 'partners', 'organizations', 'nonprofits', 'county', 'island', 'pleasant', 'summerville'] },
     { key: 'hands', label: 'Hands-on making and fixing', gives: 'can build, fix, cook or grow what it needs',
       skills: ['construction', 'carpentry', 'woodworking', 'repair', 'electrical', 'plumbing', 'gardening', 'horticulture', 'landscaping', 'cooking', 'culinary', 'baking', 'sewing', 'crafts', 'fabrication', '3d printing'],
-      triggers: ['build', 'fix', 'repair', 'garden', 'gardens', 'grow', 'growing', 'cook', 'cooking', 'food', 'meals', 'makers', 'craft', 'crafts', 'tools', 'homes', 'housing', 'woodworking'] },
+      triggers: ['food', 'meals', 'cook', 'cooking', 'garden', 'gardens', 'grow', 'growing', 'repair', 'woodworking', 'makers', 'craft', 'crafts', 'tools', 'homes', 'housing', 'build', 'fix'] },
     { key: 'care', label: 'Care and wellbeing', gives: 'brings experience supporting people’s health and wellbeing',
       skills: ['healthcare', 'nursing', 'counseling', 'social work', 'mental health', 'public health', 'caregiving', 'psychology', 'medicine', 'therapy', 'occupational therapy'],
       triggers: ['health', 'healthy', 'care', 'caregivers', 'wellbeing', 'mental', 'seniors', 'elders', 'elderly', 'lonely', 'loneliness', 'recovery', 'disability', 'disabilities', 'medical', 'stress'] },
@@ -64,10 +64,14 @@
   const DONE = new Set(['archived', 'completed', 'closed', 'cancelled', 'canceled']);
 
   // Areas (Discover's optional themes) and intents point to roles too.
-  const THEME_ROLES = { food: ['hands', 'organize'], animals: ['hands', 'care'], housing: ['hands', 'advocacy', 'resources'], reading: ['teach', 'connect'],
-    history: ['insight', 'design'], youth: ['teach', 'connect'], teaching: ['teach'], green: ['hands', 'organize'], tech: ['tech', 'design'],
-    events: ['organize', 'connect'], organizing: ['organize', 'resources'] };
-  const INTENT_ROLES = { start: ['organize', 'resources', 'connect'], help: ['organize'], learn: ['teach'], meet: ['connect'] };
+  // Each area adds only the capability it names, never general help such as
+  // organizing or outreach that any idea could use.
+  const THEME_ROLES = { food: ['hands'], animals: ['hands', 'care'], housing: ['hands', 'advocacy'], reading: ['teach'],
+    history: ['insight'], youth: ['teach'], teaching: ['teach'], green: ['hands'], tech: ['tech'],
+    events: ['organize'], organizing: ['organize'] };
+  // Only intents that name a kind of help. Starting or helping with something
+  // says nothing about what it needs, so those add no roles.
+  const INTENT_ROLES = { learn: ['teach'], meet: ['connect'] };
 
   const BENEFICIARIES = [
     { label: 'Children and young people', words: ['kids', 'children', 'child', 'youth', 'teens', 'teenagers', 'students', 'young'] },
@@ -119,9 +123,8 @@
       if (hit) add(hit.key, 2, { source: 'gemini', text: concept });
     }
     let roles = [...scores.values()].sort((a, b) => b.score - a.score || ROLES.findIndex(r => r.key === a.key) - ROLES.findIndex(r => r.key === b.key));
-    // Anything someone wants to make happen needs someone to organize it and
-    // someone to reach the people it is for; offer those when little is known.
-    for (const fallback of ['organize', 'connect']) if (roles.length < 3 && !roles.some(r => r.key === fallback)) roles.push({ key: fallback, score: 0.5, reasons: [{ source: 'default' }] });
+    // Only roles the words, kept areas, intent or concepts point to. None are
+    // added to make up a number: general advice belongs in the first steps.
     roles = roles.slice(0, 5).map(entry => ({ ...entry, label: role(entry.key).label, gives: role(entry.key).gives }));
     const beneficiaries = BENEFICIARIES.filter(item => item.words.some(word => set.has(stem(word)) || words.includes(word)))
       .map(item => ({ label: item.label, word: words.find(word => item.words.some(w => w === word || stem(w) === stem(word))) }));
@@ -197,13 +200,12 @@
         const projectText = (project) => `${project.title} ${project.description || ''} ${listed(project.tags).join(' ')}`;
         const related = projects.filter(project => touches(projectText(project), topic).length
           || listed(project.required_skills).some(need => roleSkillOf(need, item)));
-        // Active work on this very idea, in a project that calls for this role,
-        // qualifies someone even without a matching listed skill. It is shown as
+        // Active work on this very idea, in a project whose required skills call
+        // for this role, qualifies someone even without a matching listed skill.
+        // A word in the project's text is not enough. It is shown as
         // participation only, never as expertise or an endorsement.
-        const roleWords = new Set(item.triggers);
         const active = related.filter(project => !DONE.has(lower(project.status)) && touches(projectText(project), topic).length
-          && (listed(project.required_skills).some(need => roleSkillOf(need, item))
-            || wordsOf(projectText(project)).some(word => roleWords.has(word))));
+          && listed(project.required_skills).some(need => roleSkillOf(need, item)));
         if (!declared.length && !viaOrg.length && !active.length) continue;
         const evidence = [];
         let score = 0;
@@ -308,6 +310,7 @@
   // names other members, because a project description is shared.
   function proposalSteps(team) {
     return [
+      'Write two sentences on who this is for and what would change for them',
       'Talk with a few of the people this is for about what they need most',
       ...(team.members.length ? ['Ask members who could help whether they’d like to join'] : []),
       ...(team.gaps.length ? [`Find someone for ${team.gaps.length === 1 ? team.gaps[0].label.toLowerCase() : `each missing role: ${team.gaps.slice(0, 3).map(g => g.label.toLowerCase()).join('; ')}`}`] : []),

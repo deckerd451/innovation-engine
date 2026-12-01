@@ -664,9 +664,10 @@
     const others = CI().ROLES.filter(item => !u.roles.some(have => have.key === item.key));
     slot.innerHTML = `
       <h2 class="dsc-h2">What it would take</h2>
-      <p class="dsc-note">The kinds of help this usually needs. Turn off any that don’t apply.</p>
+      ${u.roles.length ? '<p class="dsc-note">The kinds of help your words point to. Turn off any that don’t apply.</p>'
+        : '<p class="dsc-note">Nothing in your words points to a particular kind of help yet. If you know what it needs, add it below.</p>'}
       <ul class="dsc-needs">${u.roles.map(item => `<li><button type="button" class="dsc-chip" role="checkbox" aria-checked="${r.roleOff.has(item.key) ? 'false' : 'true'}" data-dsc-role="${esc(item.key)}">${esc(item.label)}</button><span class="dsc-why-from">${esc(reasonText(item.reasons[0]))}</span></li>`).join('')}</ul>
-      ${others.length ? `<details class="dsc-areas"><summary>Add another kind of help</summary><div class="dsc-chips">${others.map(item => chip(`data-dsc-add-role="${esc(item.key)}"`, item.label, false)).join('')}</div></details>` : ''}
+      ${others.length ? `<details class="dsc-areas"${u.roles.length ? '' : ' open'}><summary>Add another kind of help</summary><div class="dsc-chips">${others.map(item => chip(`data-dsc-add-role="${esc(item.key)}"`, item.label, false)).join('')}</div></details>` : ''}
       ${u.beneficiaries.length ? `<h2 class="dsc-h2">Who it’s for</h2><p class="dsc-note">${u.beneficiaries.map(b => `${esc(b.label)} <span class="dsc-why-from">(you said “${esc(b.word)}”)</span>`).join(' · ')}</p>` : ''}
       ${u.constraints.length ? `<h2 class="dsc-h2">What matters</h2><p class="dsc-note">${u.constraints.map(c => `${esc(c.label)} <span class="dsc-why-from">(you said “${esc(c.word)}”)</span>`).join(' · ')}</p>` : ''}`;
     slot.querySelectorAll('[data-dsc-role]').forEach(button => button.addEventListener('click', () => {
