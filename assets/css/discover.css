@@ -110,3 +110,26 @@ body.discover-open{overflow:hidden}
 .dsc-gaps{margin:.3rem 0 0 1.1rem;padding:0;color:#ffd7d7}
 .dsc-composer{display:flex;flex-direction:column;gap:.35rem;margin-top:.5rem;font-size:.88rem;color:#c2cedc}
 .dsc-composer textarea{width:100%;box-sizing:border-box;background:#0b1726;color:#fff;border:1px solid #46627a;border-radius:10px;padding:.6rem;font:inherit;font-size:16px;line-height:1.4}
+/* Nothing here does this yet: one screen to act from */
+.dsc-start .dsc-hero-title{font-size:1.3rem}
+.dsc-idea{display:flex;flex-direction:column;gap:.3rem;margin:.5rem 0 .2rem;font-size:.85rem;color:#c2cedc}
+.dsc-idea textarea{width:100%;box-sizing:border-box;background:#0b1726;color:#fff;border:1px solid #46627a;border-radius:10px;padding:.6rem;font:inherit;font-size:16px;line-height:1.45;resize:vertical}
+.dsc-start-label{margin:.7rem 0 .2rem}
+.dsc-start-steps{margin:0 0 .2rem 1.2rem;padding:0;display:grid;gap:.2rem;font-size:.92rem;color:#d8e8f5}
+.dsc-h3{font-size:.88rem;margin:.8rem 0 .3rem;color:#9fb6cc;font-weight:700}
+.dsc-missing{list-style:none;margin:0;padding:0;display:grid;gap:.35rem}
+.dsc-missing li{display:flex;flex-direction:column;gap:.1rem;padding:.5rem .65rem;border-radius:10px;background:#0b1726;border-left:3px solid #ff9b9b;font-size:.92rem}
+.dsc-missing li span{color:#c2cedc;font-size:.85rem}
+.dsc-missing-inferred li{border-left-color:#8f7ad6}
+.dsc-missing-questions li{border-left-color:#ffd166;color:#d8e8f5}
+.dsc-ways{display:grid;gap:.4rem}
+.dsc-way{padding:.1rem 0 .5rem;border-bottom:1px solid #1d2b3c}
+.dsc-way:last-child{border-bottom:0}
+.dsc-way .dsc-h3{margin-top:.6rem}
+.dsc-way .dsc-secondary{margin-top:.4rem}
+.dsc-invites{display:flex;flex-wrap:wrap;gap:.5rem}
+.dsc-invites .dsc-secondary{width:auto;flex:1 1 9rem;margin-top:0}
+.dsc-picks{list-style:none;margin:0;padding:0;display:grid;gap:.3rem}
+.dsc-pick{display:flex;align-items:center;gap:.55rem;min-height:44px;padding:.3rem .5rem;border-radius:10px;background:#0b1726;cursor:pointer;font-size:.92rem}
+.dsc-pick input{width:1.15rem;height:1.15rem;flex:none;accent-color:#43b4e8}
+.dsc-pick-from{margin-left:auto;font-size:.74rem;color:#9fb6cc;white-space:nowrap}
