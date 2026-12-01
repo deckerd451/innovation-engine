@@ -69,7 +69,8 @@ Deno.test("sends only the minimized aspiration and returns validated suggestions
   deepStrictEqual(body.suggestions.approaches[0].searchTerms, ["literacy", "tutoring"]);
   equal(sent.length, 1);
   ok(!sent[0].body.includes("jo@example.com") && !sent[0].body.includes("555"));
-  ok(!sent[0].body.includes("www.") && !sent[0].body.includes("example.org"));
+  match(sent[0].body, /see \[link removed\]/);
+  ok(!/www\./.test(sent[0].body));
   ok(!sent[0].body.includes("secret-key"));
   match(sent[0].body, /I want to help kids read/);
 });
