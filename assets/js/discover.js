@@ -140,19 +140,62 @@
     const me = profile();
     if (!client || !me?.id) return null;
     const now = new Date().toISOString();
-    const [people, projects, links, memberships, opportunities, interests] = await Promise.all([
-      client.from('community').select('id, user_id, name, skills, interests').or('is_hidden.is.null,is_hidden.eq.false').limit(1000),
-      client.from('projects').select('id, title, description, required_skills, status, creator_id').limit(500),
+    // Community intelligence also reads who takes part in which project,
+    // endorsements, organizations and the requests this member has sent:
+    // all readable by signed-in members, and each optional.
+    const optional = (query) => query.then(result => (result.error ? { data: [] } : result), () => ({ data: [] }));
+    // Profiles by named columns only (never email).
+    const peopleQuery = client.from('community').select('id, user_id, name, skills, interests, bio').or('is_hidden.is.null,is_hidden.eq.false').limit(1000);
+    const [people, projects, links, memberships, opportunities, interests, participation, endorsements, organizations, orgMembers, sent] = await Promise.all([
+      peopleQuery,
+      client.from('projects').select('id, title, description, required_skills, tags, status, creator_id').limit(500),
       client.from('connections').select('from_user_id, to_user_id').or(`from_user_id.eq.${me.id},to_user_id.eq.${me.id}`).eq('status', 'accepted'),
       client.from('project_members').select('project_id, role').eq('user_id', me.id),
       client.from('opportunities').select('id, title, description, status, is_public, application_deadline, posted_by').eq('status', 'open').eq('is_public', true).or(`application_deadline.is.null,application_deadline.gt.${now}`).limit(200),
       client.from('opportunity_interests').select('opportunity_id').eq('community_id', me.id),
+      optional(client.from('project_members').select('project_id, user_id, role, left_at').limit(3000)),
+      optional(client.from('endorsements').select('endorsed_community_id, skill').limit(3000)),
+      optional(client.from('organizations').select('id, name, description, industry, location, status').eq('status', 'active').limit(200)),
+      optional(client.from('organization_members').select('organization_id, community_id, title, status').eq('status', 'active').limit(1000)),
+      optional(client.from('connections').select('to_user_id, status').eq('from_user_id', me.id)),
     ]);
     const failed = [people, projects, links, memberships, opportunities, interests].find(result => result.error);
     if (failed) throw failed.error;
+    const allProjects = new Map((projects.data || []).filter(project => project?.id && project.title).map(project => [String(project.id), project]));
+    const participationBy = new Map();
+    for (const row of participation.data || []) {
+      if (!row || row.left_at || lower(row.role) === 'pending') continue;
+      const project = allProjects.get(String(row.project_id));
+      if (!project) continue;
+      const list = participationBy.get(String(row.user_id)) || [];
+      if (!list.some(p => p.id === project.id)) list.push(project);
+      participationBy.set(String(row.user_id), list);
+    }
+    const endorsedBy = new Map();
+    for (const row of endorsements.data || []) {
+      if (!row?.endorsed_community_id || !row.skill) continue;
+      const map = endorsedBy.get(String(row.endorsed_community_id)) || new Map();
+      map.set(lower(row.skill).trim(), (map.get(lower(row.skill).trim()) || 0) + 1);
+      endorsedBy.set(String(row.endorsed_community_id), map);
+    }
+    const orgsById = new Map((organizations.data || []).filter(org => org?.id && org.name).map(org => [String(org.id), org]));
+    const orgMembersBy = new Map(), orgOf = new Map();
+    for (const row of orgMembers.data || []) {
+      const org = orgsById.get(String(row.organization_id));
+      if (!org || !row.community_id) continue;
+      orgMembersBy.set(String(org.id), [...(orgMembersBy.get(String(org.id)) || []), row]);
+      orgOf.set(String(row.community_id), [...(orgOf.get(String(row.community_id)) || []), org]);
+    }
     return {
       me,
       people: people.data || [],
+      participation: participationBy,
+      endorsements: endorsedBy,
+      organizations: [...orgsById.values()],
+      orgMembers: orgMembersBy,
+      orgOf,
+      myProjects: new Set((memberships.data || []).filter(row => lower(row.role) !== 'pending').map(row => String(row.project_id))),
+      requested: new Map((sent.data || []).map(row => [String(row.to_user_id), lower(row.status)])),
       projects: (projects.data || []).filter(project => project?.id && project.title && !DONE_PROJECT.has(lower(project.status))),
       connected: new Set((links.data || []).map(row => String(String(row.from_user_id) === String(me.id) ? row.to_user_id : row.from_user_id))),
       membership: new Map((memberships.data || []).map(row => [String(row.project_id), row.role])),
@@ -538,10 +581,12 @@
       <h2 class="dsc-h2">What’s in the way <span class="dsc-optional">optional</span></h2>
       <div class="dsc-chips" role="radiogroup" aria-label="What’s in the way">${OBSTACLES.map(item => `<button type="button" class="dsc-chip" role="radio" aria-checked="${r.obstacle === item.key}" data-dsc-obstacle="${item.key}">${esc(item.label)}</button>`).join('')}</div>
 
+      <section data-dsc-understanding></section>
+
       <h2 class="dsc-h2">What you bring <span class="dsc-optional">optional</span></h2>
       ${r.bring.length ? `<p class="dsc-note">Skills you list on your profile. Turn off any you don’t want to use for this.</p><div class="dsc-chips">${r.bring.map(skill => chip(`data-dsc-bring="${esc(skill)}"`, skill, r.bringOn.includes(skill))).join('')}</div>` : '<p class="dsc-note">You haven’t listed skills yet. That’s fine: you can still find ways to help. <button type="button" class="dsc-link" data-dsc-profile>Add skills to your profile</button></p>'}
 
-      <button type="button" class="dsc-primary" data-dsc-next>That’s right, show me ways in</button>`);
+      <button type="button" class="dsc-primary" data-dsc-next>That’s right, show me what could happen</button>`);
     const toggle = (button) => button.setAttribute('aria-checked', button.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
     panel.querySelectorAll('[data-dsc-term]').forEach(button => button.addEventListener('click', () => {
       toggle(button);
@@ -582,8 +627,58 @@
     }));
     panel.querySelector('[data-dsc-profile]')?.addEventListener('click', () => { close(); window.openProfileModal?.(); });
     panel.querySelector('[data-dsc-next]').addEventListener('click', () => renderReframe());
+    paintUnderstanding(panel);
     paintAI(panel);
     startAI();
+  }
+
+  // ------------------------------------------------------------ understanding
+  //
+  // What it would take, who it is for and what matters: each traced to the
+  // person's words, an area they kept, what they want to do, or (marked) a
+  // Gemini idea they accepted. They can turn any capability off or add one.
+  const CI = () => window.CommunityIntelligence || null;
+  function understanding() {
+    const r = session.reflection;
+    if (!CI() || !r) return null;
+    const ai = acceptedAI();
+    const base = CI().understand(r.text, { themes: r.themes, intent: r.intent, concepts: ai ? aiConcepts(ai) : [] });
+    r.roleOff = r.roleOff || new Set();
+    r.roleAdd = r.roleAdd || new Set();
+    const added = [...r.roleAdd].filter(key => !base.roles.some(item => item.key === key)).map(key => {
+      const def = CI().ROLES.find(item => item.key === key);
+      return def ? { key, label: def.label, gives: def.gives, score: 0, reasons: [{ source: 'you' }] } : null;
+    }).filter(Boolean);
+    const roles = [...base.roles, ...added];
+    return { ...base, roles, active: roles.filter(item => !r.roleOff.has(item.key)) };
+  }
+  const reasonText = (reason) => !reason ? '' : reason.source === 'words' ? `you said “${reason.text}”`
+    : reason.source === 'area' ? 'from an area you kept' : reason.source === 'intent' ? 'from what you want to do'
+    : reason.source === 'gemini' ? `Gemini idea “${reason.text}”` : reason.source === 'you' ? 'you added this' : 'most ideas need this';
+
+  function paintUnderstanding(panel) {
+    const slot = panel.querySelector('[data-dsc-understanding]');
+    const u = understanding();
+    if (!slot || !u) return;
+    const r = session.reflection;
+    const others = CI().ROLES.filter(item => !u.roles.some(have => have.key === item.key));
+    slot.innerHTML = `
+      <h2 class="dsc-h2">What it would take</h2>
+      <p class="dsc-note">The kinds of help this usually needs. Turn off any that don’t apply.</p>
+      <ul class="dsc-needs">${u.roles.map(item => `<li><button type="button" class="dsc-chip" role="checkbox" aria-checked="${r.roleOff.has(item.key) ? 'false' : 'true'}" data-dsc-role="${esc(item.key)}">${esc(item.label)}</button><span class="dsc-why-from">${esc(reasonText(item.reasons[0]))}</span></li>`).join('')}</ul>
+      ${others.length ? `<details class="dsc-areas"><summary>Add another kind of help</summary><div class="dsc-chips">${others.map(item => chip(`data-dsc-add-role="${esc(item.key)}"`, item.label, false)).join('')}</div></details>` : ''}
+      ${u.beneficiaries.length ? `<h2 class="dsc-h2">Who it’s for</h2><p class="dsc-note">${u.beneficiaries.map(b => `${esc(b.label)} <span class="dsc-why-from">(you said “${esc(b.word)}”)</span>`).join(' · ')}</p>` : ''}
+      ${u.constraints.length ? `<h2 class="dsc-h2">What matters</h2><p class="dsc-note">${u.constraints.map(c => `${esc(c.label)} <span class="dsc-why-from">(you said “${esc(c.word)}”)</span>`).join(' · ')}</p>` : ''}`;
+    slot.querySelectorAll('[data-dsc-role]').forEach(button => button.addEventListener('click', () => {
+      const key = button.dataset.dscRole;
+      if (r.roleOff.has(key)) r.roleOff.delete(key); else r.roleOff.add(key);
+      button.setAttribute('aria-checked', String(!r.roleOff.has(key)));
+    }));
+    slot.querySelectorAll('[data-dsc-add-role]').forEach(button => button.addEventListener('click', () => {
+      r.roleAdd.add(button.dataset.dscAddRole);
+      r.roleOff.delete(button.dataset.dscAddRole);
+      paintUnderstanding(panel);
+    }));
   }
 
   // Asks Gemini once per aspiration, only with the member's yes. The answer
@@ -603,7 +698,7 @@
       const panel = root.querySelector('.dsc-panel');
       // The member may have moved on while waiting: Reflect updates in place;
       // on "Ways you could approach it", Gemini's ideas are added when ready.
-      if (origin.view === 'reflect' && panel?.querySelector('[data-dsc-ai]')) paintAI(panel);
+      if (origin.view === 'reflect' && panel?.querySelector('[data-dsc-ai]')) { paintAI(panel); paintUnderstanding(panel); }
       else if (origin.view === 'reframe') renderReframe();
     });
   }
@@ -705,27 +800,191 @@
   async function renderReframe() {
     session.view = 'reframe';
     session.back = renderReflect;
-    const panel = frame(2, 'Ways you could approach it', '<p class="dsc-note" role="status">Looking at what’s really available…</p>');
+    const panel = frame(2, 'What could happen', '<p class="dsc-note" role="status">Looking across the community…</p>');
     const token = session.token = {};
     const found = await findAll();
     if (!root || session?.token !== token) return;
     session.found = found;
     const list = approaches(session.reflection, found);
     session.approaches = list;
-    const real = list.filter(item => item.key !== 'start' && !item.ai);
+    const r = session.reflection;
+    const u = understanding();
+    const steps = readSteps();
+    const ai = acceptedAI();
+    const team = CI() && session.data ? CI().assembleTeam(session.data, { text: r.text, roles: u ? u.active : [], concepts: ai ? aiConcepts(ai) : [], steps })
+      : { members: [], gaps: u ? u.active : [], organizations: [] };
+    session.team = team;
+    // Already happening: the strongest real listings, never one that didn't work out for this member.
+    const skip = new Set(steps.filter(step => step.status === 'didnt').map(step => step.id));
+    const existing = [...found.pathways, ...found.projects.filter(item => item.role !== 'member' && item.role !== 'owner'), ...found.opportunities]
+      .filter(item => !skip.has(item.id)).sort((a, b) => (b.strength || 0) - (a.strength || 0)).slice(0, 3);
+    const lead = CI() ? CI().strongest(existing, team) : { kind: 'create', helpers: [], gaps: [] };
+    session.lead = lead;
     const body = panel.querySelector('.dsc-body');
-    body.innerHTML = '';
-    body.insertAdjacentHTML('beforeend', `
-      ${real.length ? '<p class="dsc-lead">Different ways in, each with real possibilities behind it. Pick the one that feels right.</p>' : '<p class="dsc-lead">I didn’t find anything here that clearly matches yet. Rather than guess, here’s a way to start, and you can change what I heard.</p>'}
-      <ul class="dsc-approaches">${list.map((item, index) => `<li><button type="button" class="dsc-approach" data-dsc-approach="${index}">
-        ${item.ai ? '<span class="dsc-ai-tag">Idea from Gemini</span>' : ''}<strong>${esc(item.title)}</strong><span>${esc(item.body)}</span>
-        ${item.key === 'start' ? '' : item.ai ? `<em>${realCount(item) ? `${realCount(item)} real ${realCount(item) === 1 ? 'listing fits' : 'listings fit'}` : 'No listings fit yet · start with a plan'}</em>` : `<em>${item.items.length} real ${item.items.length === 1 ? 'possibility' : 'possibilities'}</em>`}</button></li>`).join('')}</ul>
+    body.innerHTML = `
+      ${heroHTML(lead, team, ai)}
+      ${team.members.length ? `<section class="dsc-section" aria-labelledby="dsc-team-title"><h2 class="dsc-h2" id="dsc-team-title">Who could help</h2>
+        <p class="dsc-note">Real members whose skills, endorsements or projects fit what this needs. Whether they’re available is up to them, so ask.</p>
+        <ul class="dsc-team">${team.members.map((member, index) => personHTML(member, index)).join('')}</ul></section>` : ''}
+      ${existing.length ? `<section class="dsc-section" aria-labelledby="dsc-existing-title"><h2 class="dsc-h2" id="dsc-existing-title">Already happening</h2><div data-dsc-existing>${cardsHTML(existing)}</div></section>` : ''}
+      ${team.organizations.length ? `<section class="dsc-section" aria-labelledby="dsc-orgs-title"><h2 class="dsc-h2" id="dsc-orgs-title">Local organizations</h2>
+        <ul class="dsc-orgs">${team.organizations.map((entry, index) => `<li class="dsc-org"><strong>${esc(entry.org.name)}</strong><span class="dsc-why-from">${esc(entry.why)}</span>
+          ${entry.people.length ? `<p class="dsc-fine">Members here: ${entry.people.map(p => esc(p.name) + (p.title ? ` (${esc(p.title)})` : '')).join(', ')}</p>` : ''}
+          <button type="button" class="dsc-link" data-dsc-org="${index}">See the organization</button></li>`).join('')}</ul></section>` : ''}
+      ${team.gaps.length ? `<section class="dsc-section" aria-labelledby="dsc-gaps-title"><h2 class="dsc-h2" id="dsc-gaps-title">Missing so far</h2>
+        <p class="dsc-note">No one here lists this yet, so it’s a gap to fill or a role you might take on:</p>
+        <ul class="dsc-gaps">${team.gaps.map(gap => `<li>${esc(gap.label)}</li>`).join('')}</ul></section>` : ''}
+      <section class="dsc-section" aria-labelledby="dsc-ways-title"><h2 class="dsc-h2" id="dsc-ways-title">More ways in</h2>
+        <ul class="dsc-approaches">${list.map((item, index) => `<li><button type="button" class="dsc-approach" data-dsc-approach="${index}">
+          ${item.ai ? '<span class="dsc-ai-tag">Idea from Gemini</span>' : ''}<strong>${esc(item.title)}</strong><span>${esc(item.body)}</span>
+          ${item.key === 'start' ? '' : item.ai ? `<em>${realCount(item) ? `${realCount(item)} real ${realCount(item) === 1 ? 'listing fits' : 'listings fit'}` : 'No listings fit yet · start with a plan'}</em>` : `<em>${item.items.length} real ${item.items.length === 1 ? 'possibility' : 'possibilities'}</em>`}</button></li>`).join('')}</ul>
+      </section>
       ${found.partial ? '<p class="dsc-note">Projects and people couldn’t be loaded right now, so only reviewed Charleston opportunities are included.</p>' : ''}
       ${aiNote()}
-      <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-edit>Change what I heard</button><button type="button" class="dsc-link" data-dsc-explore>Browse everything in Explore</button></div>`);
+      <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-edit>Change what I heard</button><button type="button" class="dsc-link" data-dsc-explore>Browse everything in Explore</button></div>`;
     panel.querySelectorAll('[data-dsc-approach]').forEach(button => button.addEventListener('click', () => renderDiscover(list[Number(button.dataset.dscApproach)])));
     panel.querySelector('[data-dsc-edit]').addEventListener('click', renderReflect);
     panel.querySelector('[data-dsc-explore]').addEventListener('click', () => { close(); window.AppNav?.go?.('explore'); });
+    const existingSlot = panel.querySelector('[data-dsc-existing]');
+    if (existingSlot) bindCards(existingSlot, existing);
+    const heroCard = panel.querySelector('[data-dsc-hero-card]');
+    if (heroCard && lead.kind === 'build') bindCards(heroCard, [lead.item]);
+    panel.querySelectorAll('[data-dsc-person]').forEach(row => bindPerson(row, team.members[Number(row.dataset.dscPerson)]));
+    panel.querySelectorAll('[data-dsc-org]').forEach(button => button.addEventListener('click', () => {
+      const entry = team.organizations[Number(button.dataset.dscOrg)];
+      close();
+      window.openNodePanel?.({ id: entry.org.id, type: 'organization', name: entry.org.name });
+    }));
+    panel.querySelector('[data-dsc-start-project]')?.addEventListener('click', () => startProject(r.text, u, team));
+    panel.querySelector('[data-dsc-plan]')?.addEventListener('click', () => {
+      recordStep({ aspiration: r.text, kind: 'start', id: `start:${Date.now()}`, title: r.text, action: 'Started a plan with the people found' });
+      const plan = CI().teamPlan(r.text, team);
+      close();
+      window.MobileTaskAssistance?.openObjective?.(r.text, { plan });
+    });
+  }
+
+  // The strongest possibility, first.
+  function heroHTML(lead, team, ai) {
+    const r = session.reflection;
+    const geminiShapes = ai ? ai.approaches.map(item => item.title).slice(0, 3) : [];
+    if (lead.kind === 'build') {
+      return `<section class="dsc-hero" aria-labelledby="dsc-hero-title"><span class="dsc-hero-kicker">Strongest possibility</span>
+        <h2 class="dsc-hero-title" id="dsc-hero-title">Build on something already happening</h2>
+        <div data-dsc-hero-card>${cardsHTML([lead.item])}</div>
+        ${lead.helpers.length ? `<p class="dsc-note">And bring in ${lead.helpers.map(h => `<strong>${esc(h.name)}</strong> (${esc(h.role.label.toLowerCase())})`).join(' and ')}, below.</p>` : ''}
+      </section>`;
+    }
+    const roles = [...team.members.map(m => ({ label: m.role.label, who: m.name })), ...team.gaps.map(g => ({ label: g.label, who: null }))];
+    const plan = window.MobileTaskAssistance?.openObjective && CI();
+    return `<section class="dsc-hero" aria-labelledby="dsc-hero-title"><span class="dsc-hero-kicker">Strongest possibility</span>
+      <h2 class="dsc-hero-title" id="dsc-hero-title">Nothing here does this yet. You could start it.</h2>
+      <p class="dsc-note">Your idea: “${esc(r.text)}”</p>
+      ${roles.length ? `<ul class="dsc-hero-roles" aria-label="What it would take, and who could help">${roles.map(item => `<li><span>${esc(item.label)}</span><strong class="${item.who ? '' : 'dsc-gap'}">${item.who ? esc(item.who) : 'No one yet'}</strong></li>`).join('')}</ul>` : ''}
+      ${geminiShapes.length ? `<p class="dsc-fine"><span class="dsc-ai-tag">Idea from Gemini</span> Shapes it could take, still to be tested: ${geminiShapes.map(esc).join(' · ')}</p>` : ''}
+      <div class="dsc-hero-actions">
+        <button type="button" class="dsc-primary" data-dsc-start-project>Start it as a project</button>
+        ${plan ? '<button type="button" class="dsc-secondary" data-dsc-plan>Plan it step by step</button>' : ''}
+      </div>
+      <p class="dsc-fine">Starting a project opens the form with your words filled in. Nothing is created until you press Create.</p>
+    </section>`;
+  }
+
+  const EVIDENCE_ORDER = { participation: 0, endorsed: 1, declared: 2, organization: 3, topic: 4, connected: 5 };
+  function personHTML(member, index) {
+    const evidence = member.evidence.slice().sort((a, b) => EVIDENCE_ORDER[a.kind] - EVIDENCE_ORDER[b.kind]);
+    const state = session.data?.requested?.get(member.id);
+    return `<li class="dsc-person" data-dsc-person="${index}">
+      <span class="dsc-kind">${esc(member.role.label)}</span>
+      <strong class="dsc-card-title">${esc(member.name)}</strong>
+      <p class="dsc-gives">Could bring: ${esc(member.role.gives)}</p>
+      <ul class="dsc-why" aria-label="Why them">${evidence.map(item => `<li class="dsc-ev-${esc(item.kind)}">${esc(item.text)}</li>`).join('')}</ul>
+      ${member.shared ? `<p class="dsc-fine">You both take part in “${esc(member.shared)}”.</p>` : ''}
+      ${member.alternates.length ? `<p class="dsc-fine">Also could help: ${member.alternates.map(esc).join(', ')}</p>` : ''}
+      <div class="dsc-actions">${member.connected
+        ? '<button type="button" class="dsc-primary" data-dsc-message>Message</button>'
+        : state === 'pending' ? '<p class="dsc-state">Connection request sent · they can accept or decline</p>'
+        : state === 'accepted' ? '<button type="button" class="dsc-primary" data-dsc-message>Message</button>'
+        : '<button type="button" class="dsc-primary" data-dsc-connect>Ask to connect</button>'}
+        <button type="button" class="dsc-secondary" data-dsc-profile-view>View profile</button></div>
+      <div data-dsc-composer></div>
+      <p class="dsc-result" role="status"></p>
+    </li>`;
+  }
+
+  function bindPerson(row, member) {
+    const r = session.reflection;
+    const base = { aspiration: r.text, kind: 'person', id: `person:${member.id}`, title: member.name, entityId: member.id };
+    row.querySelector('[data-dsc-profile-view]')?.addEventListener('click', () => view({ kind: 'person', entityId: member.id, title: member.name }));
+    row.querySelector('[data-dsc-message]')?.addEventListener('click', () => {
+      recordStep({ ...base, action: 'Messaged them' });
+      close();
+      window.AppNav?.go?.('inbox');
+      setTimeout(() => window.MessagingModule?.startConversationWith?.(member.id), 300);
+    });
+    row.querySelector('[data-dsc-connect]')?.addEventListener('click', () => {
+      // The member sees and edits exactly what the other person will read.
+      const about = member.skill ? `you list ${member.skill}` : member.evidence.find(e => e.kind === 'organization')?.text.replace(/^Member of/, 'you’re part of') || 'your experience fits';
+      const note = `Hi, I’m working on: “${r.text.slice(0, 200)}”. I found you through Discover because ${about}, and I think you could help with ${member.role.label.toLowerCase()}. Would you be open to connecting?`;
+      const slot = row.querySelector('[data-dsc-composer]');
+      slot.innerHTML = `<label class="dsc-composer"><span>Your note. They’ll see it with your request, and can accept or decline.</span>
+        <textarea rows="4" maxlength="500" data-dsc-note>${esc(note)}</textarea></label>
+        <div class="dsc-actions"><button type="button" class="dsc-primary" data-dsc-send>Send request</button><button type="button" class="dsc-secondary" data-dsc-cancel>Cancel</button></div>`;
+      slot.querySelector('[data-dsc-note]').focus();
+      slot.querySelector('[data-dsc-cancel]').addEventListener('click', () => { slot.innerHTML = ''; });
+      slot.querySelector('[data-dsc-send]').addEventListener('click', async (event) => {
+        const origin = session;
+        const result = row.querySelector('.dsc-result');
+        const text = slot.querySelector('[data-dsc-note]').value.replace(/\s+/g, ' ').trim().slice(0, 500);
+        if (!text) return;
+        event.currentTarget.disabled = true;
+        result.textContent = 'Sending…';
+        const outcome = await requestConnection(member.id, text, member.role.label);
+        if (outcome === 'sent' || outcome === 'exists') {
+          origin.data?.requested?.set(member.id, 'pending');
+          if (outcome === 'sent') recordStep({ ...base, action: 'Asked to connect' });
+        }
+        if (session !== origin || !document.contains(row)) return;
+        slot.innerHTML = '';
+        if (outcome === 'sent') row.querySelector('.dsc-actions').innerHTML = '<p class="dsc-state">Connection request sent · they can accept or decline</p><button type="button" class="dsc-secondary" data-dsc-profile-view>View profile</button>';
+        else if (outcome === 'exists') row.querySelector('.dsc-actions').innerHTML = '<p class="dsc-state">You’ve already asked to connect</p><button type="button" class="dsc-secondary" data-dsc-profile-view>View profile</button>';
+        row.querySelector('[data-dsc-profile-view]')?.addEventListener('click', () => view({ kind: 'person', entityId: member.id, title: member.name }));
+        result.textContent = outcome === 'failed' ? 'That didn’t go through. Check your connection and try again.' : '';
+      });
+    });
+  }
+
+  // A connection request with the member's note, through the same
+  // collaboration-invitation fields the app already shows to recipients.
+  async function requestConnection(toId, note, roleLabel) {
+    const client = window.supabase;
+    const me = profile();
+    if (!client || !me?.id || String(me.id) === String(toId)) return 'failed';
+    try {
+      const { error } = await client.from('connections').insert({
+        from_user_id: me.id, to_user_id: toId, status: 'pending', type: 'collaborator',
+        context_type: 'collaboration_concierge', context_reason: note, context_prompt: `Could help with ${roleLabel.toLowerCase()}`.slice(0, 500), context_status: 'pending',
+      });
+      if (!error) { window.Telemetry?.logEvent?.('connection_requested', { entityType: 'person', entityId: toId }); return 'sent'; }
+      return error.code === '23505' ? 'exists' : 'failed';
+    } catch (_) { return 'failed'; }
+  }
+
+  // Opens the app's own project form with the member's words; nothing is
+  // created until they press Create.
+  async function startProject(text, u, team) {
+    const skills = [...new Set([...team.gaps, ...team.members.map(m => m.role)].map(item => (CI().ROLES.find(r => r.key === item.key)?.skills || [])[0]).filter(Boolean))];
+    const title = text.length <= 60 ? text : `${text.slice(0, 60).replace(/\s+\S*$/, '')}…`;
+    close();
+    try {
+      await window.openProjectsModal?.();
+      await window.showCreateProjectForm?.();
+    } catch (_) { /* the form may not be available */ }
+    const fill = (id, value) => { const el = document.getElementById(id); if (el && !el.value) { el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); } };
+    fill('project-name', title);
+    fill('project-description', text);
+    fill('project-skills', skills.join(', '));
+    document.getElementById('project-name')?.focus?.();
   }
 
   const shortDate = (value) => {
@@ -771,6 +1030,25 @@
 
   const realCount = (approach) => approach.items.filter(item => item.kind !== 'start').length;
 
+  const KIND_LABEL = { pathway: 'Charleston opportunity', project: 'Project', opportunity: 'Opportunity', person: 'Person', start: 'First move' };
+  function cardsHTML(items) {
+    return `<ul class="dsc-cards">${items.map((item, index) => `<li class="dsc-card" data-dsc-card="${index}">
+        <span class="dsc-kind">${esc(KIND_LABEL[item.kind])}</span>
+        <strong class="dsc-card-title">${esc(item.title)}</strong>
+        ${item.why?.length ? `<ul class="dsc-why" aria-label="Why this fits">${item.why.map(line => `<li>${esc(line)}</li>`).join('')}</ul>` : ''}
+        <p class="dsc-source">${esc(sourceLine(item))}</p>
+        <div class="dsc-actions">${actionFor(item)}</div>
+        <p class="dsc-result" role="status"></p>
+      </li>`).join('')}</ul>`;
+  }
+  function bindCards(container, items) {
+    container.querySelectorAll('[data-dsc-card]').forEach(card => {
+      const item = items[Number(card.dataset.dscCard)];
+      card.querySelector('[data-dsc-act]')?.addEventListener('click', event => act(item, card, event));
+      card.querySelector('[data-dsc-view]')?.addEventListener('click', () => view(item));
+    });
+  }
+
   function renderDiscover(approach) {
     session.view = 'discover';
     session.back = renderReframe;
@@ -780,22 +1058,11 @@
       <p class="dsc-lead">${esc(approach.body)}</p>
       ${approach.ai ? `<p class="dsc-note dsc-ai-note"><span class="dsc-ai-tag">Idea from Gemini</span> A good first step: ${esc(approach.firstStep)}</p>
         <p class="dsc-fine">${realCount(approach) ? 'Each listing below is real, and says why it fits.' : 'We didn’t find a listing that clearly fits this idea yet, so we’re not showing any. You can still start with a plan.'}</p>` : ''}
-      <ul class="dsc-cards">${items.map((item, index) => `<li class="dsc-card" data-dsc-card="${index}">
-        <span class="dsc-kind">${esc({ pathway: 'Charleston opportunity', project: 'Project', opportunity: 'Opportunity', person: 'Person', start: 'First move' }[item.kind])}</span>
-        <strong class="dsc-card-title">${esc(item.title)}</strong>
-        ${item.why?.length ? `<ul class="dsc-why" aria-label="Why this fits">${item.why.map(line => `<li>${esc(line)}</li>`).join('')}</ul>` : ''}
-        <p class="dsc-source">${esc(sourceLine(item))}</p>
-        <div class="dsc-actions">${actionFor(item)}</div>
-        <p class="dsc-result" role="status"></p>
-      </li>`).join('')}</ul>
+      ${cardsHTML(items)}
       ${approach.items.length > items.length ? `<p class="dsc-note">${approach.items.length - items.length} more in Explore.</p>` : ''}
       <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-other>Try a different way in</button></div>`);
     panel.querySelector('[data-dsc-other]').addEventListener('click', renderReframe);
-    panel.querySelectorAll('[data-dsc-card]').forEach(card => {
-      const item = items[Number(card.dataset.dscCard)];
-      card.querySelector('[data-dsc-act]')?.addEventListener('click', event => act(item, card, event));
-      card.querySelector('[data-dsc-view]')?.addEventListener('click', () => view(item));
-    });
+    bindCards(panel.querySelector('.dsc-cards'), items);
   }
 
   function view(item) {
@@ -872,8 +1139,9 @@
   }
 
   function renderAct(item, what, next) {
+    const from = session.view;
     session.view = 'act';
-    session.back = () => renderDiscover(session.approach);
+    session.back = from === 'reframe' || !session.approach ? renderReframe : () => renderDiscover(session.approach);
     const panel = frame(4, 'Done: you took a real step', `
       <div class="dsc-done-card"><span class="dsc-kind">${esc(item.kind === 'pathway' ? 'Charleston opportunity' : item.kind === 'project' ? 'Project' : 'Opportunity')}</span><strong>${esc(item.title)}</strong>${item.org ? `<span>${esc(item.org)}</span>` : ''}</div>
       <p class="dsc-lead">${esc(what)}</p>

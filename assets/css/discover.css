@@ -83,3 +83,30 @@ body.discover-open{overflow:hidden}
 .dsc-areas{margin:.3rem 0}
 .dsc-areas summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:#a7d9ff;font-size:.92rem}
 .dsc-chip[aria-pressed="true"]{background:#43b4e8;color:#03111c;border-color:#43b4e8;font-weight:700}
+
+/* Community intelligence (2026-12-01): What could happen. */
+.dsc-section{margin-top:1.1rem}
+.dsc-hero{margin:.3rem 0 .4rem;padding:1rem;border-radius:16px;border:1px solid rgba(67,180,232,.55);background:linear-gradient(180deg,rgba(67,180,232,.14),rgba(67,180,232,.04))}
+.dsc-hero-kicker{display:inline-block;font-size:.72rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#ffd166}
+.dsc-hero-title{font-size:1.2rem;line-height:1.3;margin:.2rem 0 .4rem}
+.dsc-hero .dsc-cards{margin:.4rem 0}
+.dsc-hero-roles{list-style:none;margin:.4rem 0;padding:0;display:grid;gap:.35rem}
+.dsc-hero-roles li{display:flex;justify-content:space-between;gap:.8rem;padding:.45rem .6rem;border-radius:10px;background:#0b1726;font-size:.92rem}
+.dsc-hero-roles li span{color:#c2cedc}
+.dsc-hero-roles li strong{text-align:right}
+.dsc-hero-roles .dsc-gap{color:#ffb4b4;font-weight:600}
+.dsc-hero-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.dsc-hero-actions .dsc-primary,.dsc-hero-actions .dsc-secondary{width:auto;flex:1 1 11rem}
+.dsc-team,.dsc-orgs{list-style:none;margin:.3rem 0 0;padding:0;display:grid;gap:.7rem}
+.dsc-person,.dsc-org{background:#101d2d;border:1px solid #26384d;border-radius:14px;padding:.8rem .85rem;display:flex;flex-direction:column;gap:.15rem}
+.dsc-person .dsc-actions{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+.dsc-person .dsc-actions .dsc-primary,.dsc-person .dsc-actions .dsc-secondary{width:auto;flex:1 1 9rem;min-height:44px;margin-top:.45rem;padding:.55rem .8rem;font-size:.95rem}
+.dsc-gives{margin:.1rem 0;color:#d3dbe7;font-size:.92rem}
+.dsc-why li.dsc-ev-participation{background:#123a2a;color:#b9f0d3}
+.dsc-why li.dsc-ev-endorsed{background:#2b2a12;color:#f3e7a8}
+.dsc-why-from{color:#9aa8bb;font-size:.82rem;margin-left:.35rem}
+.dsc-needs{list-style:none;margin:.3rem 0;padding:0;display:grid;gap:.35rem}
+.dsc-needs li{display:flex;flex-wrap:wrap;align-items:center;gap:.2rem .4rem}
+.dsc-gaps{margin:.3rem 0 0 1.1rem;padding:0;color:#ffd7d7}
+.dsc-composer{display:flex;flex-direction:column;gap:.35rem;margin-top:.5rem;font-size:.88rem;color:#c2cedc}
+.dsc-composer textarea{width:100%;box-sizing:border-box;background:#0b1726;color:#fff;border:1px solid #46627a;border-radius:10px;padding:.6rem;font:inherit;font-size:16px;line-height:1.4}

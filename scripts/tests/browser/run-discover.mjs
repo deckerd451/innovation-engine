@@ -467,7 +467,7 @@ try {
     o = await overlay();
     const stepsAfter = await evaluate(`window.Discover.readSteps().length`);
     check(lapsed === true && stepsAfter === stepsBefore && !/took a real step/.test(o?.title || ''), `${name}: a lapsed pathway is not followed or recorded at click time`, JSON.stringify({ lapsed, stepsBefore, stepsAfter, title: o?.title }));
-    check(!o?.cards?.length && /Ways you could approach it/.test(o?.title || ''), `${name}: after a lapse it shows what is current now`, o?.title);
+    check(!(o?.cards || []).some(c => /Warehouse food sorting|Pantry helper/.test(c.title)) && /What could happen/.test(o?.title || ''), `${name}: after a lapse it shows what is current now`, o?.title);
     await evaluate(`Date.now = window.__realNow; true`);
     await click('[data-dsc-close]');
 
@@ -496,7 +496,7 @@ try {
     // Nothing real: it says so and offers only a first move, which opens the worksheet.
     o = await discover('quantum chromodynamics lattice');
     o = await toWays();
-    check(/didn’t find anything here that clearly matches/.test(o.text) && o.approaches.length === 1 && /Start/.test(o.approaches[0]),
+    check(/Nothing here does this yet. You could start it./.test(o.text) && o.approaches.length === 1 && /Start/.test(o.approaches[0]),
       `${name}: with nothing real it says so and invents nothing`, JSON.stringify(o.approaches));
     await click('.dsc-approach');
     await waitFor(`document.querySelector('.dsc-overlay .dsc-card')`, 'first move', 5000);
@@ -535,6 +535,67 @@ try {
     o = await toWays();
     check(o.approaches.length > 0, `${name}: and continues to ways in`, JSON.stringify(o.approaches));
     await click('[data-dsc-close]');
+
+    // Acceptance: community intelligence, without Gemini. Newcomers to
+    // Charleston: what it would take, a team of real members by evidence, a
+    // local organization, a gap, a connection request with a note the member
+    // approves, and a project started from their own words.
+    await evaluate(`(() => {
+      const db = window.supabase.__db;
+      for (const t of ['endorsements', 'organizations', 'organization_members', 'project_members', 'connections']) db[t] = db[t] || [];
+      const person = (id, name, skills) => db.community.push({ id, user_id: 'auth-' + id, name, skills, interests: [], bio: '', is_hidden: false });
+      person('nc-olivia', 'Olivia Organizer', ['Community Organizing', 'Event Planning', 'Cooking']);
+      person('nc-owen', 'Owen Other', ['Event Planning']);
+      person('nc-dana', 'Dana Designer', ['UX Design', 'Figma']);
+      person('nc-lena', 'Lena Local', ['Accounting']);
+      db.projects.push({ id: 'p-welcome', title: 'Neighbor welcome nights', description: 'Monthly dinners for newcomers', status: 'active', creator_id: 'nc-owen', required_skills: ['Event Planning'], tags: [] });
+      db.project_members.push({ id: 'pm-olivia', project_id: 'p-welcome', user_id: 'nc-olivia', role: 'member', left_at: null });
+      db.endorsements.push({ id: 'e1', endorsed_community_id: 'nc-olivia', skill: 'Community Organizing' }, { id: 'e2', endorsed_community_id: 'nc-olivia', skill: 'Community Organizing' });
+      db.organizations.push({ id: 'org-nc', name: 'Lowcountry Newcomers Network', description: 'Helping newcomers settle in Charleston', industry: 'Nonprofit', status: 'active' });
+      db.organization_members.push({ id: 'om1', organization_id: 'org-nc', community_id: 'nc-lena', title: 'Volunteer lead', status: 'active' });
+      return true;
+    })()`);
+    const newcomerText = 'I want to help newcomers to Charleston find their place and start contributing';
+    o = await discover(newcomerText);
+    check(/What it would take/.test(o.text) && /Outreach and bringing people in/.test(o.text) && /you said “newcomers”/.test(o.text) && /Who it’s for/.test(o.text) && /Newcomers/.test(o.text),
+      `${name}: newcomers: Reflect shows what it would take and who it’s for, from their words`, o.text.slice(0, 600));
+    o = await toWays();
+    const ci = await callInPage(function () {
+      const root = document.querySelector('.dsc-overlay');
+      const text = (sel) => [...root.querySelectorAll(sel)].map(el => el.innerText.replace(/\s+/g, ' ').trim());
+      return { title: root.querySelector('#dsc-title').textContent, hero: text('.dsc-hero')[0] || '', team: text('.dsc-person'), orgs: text('.dsc-org'), gaps: text('.dsc-gaps li'), headings: text('.dsc-section > .dsc-h2') };
+    });
+    await phoneShot(`community-${name}`).catch(() => {});
+    check(ci.title === 'What could happen' && /Nothing here does this yet. You could start it./.test(ci.hero) && /Organizing and coordinating Olivia O\./.test(ci.hero),
+      `${name}: newcomers: the strongest possibility comes first, with the people who could help`, ci.hero);
+    const olivia = ci.team.find(t => /Olivia O\./.test(t)) || '';
+    check(/Takes part in “Neighbor welcome nights”/.test(olivia) && /Endorsed for Community Organizing by 2 members/.test(olivia) && /Could bring:/.test(olivia) && !ci.team.some(t => /Dana D\./.test(t)),
+      `${name}: newcomers: a real organizer, ranked by participation and endorsements, never a designer`, JSON.stringify(ci.team));
+    check(ci.team.some(t => /Lena L\./.test(t) && /Member of Lowcountry Newcomers Network/.test(t)) && ci.orgs.some(t => /Lowcountry Newcomers Network/.test(t) && /Lena L\. \(Volunteer lead\)/.test(t)),
+      `${name}: newcomers: local knowledge through a real organization and its member`, JSON.stringify([ci.team, ci.orgs]));
+    check(ci.headings.includes('Who could help') && ci.headings.includes('Already happening') && ci.headings.includes('More ways in'), `${name}: newcomers: who could help, what’s already happening, more ways in`, JSON.stringify(ci.headings));
+    // Ask to connect: the member sees and edits the note before anything is sent.
+    await callInPage(function () { const row = [...document.querySelectorAll('.dsc-person')].find(r => /Olivia O\./.test(r.innerText)); row.querySelector('[data-dsc-connect]').click(); return true; });
+    await waitFor(`document.querySelector('.dsc-person [data-dsc-note]')`, 'connection note', 5000);
+    const requestsBefore = await evaluate(`window.supabase.__db.connections.filter(c => c.to_user_id === 'nc-olivia').length`);
+    const note = await callInPage(function () { const t = document.querySelector('.dsc-person [data-dsc-note]'); t.value = t.value + ' Thank you!'; return t.value; });
+    check(requestsBefore === 0 && note.includes(newcomerText) && /help with organizing and coordinating/.test(note), `${name}: newcomers: nothing is sent until the member reviews the note`, note);
+    await click('.dsc-person [data-dsc-send]');
+    await waitFor(`/Connection request sent/.test([...document.querySelectorAll('.dsc-person')].find(r => /Olivia O\./.test(r.innerText))?.innerText || '')`, 'request sent', 5000);
+    const row = await evaluate(`JSON.stringify(window.supabase.__db.connections.filter(c => c.to_user_id === 'nc-olivia').map(c => ({ from: c.from_user_id === window.__fixtureProfile.id, status: c.status, type: c.type, context_type: c.context_type, context_status: c.context_status, reason: c.context_reason })))`);
+    check(row === JSON.stringify([{ from: true, status: 'pending', type: 'collaborator', context_type: 'collaboration_concierge', context_status: 'pending', reason: note.replace(/\s+/g, ' ').trim() }]),
+      `${name}: newcomers: one pending request with exactly the note they approved`, row);
+    check(await evaluate(`window.Discover.readSteps().some(s => s.id === 'person:nc-olivia' && s.action === 'Asked to connect')`), `${name}: newcomers: the request is in Your steps`);
+    // Start it as a project: the form opens with their words; nothing is created.
+    const projectsBefore = await evaluate('window.supabase.__db.projects.length');
+    await click('[data-dsc-start-project]');
+    await sleep(500);
+    const form = await evaluate(`JSON.stringify({ name: document.getElementById('project-name')?.value, description: document.getElementById('project-description')?.value, skills: document.getElementById('project-skills')?.value })`);
+    const parsed = JSON.parse(form);
+    check(parsed.description === newcomerText && newcomerText.startsWith(parsed.name.replace(/…$/, '')) && /community organizing/.test(parsed.skills) && (await evaluate('window.supabase.__db.projects.length')) === projectsBefore,
+      `${name}: newcomers: Start it as a project fills the form with their words and creates nothing`, form);
+    await evaluate(`['project-name','project-description','project-skills'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); window.hideCreateProjectForm?.(); window.closeProjectsModal?.(); true`);
+    await sleep(300);
 
     // Gemini ideas (mocked function; nothing reaches a provider).
     await evaluate(`(() => {
