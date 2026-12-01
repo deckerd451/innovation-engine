@@ -38,6 +38,7 @@
 .ie-login-panel {
   position: relative;
   width: 100%;
+  box-sizing: border-box;
   overflow: hidden;
   padding: 1.4rem;
   border-radius: 22px;
