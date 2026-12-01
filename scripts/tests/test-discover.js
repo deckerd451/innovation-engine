@@ -93,9 +93,12 @@ assert.ok(ways.some(way => way.key === 'start'));
 const none = T.approaches(T.reflect('lattice', []), { pathways: [], projects: [], opportunities: [], people: [] });
 eq(none.map(way => way.key), ['start'], 'with nothing real, only the first move is offered');
 
-// Starting points only come from topics that current pathways actually cover.
-const points = T.startingPoints(current);
-eq(points.map(p => p.label), ['Reading and literacy']);
+// Intention first: an intention outside every area still reflects, with no area.
+const repair = T.reflect('I want to start a repair café where neighbors fix broken things together', []);
+eq([...repair.themes], [], 'no area is assumed');
+assert.ok(repair.terms.includes('repair') && repair.terms.includes('broken'), 'their own words drive matching');
+// One intention can touch several areas at once.
+eq([...T.reflect('Teach kids to grow food in community gardens', []).themes].sort(), ['food', 'green', 'teaching', 'youth']);
 
 // stillCurrent: a row stays current only within its review window, whatever calls it.
 const live = current[0];

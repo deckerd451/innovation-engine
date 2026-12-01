@@ -40,7 +40,7 @@
   const THEMES = [
     { key: 'food', label: 'Food and hunger', words: ['food', 'hunger', 'hungry', 'meal', 'meals', 'cook', 'cooking', 'pantry', 'nutrition', 'groceries', 'feed', 'feeding', 'kitchen'], topics: ['food'], skills: ['cooking', 'nutrition', 'food'] },
     { key: 'animals', label: 'Animals', words: ['animal', 'animals', 'pet', 'pets', 'dog', 'dogs', 'cat', 'cats', 'rescue', 'adoption'], topics: ['animals'], skills: ['animal care', 'veterinary'] },
-    { key: 'housing', label: 'Housing and homelessness', words: ['housing', 'house', 'houses', 'home', 'homes', 'homeless', 'homelessness', 'shelter', 'affordable', 'construction', 'repair', 'repairs'], topics: ['construction', 'community'], skills: ['construction', 'carpentry', 'architecture'] },
+    { key: 'housing', label: 'Housing and homelessness', words: ['housing', 'house', 'houses', 'home', 'homes', 'homeless', 'homelessness', 'shelter', 'affordable', 'construction'], topics: ['construction', 'community'], skills: ['construction', 'carpentry', 'architecture'] },
     { key: 'reading', label: 'Reading and literacy', words: ['read', 'reading', 'book', 'books', 'literacy', 'library', 'libraries', 'writing'], topics: ['literacy'], skills: ['writing', 'editing', 'teaching'] },
     { key: 'history', label: 'History and culture', words: ['history', 'historic', 'museum', 'museums', 'heritage', 'culture', 'cultural', 'art', 'arts'], topics: ['history', 'education'], skills: ['research', 'history', 'writing'] },
     { key: 'youth', label: 'Children and young people', words: ['kids', 'children', 'child', 'youth', 'students', 'student', 'school', 'schools', 'teens', 'foster'], topics: ['community', 'education'], skills: ['teaching', 'mentoring', 'tutoring'] },
@@ -471,29 +471,17 @@
     return panel;
   }
 
-  // Starting points come from what is really on offer now: the topics of
-  // current pathways and of open projects' listed needs.
-  function startingPoints(pathways) {
-    const topics = new Set(pathways.flatMap(row => row.topics));
-    return THEMES.filter(item => item.topics.some(topic => topics.has(topic))).slice(0, 5).map(item => ({
-      label: item.label,
-      text: { food: 'I want to help people get enough to eat', animals: 'I’d like to help animals in need', housing: 'I want to help with housing and homelessness', reading: 'I want to help more people read', history: 'I’d like to help share local history', youth: 'I want to help kids and young people', teaching: 'I’d like to teach or mentor', green: 'I want to help our parks and gardens', events: 'I’d like to help run community events', organizing: 'I want to help an organization run better' }[item.key] || item.label,
-    }));
-  }
-
   function renderListen() {
     session.back = null;
-    const pathways = session.pathways || [];
-    const points = startingPoints(pathways);
-    const panel = frame(0, 'What would you like to change or make possible?', `
-      <p class="dsc-lead">Say it in your own words: a problem you care about, something you want to learn, or something you’d like to start.</p>
+    // The person's own words come first; no topic is needed to begin.
+    const panel = frame(0, 'What would you like to change, create, or make possible?', `
+      <p class="dsc-lead">Big or small, clear or still taking shape, in one area or several. Say it however it comes to you.</p>
       <form class="dsc-listen">
-        <label class="dsc-sr" for="dsc-text">What would you like to change or make possible?</label>
-        <textarea id="dsc-text" rows="3" maxlength="400" placeholder="For example: I want to help kids in my neighborhood read more">${esc(session.text || '')}</textarea>
+        <label class="dsc-sr" for="dsc-text">What would you like to change, create, or make possible?</label>
+        <textarea id="dsc-text" rows="3" maxlength="400" placeholder="For example: I want to start a repair café where neighbors fix things together">${esc(session.text || '')}</textarea>
         <button type="submit" class="dsc-primary">Continue</button>
       </form>
-      ${points.length ? `<p class="dsc-note">Or start from something happening in Charleston now:</p><div class="dsc-chips">${points.map(point => `<button type="button" class="dsc-chip" data-dsc-start="${esc(point.text)}">${esc(point.label)}</button>`).join('')}</div>` : ''}
-      <p class="dsc-fine">What you type stays in this browser. It is only used to find matches here.</p>`);
+      <p class="dsc-fine">What you type stays in this browser unless you choose to get ideas from Gemini.</p>`);
     const input = panel.querySelector('#dsc-text');
     panel.querySelector('form').addEventListener('submit', event => {
       event.preventDefault();
@@ -503,10 +491,6 @@
       session.reflection = reflect(text, profile()?.skills);
       renderReflect();
     });
-    panel.querySelectorAll('[data-dsc-start]').forEach(button => button.addEventListener('click', () => {
-      input.value = button.dataset.dscStart;
-      input.focus();
-    }));
   }
 
   function chip(attrs, label, on, title = '') {
@@ -518,24 +502,29 @@
     const r = session.reflection;
     const unchosen = THEMES.filter(item => !r.themes.includes(item.key));
     const panel = frame(1, 'Here’s what I heard', `
+      <p class="dsc-note">In your words, which is what everything below works from:</p>
       <blockquote class="dsc-quote">“${esc(r.text)}”</blockquote>
       <div data-dsc-ai></div>
-      <p class="dsc-note">Check this before anything is matched. Tap to change or remove anything that’s wrong.</p>
 
-      <h2 class="dsc-h2">Your words</h2>
-      ${r.terms.length ? `<div class="dsc-chips">${r.terms.map(term => chip(`data-dsc-term="${esc(term)}"`, term, true)).join('')}</div>` : '<p class="dsc-note">No specific words to match yet. Choose a topic below.</p>'}
+      <h2 class="dsc-h2">Words to look for</h2>
+      ${r.terms.length ? `<div class="dsc-chips">${r.terms.map(term => chip(`data-dsc-term="${esc(term)}"`, term, true)).join('')}</div>` : ''}
+      <form class="dsc-add-word" data-dsc-add-word><label class="dsc-sr" for="dsc-word">Add a word or idea to look for</label><input id="dsc-word" maxlength="40" autocomplete="off" placeholder="Add a word or idea"><button type="submit" class="dsc-link">Add</button></form>
 
-      <h2 class="dsc-h2">It sounds like it’s about <span class="dsc-tag">suggestion</span></h2>
-      <div class="dsc-chips">${r.themes.map(key => chip(`data-dsc-theme="${esc(key)}"`, theme(key).label, true)).join('')}
-        <label class="dsc-add"><span class="dsc-sr">Add a topic</span><select data-dsc-add-theme><option value="">${r.themes.length ? '+ Add a topic' : 'Choose a topic'}</option>${unchosen.map(item => `<option value="${esc(item.key)}">${esc(item.label)}</option>`).join('')}</select></label></div>
+      <h2 class="dsc-h2">Related areas <span class="dsc-optional">optional</span></h2>
+      ${r.themes.length
+        ? `<p class="dsc-note">Areas your words seem to touch. Keep any that help, turn off any that don’t.</p><div class="dsc-chips">${r.themes.map(key => chip(`data-dsc-theme="${esc(key)}"`, theme(key).label, true)).join('')}</div>`
+        : `<p class="dsc-note">${r.noArea ? 'None of these: fine. We’ll work from your words.' : 'No area needed. We’ll work from your words.'}</p>`}
+      <details class="dsc-areas"><summary>${r.themes.length ? 'Add another area' : 'Pick areas if you’d like'}</summary>
+        <div class="dsc-chips">${unchosen.map(item => chip(`data-dsc-add-theme="${esc(item.key)}"`, item.label, false)).join('')}<button type="button" class="dsc-chip" data-dsc-no-area aria-pressed="${r.noArea ? 'true' : 'false'}">Something else</button></div>
+      </details>
 
-      <h2 class="dsc-h2">What you’d like to do</h2>
+      <h2 class="dsc-h2">What you’d like to do <span class="dsc-optional">optional</span></h2>
       <div class="dsc-chips" role="radiogroup" aria-label="What you’d like to do">${INTENTS.map(item => `<button type="button" class="dsc-chip" role="radio" aria-checked="${r.intent === item.key}" data-dsc-intent="${item.key}">${esc(item.label)}</button>`).join('')}</div>
 
-      <h2 class="dsc-h2">What’s in the way, if anything</h2>
+      <h2 class="dsc-h2">What’s in the way <span class="dsc-optional">optional</span></h2>
       <div class="dsc-chips" role="radiogroup" aria-label="What’s in the way">${OBSTACLES.map(item => `<button type="button" class="dsc-chip" role="radio" aria-checked="${r.obstacle === item.key}" data-dsc-obstacle="${item.key}">${esc(item.label)}</button>`).join('')}</div>
 
-      <h2 class="dsc-h2">What you bring</h2>
+      <h2 class="dsc-h2">What you bring <span class="dsc-optional">optional</span></h2>
       ${r.bring.length ? `<p class="dsc-note">Skills you list on your profile. Turn off any you don’t want to use for this.</p><div class="dsc-chips">${r.bring.map(skill => chip(`data-dsc-bring="${esc(skill)}"`, skill, r.bringOn.includes(skill))).join('')}</div>` : '<p class="dsc-note">You haven’t listed skills yet. That’s fine: you can still find ways to help. <button type="button" class="dsc-link" data-dsc-profile>Add skills to your profile</button></p>'}
 
       <button type="button" class="dsc-primary" data-dsc-next>That’s right, show me ways in</button>`);
@@ -550,8 +539,20 @@
       const key = button.dataset.dscTheme;
       r.themes = button.getAttribute('aria-checked') === 'true' ? [...new Set([...r.themes, key])] : r.themes.filter(item => item !== key);
     }));
-    panel.querySelector('[data-dsc-add-theme]')?.addEventListener('change', event => {
-      if (event.target.value) { r.themes.push(event.target.value); renderReflect(); }
+    panel.querySelectorAll('[data-dsc-add-theme]').forEach(button => button.addEventListener('click', () => {
+      r.themes = [...new Set([...r.themes, button.dataset.dscAddTheme])];
+      r.noArea = false;
+      renderReflect();
+    }));
+    // "Something else": no area fits; matching continues from their words.
+    panel.querySelector('[data-dsc-no-area]')?.addEventListener('click', () => { r.themes = []; r.noArea = true; renderReflect(); });
+    // Their own extra words are added as theirs, never rewritten.
+    panel.querySelector('[data-dsc-add-word]')?.addEventListener('submit', event => {
+      event.preventDefault();
+      const added = keyTerms(event.currentTarget.querySelector('input').value).filter(word => !r.terms.includes(word));
+      r.terms.push(...added);
+      renderReflect();
+      root?.querySelector('#dsc-word')?.focus({ preventScroll: true });
     });
     const radio = (attr, field) => panel.querySelectorAll(`[${attr}]`).forEach(button => button.addEventListener('click', () => {
       const value = button.getAttribute(attr);
@@ -872,5 +873,5 @@
   window.addEventListener('user-logged-out', () => close());
 
   window.Discover = { open, close, readSteps, updateStep, removeStep };
-  window.DiscoverTesting = { stillCurrent, reflect, keyTerms, currentPathways, pathwayMatches, projectMatches, opportunityMatches, peopleMatches, approaches, startingPoints, THEMES };
+  window.DiscoverTesting = { stillCurrent, reflect, keyTerms, currentPathways, pathwayMatches, projectMatches, opportunityMatches, peopleMatches, approaches, THEMES };
 })();
