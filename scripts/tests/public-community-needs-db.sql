@@ -6,11 +6,11 @@ BEGIN IF cond IS NOT TRUE THEN RAISE EXCEPTION 'FAIL: %', msg; END IF; END $$;
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', 'a1000000-0000-0000-0000-000000000001', false);
 INSERT INTO public.community_need_publications
-  (need_title, need_summary, capabilities, status)
+  (need_title, need_summary, capabilities, action_url, status)
 VALUES
   ('Improve neighborhood food access',
    'A local group needs help coordinating reliable food pickup and delivery.',
-   ARRAY['Operations','Volunteer coordination','Service design'], 'draft');
+   ARRAY['Operations','Volunteer coordination','Service design'], 'https://example.org/community-need', 'draft');
 SELECT pg_temp.ok((SELECT count(*) FROM community_need_publications) = 1, 'owner can read own draft');
 RESET ROLE;
 
