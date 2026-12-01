@@ -33,7 +33,7 @@ function setup(over: Partial<Record<string, string | undefined>> = {}, opts: { r
 }
 const request = (body: unknown, auth = "Bearer token") =>
   new Request("https://f.test", { method: "POST", headers: auth ? { Authorization: auth } : {}, body: JSON.stringify(body) });
-const ask = { aspiration: "I want to help kids read. Email me at jo@example.com or 843 555 0100", consent: CONSENT_VERSION };
+const ask = { aspiration: "I want to help kids read. Email me at jo@example.com or 843 555 0100, see www.example.org/kids", consent: CONSENT_VERSION };
 
 Deno.test("fails closed unless enabled, free tier confirmed and a free-text model", async () => {
   for (const over of [{ DISCOVER_AI_ENABLED: undefined }, { DISCOVER_AI_FREE_TIER_CONFIRMED: "false" }, { DISCOVER_GEMINI_MODEL: "gemini-3.1-pro-preview" }, { DISCOVER_GEMINI_MODEL: "gemini-2.5-flash" }, { DISCOVER_GEMINI_MODEL: "gemini-3.5-flash" }, { GEMINI_API_KEY: undefined }]) {
@@ -69,6 +69,7 @@ Deno.test("sends only the minimized aspiration and returns validated suggestions
   deepStrictEqual(body.suggestions.approaches[0].searchTerms, ["literacy", "tutoring"]);
   equal(sent.length, 1);
   ok(!sent[0].body.includes("jo@example.com") && !sent[0].body.includes("555"));
+  ok(!sent[0].body.includes("www.") && !sent[0].body.includes("example.org"));
   ok(!sent[0].body.includes("secret-key"));
   match(sent[0].body, /I want to help kids read/);
 });

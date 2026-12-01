@@ -40,6 +40,7 @@ export function minimize(text: string): string {
   return text
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email removed]")
     .replace(/https?:\/\/\S+/gi, "[link removed]")
+    .replace(/\bwww\.\S+/gi, "[link removed]")
     .replace(/(\+?\d[\d\s().-]{7,}\d)/g, "[number removed]")
     .replace(/\s+/g, " ")
     .trim();
