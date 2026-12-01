@@ -31,6 +31,21 @@ A record can be **context-only**. It's still found and attributed for HPE/HPOE c
 - **Built in:** a past project with the platform's own name, *Innovation Engine*, is context-only. It's prior work worth knowing about, but not something to recommend against the native platform.
 - **By the owner:** the authorization can mark any record context-only, with a reason.
 
+### Where authorization is enforced
+
+| Entry point | Enforcement |
+|---|---|
+| `knowledge.createKnowledge()`: `recommend`, `context`, `payloadForGemini` | Only records an authorization grants. An invalid or unsigned one grants nothing. |
+| `retrieve()`, and so `evaluate()` and every comparison setup | Skips any record without granted reuse rights (`rights.reuse`). |
+| `aiPayload()` | Only records with reuse **and** AI-processing rights, only their authorized fields. It registers each entry it issues. |
+| `enrich.buildRequest('records', …)` | Refuses any entry `aiPayload()` didn't issue, so hand-built or copied entries can't be sent. |
+| `enrich.js` command (`--csv`, `--records`) | Requires `--authorization` and a valid signature. Sends only `aiPayload()`. |
+| `evaluate.js` and `audit-concepts.js` commands | Require `--authorization` and a valid signature. |
+| `enrich.js --queries` | Not applicable: it sends evaluation sentences written for the test, never project records or member data. |
+| `importDevpostCsv()`, `fromEvent()` | Ingestion only. They read and normalize data and attach no rights, so their output can't be reused or sent until it's authorized. |
+
+The synthetic test fixture is authorized the same way, by a signed synthetic authorization. There's no bypass flag.
+
 ## Shared interface (`knowledge.js`): Discover and HPE/HPOE
 
 `createKnowledge({ records, authorization, concepts, nativeProjects })` returns:
@@ -130,17 +145,37 @@ Held-out results, measured before any change prompted by them:
 
 **Every setup here:** attribution 1.0, labelling 1.0, and **0 Gemini requests per query.**
 
+### Concept quality (`audit-concepts.js`)
+
+Recall alone can reward concepts that are wrong. Every Gemini concept is checked against the record's own text:
+
+| Flag | Meaning |
+|---|---|
+| grounded / partly-grounded / inferred | How many of its specific words appear in the record's own text. *Inferred* is plausible but unverified. |
+| `unsupported-claim` | Asserts status, funding, users, awards, partners, a place or an institution that the text never mentions (e.g. "award-winning", "charleston startup"). |
+| `generic` | No specific word ("community platform"). |
+| `low-discrimination` | Fits most records, so it can't tell them apart. |
+| `drift` | Nothing in this record's text supports it, while another record's text does, or another record carries it (e.g. "food rescue" on a flood project). Related records sharing a grounded concept isn't drift. |
+
+Query concepts are checked for `generic` and `unsupported-claim` against the member's own words, so a place they named isn't a claim. Every false positive is attributed to the member's words or to an AI concept alone, noting whether a flagged concept was involved. Concepts are never shown to members as facts, and flagged ones are review material for deciding whether enrichment is good enough to use.
+
 ### Real export (local, owner-run)
 
 1. Put the export somewhere outside the repository.
 2. Write `eval.json` (`[{ id, text, relevant: [record ids], split }]`). Write it **before** looking at results, and keep some queries as held out.
+**Use a separate development key.** Don't use the production credential:
+- **Create a new key in a new project.** In Google AI Studio, choose **Get API key**, then **Create API key in new project**. Keep billing off, so the project stays on the free tier, and confirm the free tier in AI Studio.
+- **Data use:** free-tier inputs may be used by Google to improve its products, so only authorized public fields are sent.
+- **Nothing else changes:** the commands read the model list and timeout from `discover-intelligence` and take the key from `GEMINI_API_KEY`. Production settings aren't touched.
+
 3. Sign `authorization.json`. Start from `draftAuthorization()`, then fill in `authorizedBy`, `authorizedAt` and `basis`, and set the rights.
 4. After approval, generate concepts with exactly two requests:
    ```
    node scripts/external-knowledge/enrich.js --csv export.csv --authorization authorization.json --out concepts.json --approved
    node scripts/external-knowledge/enrich.js --queries eval.json --out query-concepts.json --approved
    ```
-5. Run `node scripts/external-knowledge/evaluate.js --csv export.csv --authorization authorization.json --queries eval.json --native native.json --concepts concepts.json --query-concepts query-concepts.json --split heldout`. It prints aggregates only, including `contextRecall` and `contextRecommended`.
+5. Audit the concepts: `node scripts/external-knowledge/audit-concepts.js --csv export.csv --authorization authorization.json --concepts concepts.json --queries eval.json --query-concepts query-concepts.json`.
+6. Run `node scripts/external-knowledge/evaluate.js --csv export.csv --authorization authorization.json --queries eval.json --native native.json --concepts concepts.json --query-concepts query-concepts.json --split heldout`. It prints aggregates only, including `contextRecall` and `contextRecommended`.
 
 ### Official export (run locally on 2026-12-01; aggregates only)
 
@@ -169,6 +204,14 @@ Held-out results, measured before any change prompted by them:
 - **Native projects don't cover these needs.** Native-only found nothing relevant. Its false positives come from generic words.
 - **Not run: the semantic layer.** It needs 2 Gemini requests (records about 720 tokens, plus the 18 queries), run by the owner after approval. A dry run of the records request confirmed it contains no URLs, emails or phone numbers.
 - **Corpus caveat.** All 5 visible submissions are connection or directory platforms, close to Innovation Engine's own purpose, and one shares its name. This limits how much new ground the current corpus can open for members.
+
+## Toward combinations in HPE/HPOE
+
+The aim is wider than finding a past project. It's helping HPE/HPOE **combine** a member's aspiration and capabilities with community needs, other members' capabilities and what has been tried before, to propose possibilities nobody listed. `context()` provides the historical side in a combinable form:
+- **Attributed records**, each marked recommendation or context, with the reason.
+- **Concepts**, each tied to its grounding: what the record said, and what Gemini read into it, flagged and unverified.
+
+A combination step, not built yet, would join these with HPOE's capability and need structures. For example: *this past project built X, a member lists Y, a current need is Z*, so a possibility is to extend X with Y for Z. It would keep each part's provenance, never assert that a past team is available, and go through the existing HPOE evaluation and release gates. External records stay **inputs to** combinations, never outputs claimed as facts.
 
 ## Event adapters
 

@@ -16,6 +16,7 @@
 // duplicates one is suppressed, never shown beside it.
 
 const { KINDS, canonicalDevpostUrl } = require('./records.js');
+const { reusable } = require('./authorization.js');
 
 const STOP = new Set(['a', 'an', 'the', 'and', 'or', 'but', 'of', 'in', 'on', 'to', 'by', 'at', 'as', 'be', 'is', 'it', 'we', 'me', 'my', 'do', 'so', 'if', 'no', 'up', 'us',
   'for', 'with', 'want', 'would', 'like', 'could', 'should', 'some', 'something', 'more', 'make', 'get', 'have', 'need', 'about', 'around', 'that', 'this', 'what',
@@ -107,6 +108,7 @@ function retrieve(query, { records = [], queryConcepts = [], nativeProjects = []
 
   for (const record of Array.isArray(records) ? records : []) {
     if (!record || !record.id || !record.source?.url) continue;
+    if (!reusable(record)) continue; // authorized for reuse, or never used
     if (record.kind === KINDS.EVENT && !(Date.parse(record.facts?.endsAt) > now)) continue;
     const titleStems = stems(record.title);
     const bodyStems = new Set([...stems(record.summary), ...stems(record.detail), ...record.builtWith.flatMap(tool => [...stems(tool)])]);

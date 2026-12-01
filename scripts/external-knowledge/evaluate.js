@@ -59,7 +59,7 @@ function run(config, query, { records, nativeProjects, queryConcepts, now }) {
   switch (config) {
     case 'native-only': return { items: nativeResults(query.text, nativeProjects), suppressed: [], context: [] };
     case 'lexical-469': {
-      const items = records.filter(r => r.kind === KINDS.HISTORICAL).map(r => ({ id: r.id, title: r.title, summary: r.summary, url: r.source.url }));
+      const items = records.filter(r => r.kind === KINDS.HISTORICAL && r.rights?.reuse === true).map(r => ({ id: r.id, title: r.title, summary: r.summary, url: r.source.url }));
       return { items: baseline469.matchProjects(query.text, items).map(r => ({ id: r.id, kind: KINDS.HISTORICAL, label: 'historical submission', url: r.url, source: 'Devpost' })), suppressed: [], context: [] };
     }
     case 'lexical': { const r = external([], false); return { items: r.results, suppressed: r.suppressed, context: r.context }; }

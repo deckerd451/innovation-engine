@@ -52,6 +52,7 @@ function term(value) {
 const terms = (value, max) => (Array.isArray(value) ? [...new Set(value.map(term).filter(Boolean))].slice(0, max) : []);
 
 const MAX_BATCH = 25;
+const { isAuthorizedPayload } = require('./authorization.js');
 
 // Records: one request. Each item carries a short key, not its URL.
 function recordsPrompt(items) {
@@ -87,6 +88,8 @@ const SCHEMA = {
 
 function buildRequest(kind, entries, model) {
   if (!Array.isArray(entries) || !entries.length) throw new Error('nothing to enrich');
+  // Project records only ever come from aiPayload(): authorized records, authorized fields.
+  if (kind === 'records' && !entries.every(isAuthorizedPayload)) throw new Error('records must come from aiPayload(): only authorized records and fields can be sent');
   if (entries.length > MAX_BATCH) throw new Error(`at most ${MAX_BATCH} per request`);
   const items = entries.map((entry, index) => ({ key: `k${index + 1}`, ...entry }));
   const prompt = kind === 'records' ? recordsPrompt(items) : queriesPrompt(items);
@@ -117,10 +120,6 @@ function parseResponse(response, keys) {
     if (list.length) out[id] = { terms: list };
   }
   return out;
-}
-
-function recordEntries(records) {
-  return records.map(r => ({ id: r.id, title: r.title, summary: r.summary, builtWith: r.builtWith || [] }));
 }
 
 async function run(argv, env = process.env, fetchImpl = globalThis.fetch) {
@@ -182,4 +181,4 @@ if (require.main === module) {
   }, error => { console.error(error.message); process.exitCode = 1; });
 }
 
-module.exports = { providerConfig, term, terms, buildRequest, parseResponse, recordEntries, run, MAX_BATCH };
+module.exports = { providerConfig, term, terms, buildRequest, parseResponse, run, MAX_BATCH };

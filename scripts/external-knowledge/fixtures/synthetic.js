@@ -9,6 +9,7 @@
 // Real-data evaluation: see docs/EXTERNAL_KNOWLEDGE.md.
 
 const { KINDS, makeRecord, withConcepts, fromEvent } = require('../records.js');
+const { applyAuthorization } = require('../authorization.js');
 
 const NOW = Date.parse('2026-12-01T12:00:00Z');
 
@@ -68,7 +69,14 @@ const NATIVE = [
   { id: 'n-mural', title: 'Mural for the rec center', description: 'Painting a mural with neighborhood kids', required_skills: ['Painting'], status: 'open', creator_id: 'someone' },
 ];
 
-const RECORDS = [...HISTORICAL, ...EVENT_RECORDS];
+// The fixture is authorized like any source: a signed (synthetic) authorization.
+const UNAUTHORIZED_RECORDS = [...HISTORICAL, ...EVENT_RECORDS];
+const SYNTHETIC_AUTHORIZATION = Object.freeze({
+  schemaVersion: 1, source: 'Synthetic fixture', authorizedBy: 'Fixture (fictional records)', authorizedAt: '2026-12-01',
+  basis: 'Fictional records written for tests', scope: 'offline-evaluation',
+  records: Object.fromEntries(UNAUTHORIZED_RECORDS.map(r => [r.id, { reuse: true, aiProcessing: true, fields: ['title', 'summary', 'builtWith'] }])),
+});
+const RECORDS = applyAuthorization(UNAUTHORIZED_RECORDS, SYNTHETIC_AUTHORIZATION);
 const id = (slug) => `devpost:https://devpost.com/software/${slug}`;
 const SPRING = EVENTS[0].id, REPAIR = EVENTS[1].id;
 
@@ -101,7 +109,7 @@ const QUERIES = [
 ];
 
 module.exports = {
-  NOW, RECORDS, NATIVE, QUERIES,
+  NOW, RECORDS, UNAUTHORIZED_RECORDS, SYNTHETIC_AUTHORIZATION, NATIVE, QUERIES,
   QUERY_CONCEPTS: Object.fromEntries(QUERIES.map(q => [q.id, q.concepts])),
   DUPLICATE_IDS: [id('garden-share')],
   PAST_EVENT_TITLE: 'Oyster Reef Cleanup Day',
