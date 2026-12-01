@@ -108,10 +108,12 @@ const DEVPOST_COLUMNS = Object.freeze({
   tagline: ['Tagline', 'Elevator Pitch', 'Project Tagline'],
   about: ['About The Project', 'About the project', 'Description', 'Project Description', 'Summary'],
   builtWith: ['Built With', 'Built with', 'Technologies'],
-  visibility: ['Gallery Visible', 'Gallery Visibility', 'Visible In Gallery', 'Gallery', 'Visibility', 'Published', 'Status'],
+  visibility: ['Project Status', 'Gallery Visible', 'Gallery Visibility', 'Visible In Gallery', 'Gallery', 'Visibility', 'Published'],
   submittedAt: ['Project Created At', 'Submitted At', 'Created At'],
 });
 const VISIBLE = new Set(['yes', 'true', 'visible', 'published', 'public', 'gallery', 'shown', '1', 'y']);
+// Devpost's own export says "Submitted (Gallery/Visible)" or "Submitted (Hidden)".
+const DEVPOST_VISIBLE = /\(\s*gallery\s*\/\s*visible\s*\)/i;
 
 function pick(row, names) {
   const keys = Object.keys(row);
@@ -126,7 +128,36 @@ function pick(row, names) {
 // blank, unknown or hidden values are excluded (fail closed).
 function devpostVisible(row) {
   const value = pick(row, DEVPOST_COLUMNS.visibility);
-  return typeof value === 'string' && VISIBLE.has(value.trim().toLowerCase());
+  if (typeof value !== 'string') return false;
+  if (/hidden/i.test(value)) return false;
+  return DEVPOST_VISIBLE.test(value) || VISIBLE.has(value.trim().toLowerCase());
+}
+
+// "About the project" is free text that can hold team names, contact
+// details, costs and links. Only the sections that describe what the
+// project is and why are used; when it has no headings, its first
+// paragraph. Team, contact, build, deployment, cost and roadmap sections
+// are never read.
+const KEEP_SECTION = /^(what it does|what does it do|project overview|overview|about|summary|the problem|problem|the challenge|inspiration|why it matters|impact|impact and feasibility|the idea)\b/i;
+function heading(line) {
+  const m = line.match(/^\s*#{1,6}\s*(.+?)\s*#*\s*$/) || line.match(/^\s*[-*]?\s*\*\*(.+?)\*\*\s*:?\s*$/);
+  return m ? m[1].replace(/[^\p{L}\p{N}' ]+/gu, ' ').replace(/\s+/g, ' ').trim() : null;
+}
+function describingText(about) {
+  const lines = String(about || '').replace(/\r\n?/g, '\n').split('\n');
+  const sections = [];
+  let current = { title: null, lines: [] };
+  for (const line of lines) {
+    const title = heading(line);
+    if (title !== null) { sections.push(current); current = { title, lines: [] }; } else current.lines.push(line);
+  }
+  sections.push(current);
+  const kept = sections.filter(sec => sec.title && KEEP_SECTION.test(sec.title.replace(/^(the )?problem .*/i, 'problem')));
+  // Describing sections first ("what it does"), then why.
+  kept.sort((a, b) => Number(/inspiration|why|impact/i.test(a.title)) - Number(/inspiration|why|impact/i.test(b.title)));
+  if (kept.length) return kept.map(sec => sec.lines.join('\n').trim()).filter(Boolean).join('\n\n');
+  if (sections.some(sec => sec.title)) return (sections[0].lines.join('\n').trim().split(/\n\s*\n/)[0] || '');
+  return String(about || '').trim().split(/\n\s*\n/)[0] || '';
 }
 
 function fromDevpostRow(row, { gallery = 'CharlestonHacks Devpost' } = {}) {
@@ -134,8 +165,8 @@ function fromDevpostRow(row, { gallery = 'CharlestonHacks Devpost' } = {}) {
   const title = plain(pick(row, DEVPOST_COLUMNS.title), 120);
   const url = canonicalDevpostUrl(pick(row, DEVPOST_COLUMNS.url));
   const tagline = scrubContacts(plain(pick(row, DEVPOST_COLUMNS.tagline), 200));
-  const about = scrubContacts(plain(pick(row, DEVPOST_COLUMNS.about), 1200));
-  const summary = tagline || about;
+  const about = scrubContacts(plain(describingText(pick(row, DEVPOST_COLUMNS.about)), 700));
+  const summary = tagline || plain(about, 320);
   if (!title || !url || !summary) return null;
   const builtWith = [...new Set(String(pick(row, DEVPOST_COLUMNS.builtWith) || '').split(/[,;\n]/)
     .map(item => plain(item, 40).toLowerCase()).filter(item => item && /^[a-z0-9][a-z0-9 .+#/-]*$/.test(item)))].slice(0, 12);
@@ -145,7 +176,7 @@ function fromDevpostRow(row, { gallery = 'CharlestonHacks Devpost' } = {}) {
     id: `devpost:${url}`,
     title,
     summary,
-    detail: tagline && about && about !== tagline ? about : '',
+    detail: about && about !== summary ? about : '',
     builtWith,
     source: { name: gallery, url },
     facts: { submittedAt: Number.isFinite(submitted) ? new Date(submitted).toISOString() : null },
@@ -248,6 +279,6 @@ function attachConcepts(records, cache) {
 module.exports = {
   KINDS, LABELS, DEVPOST_COLUMNS, EVENT_SOURCES,
   plain, scrubContacts, canonicalDevpostUrl, canonicalEventUrl,
-  parseCsv, devpostVisible, fromDevpostRow, importDevpostCsv, fromEvent,
+  parseCsv, devpostVisible, describingText, fromDevpostRow, importDevpostCsv, fromEvent,
   makeRecord, withConcepts, attachConcepts,
 };

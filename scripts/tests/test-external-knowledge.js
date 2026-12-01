@@ -43,6 +43,25 @@ assert.equal(R.canonicalDevpostUrl('https://user:pw@devpost.com/software/x'), nu
 assert.equal(R.canonicalDevpostUrl('https://unknown.devpost.com/submissions/1-x'), null);
 assert.equal(R.canonicalDevpostUrl('https://innovation-engine.devpost.com/admin/1'), null);
 
+// Devpost's real export format: "Project Status" visibility, and free-text
+// "About The Project" with team, contact and cost sections (synthetic rows).
+const devpostExport = [
+  'Project Title,Submission Url,Project Status,Judging Status,About The Project,Built With,Team Colleges/Universities,Additional Team Member Count',
+  '"Pantry Path","https://innovation-engine.devpost.com/submissions/100-pantry-path","Submitted (Gallery/Visible)",Judge,"## Inspiration\n\nWe saw long lines at food pantries.\n\n## What it does\n\nShows which pantries are open now and what they need.\n\n## Team Members\n\n- **Ann Example** – Frontend\n\n## How we built it\n\nMet with Pat Example to define needs. Contact pat@example.org or 843-555-0199.\n\n## Costs\n\n$5 per month",react,Example University,2',
+  '"Quiet One","https://innovation-engine.devpost.com/submissions/101-quiet-one","Submitted (Hidden)",Don\'t judge,"## What it does\n\nSecret thing",python,Other University,0',
+  '"Plain","https://innovation-engine.devpost.com/submissions/102-plain","Submitted (Gallery/Visible)",Judge,"A neighborhood tool lending app for borrowing ladders and drills.\n\nWe are three students. Email us at team@example.org",vue,,1',
+  '"Odd","https://innovation-engine.devpost.com/submissions/103-odd","Draft",Judge,"## What it does\n\nUnfinished",,,0',
+].join('\n');
+const exported = R.importDevpostCsv(devpostExport);
+assert.deepEqual(plainObj(exported.counts), { rows: 4, hidden: 2, invalid: 0, duplicate: 0, imported: 2 }, 'only "Submitted (Gallery/Visible)" rows are imported');
+const pantry = exported.records.find(r => r.title === 'Pantry Path');
+assert.match(pantry.summary, /^Shows which pantries are open now and what they need\. We saw long lines at food pantries\.$/, 'what it does first, then why');
+const exportedText = JSON.stringify(exported.records);
+for (const leaked of ['Ann Example', 'Pat Example', 'pat@example.org', '843-555', '$5', 'Example University', 'Secret thing', 'Quiet One', 'Unfinished', 'team@example.org', 'three students']) {
+  assert.ok(!exportedText.includes(leaked), `never in a record: ${leaked}`);
+}
+assert.equal(exported.records.find(r => r.title === 'Plain').summary, 'A neighborhood tool lending app for borrowing ladders and drills.', 'without headings, the first paragraph only');
+
 // ---------------------------------------------------------------- events
 const now = F.NOW;
 assert.ok(!F.RECORDS.some(r => r.title === F.PAST_EVENT_TITLE), 'past events are never imported');

@@ -18,7 +18,8 @@
 // free-tier inputs to improve its products).
 //
 //   GEMINI_API_KEY=... DISCOVER_GEMINI_MODEL=gemini-3.1-flash-lite \
-//     node scripts/external-knowledge/enrich.js --records records.json --out concepts.json --approved
+//     node scripts/external-knowledge/enrich.js --csv export.csv --out concepts.json --approved
+//   (--csv imports through records.js: gallery-visible rows and describing sections only)
 //   ... --queries queries.json --out query-concepts.json --approved   (evaluation only)
 
 const fs = require('node:fs');
@@ -124,9 +125,10 @@ async function run(argv, env = process.env, fetchImpl = globalThis.fetch) {
   const out = arg('--out');
   if (!out) throw new Error('--out is required');
   let kind, entries;
-  if (arg('--records')) { kind = 'records'; entries = recordEntries(JSON.parse(fs.readFileSync(arg('--records'), 'utf8'))); }
+  if (arg('--csv')) { kind = 'records'; entries = recordEntries(require('./records.js').importDevpostCsv(fs.readFileSync(arg('--csv'), 'utf8')).records); }
+  else if (arg('--records')) { kind = 'records'; entries = recordEntries(JSON.parse(fs.readFileSync(arg('--records'), 'utf8'))); }
   else if (arg('--queries')) { kind = 'queries'; entries = JSON.parse(fs.readFileSync(arg('--queries'), 'utf8')).map(q => ({ id: q.id, text: String(q.text || '').slice(0, 400) })); }
-  else throw new Error('--records or --queries is required');
+  else throw new Error('--csv, --records or --queries is required');
   const request = buildRequest(kind, entries, model);
   const started = Date.now();
   const response = await fetchImpl(request.url, {

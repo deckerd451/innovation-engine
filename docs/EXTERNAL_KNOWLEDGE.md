@@ -10,7 +10,7 @@ Make Charleston's past innovations and upcoming events useful when a member desc
 
 | Source | Kind | Status |
 |---|---|---|
-| CharlestonHacks Devpost gallery export (owner-provided CSV) | `historical-project` | Import implemented. Only gallery-visible rows are imported; hidden, blank or unknown visibility is excluded (fail closed). The export is never committed. |
+| CharlestonHacks Devpost gallery export (owner-provided CSV) | `historical-project` | Import implemented and checked on the official export (9 rows: 5 `Submitted (Gallery/Visible)` imported, 4 `Submitted (Hidden)` excluded). Any other status is excluded (fail closed). The export is never committed. |
 | Upcoming CharlestonHacks events | `upcoming-event` | Record shape and rules implemented. **No authorized source exists in this repository.** |
 | Nearify events | `upcoming-event` | Same as above. PR #437 covers event *presence*, not event listings. Nearify's tables here hold presence and peers, not events. |
 
@@ -24,7 +24,8 @@ Each record holds:
 - `concepts`: `null`, or `{ terms, generatedBy, model, generatedAt, verified: false }`.
 
 **Import safety:**
-- Only an allowlist of columns is ever read: title, URL, tagline, about, built with, visibility and created-at. Names, emails, schools and team fields are ignored and never copied.
+- Only an allowlist of columns is ever read: title, URL, tagline, about, built with, project status and created-at. Names, emails, schools and team fields are ignored and never copied.
+- **"About the project" is free text, and can hold personal details even in an export described as without PII.** The official one includes a contact email and phone number in one visible project, and team members' names in another. Only its describing sections are used: what it does, overview, the problem, inspiration and impact. Without headings, only the first paragraph is used. Team, contact, build, deployment, cost and roadmap sections are never read. On the official export, none of its emails, phone number, team names, other people's names or colleges reach a record, and neither do any hidden project's details.
 - Descriptions are untrusted text. Markup, markdown link targets, control characters, emails and phone numbers are stripped, and the text is bounded. Instructions inside them stay inert data.
 - Devpost URLs must be `devpost.com/software/<slug>` or `innovation-engine.devpost.com/submissions/<n>-<slug>`, from #469. They are lowercased, with query and hash dropped, and duplicates collapse to one record.
 - Events must be https, on a host the source may use, with a valid start and end. An event that has ended is never imported or offered.
@@ -111,6 +112,34 @@ Held-out results, measured before any change prompted by them:
    node scripts/external-knowledge/enrich.js --queries eval.json --out query-concepts.json --approved
    ```
 4. Run `node scripts/external-knowledge/evaluate.js --csv export.csv --queries eval.json --concepts concepts.json --query-concepts query-concepts.json --split heldout`. It prints aggregates only.
+
+### Official export (run locally on 2026-12-01; aggregates only)
+
+**Setup:**
+- The 5 gallery-visible submissions.
+- The 4 live native projects, read from production and used locally only.
+- 18 queries written **before** any run, with no access to ChatGPT's queries:
+  - development: 4 direct-topic, 4 natural-language and 2 irrelevant;
+  - held out: 5 natural-language and 3 irrelevant.
+- **No Gemini concepts yet**, so `enriched` here equals `lexical`.
+
+| split | setup | P@1 | precision | recall | false pos. | abstention |
+|---|---|---|---|---|---|---|
+| dev | native-only | 0 | 0 | 0 | 1 | 1 |
+| dev | lexical-469 | 0.75 | 0.857 | 0.75 | 1 | 1 |
+| dev | lexical | 0.75 | 0.857 | 0.75 | 1 | 1 |
+| held out | native-only | 0 | 0 | 0 | 3 | 1 |
+| held out | lexical-469 | 0.6 | 0.5 | 0.6 | 3 | 0.667 |
+| held out | lexical | 0 | — | 0 | 0 | 1 |
+
+**Findings:**
+- **Direct topics work for both matchers.** All 4 direct-topic queries return the intended project first. This confirms #469's report.
+- **Natural language is weak for both.** Both miss 2 of 4 development-set natural-language queries. This confirms the conceptual gap #469 reported.
+- **#469's held-out recall partly rests on coincidence.** One correct match came only from the words "their" and "way". The same rule returns two unrelated projects for "Help people in Charleston".
+- **`lexical` here abstains when only one specific word lands in the description.** It returned no false positives, but also nothing. That's the intended conservative fallback, so recall on natural language has to come from concepts, not a looser keyword threshold.
+- **Native projects don't cover these needs.** Native-only found nothing relevant. Its false positives come from generic words.
+- **Not run: the semantic layer.** It needs 2 Gemini requests (records about 720 tokens, plus the 18 queries), run by the owner after approval. A dry run of the records request confirmed it contains no URLs, emails or phone numbers.
+- **Corpus caveat.** All 5 visible submissions are connection or directory platforms, close to Innovation Engine's own purpose, and one shares its name. This limits how much new ground the current corpus can open for members.
 
 ## Not done, and why
 
