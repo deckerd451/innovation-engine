@@ -13,22 +13,19 @@ CREATE TABLE public.community_need_publications (
     CHECK (array_position(capabilities, NULL) IS NULL),
   action_label text NOT NULL DEFAULT 'Learn more'
     CHECK (char_length(btrim(action_label)) BETWEEN 2 AND 40),
-  action_url text CHECK (action_url IS NULL OR action_url ~ '^https://[^[:space:]]+$'),
+  action_url text NOT NULL CHECK (action_url ~ '^https://[^[:space:]]+$'),
   status text NOT NULL DEFAULT 'draft'
     CHECK (status IN ('draft', 'published', 'withdrawn')),
   published_at timestamptz,
   expires_at timestamptz NOT NULL DEFAULT (now() + interval '30 days'),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CHECK (expires_at > created_at),
   CHECK ((status = 'published') = (published_at IS NOT NULL))
 );
 
 ALTER TABLE public.community_need_publications ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.community_need_publications FROM PUBLIC, anon, authenticated;
 
--- Owners manage only their own authored publication. Publishing is an
--- explicit status change; nothing is copied from private application tables.
 GRANT SELECT ON public.community_need_publications TO authenticated;
 GRANT INSERT (need_title, need_summary, organization_name, capabilities, action_label, action_url, status, expires_at)
   ON public.community_need_publications TO authenticated;
@@ -50,7 +47,7 @@ CREATE POLICY community_need_owner_delete
   ON public.community_need_publications FOR DELETE TO authenticated
   USING (owner_auth_id = (SELECT auth.uid()));
 
--- Public clients receive only the curated fields, never the owner's auth ID.
+-- Public clients receive only curated fields, never the owner's auth ID.
 GRANT SELECT (id, need_title, need_summary, organization_name, capabilities,
   action_label, action_url, status, published_at, expires_at, created_at, updated_at)
   ON public.community_need_publications TO anon;
