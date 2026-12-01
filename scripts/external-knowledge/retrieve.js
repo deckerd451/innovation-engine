@@ -15,7 +15,7 @@
 // Native Innovation Engine projects come first: an external record that
 // duplicates one is suppressed, never shown beside it.
 
-const { KINDS } = require('./records.js');
+const { KINDS, canonicalDevpostUrl } = require('./records.js');
 
 const STOP = new Set(['a', 'an', 'the', 'and', 'or', 'but', 'of', 'in', 'on', 'to', 'by', 'at', 'as', 'be', 'is', 'it', 'we', 'me', 'my', 'do', 'so', 'if', 'no', 'up', 'us',
   'for', 'with', 'want', 'would', 'like', 'could', 'should', 'some', 'something', 'more', 'make', 'get', 'have', 'need', 'about', 'around', 'that', 'this', 'what',
@@ -56,7 +56,8 @@ const specific = (word) => !BROAD.has(word) && !BROAD.has(stem(word));
 const phraseKey = (text) => words(text).map(stem).join(' ');
 
 // A concept matches a record when the whole phrase appears in its text or
-// equals one of its concepts; single broad words never do.
+// equals one of its concepts. It must contain at least one specific word:
+// "community app" or "local people" are as broad as their words.
 function conceptHits(concepts, haystackStems, recordConcepts) {
   const keys = new Set((recordConcepts || []).map(phraseKey).filter(Boolean));
   const out = [];
@@ -64,7 +65,7 @@ function conceptHits(concepts, haystackStems, recordConcepts) {
     const key = phraseKey(concept);
     if (!key) continue;
     const parts = key.split(' ');
-    if (parts.length === 1 && !specific(parts[0])) continue;
+    if (!parts.some(specific)) continue;
     if (keys.has(key) || parts.every(part => haystackStems.has(part))) out.push(concept);
   }
   return out;
@@ -72,14 +73,21 @@ function conceptHits(concepts, haystackStems, recordConcepts) {
 
 const normTitle = (text) => words(text).map(stem).join(' ');
 
+// Devpost pages a native project names, canonicalised exactly as records are,
+// so /software/tidewatch-v2 is never mistaken for /software/tidewatch.
+const DEVPOST_LINK = /(?:https?:\/\/)?(?:innovation-engine\.)?devpost\.com\/(?:software|submissions)\/[a-z0-9_-]+/gi;
+function linkedPages(project) {
+  const text = `${project.description || ''} ${project.website || ''}`;
+  return new Set((text.match(DEVPOST_LINK) || []).map(link => canonicalDevpostUrl(/^https?:/i.test(link) ? link.replace(/^http:/i, 'https:') : `https://${link}`)).filter(Boolean));
+}
+
 // An external record duplicates a native project when the native project
 // names its exact page, or their titles are the same once normalised.
 function duplicateOf(record, nativeProjects) {
   const title = normTitle(record.title);
   for (const project of nativeProjects || []) {
     if (!project) continue;
-    const text = `${project.description || ''} ${project.website || ''}`.toLowerCase();
-    if (record.source?.url && text.includes(record.source.url.replace(/^https:\/\//, ''))) return project;
+    if (record.source?.url && linkedPages(project).has(record.source.url)) return project;
     if (title && normTitle(project.title) === title) return project;
   }
   return null;

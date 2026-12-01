@@ -74,11 +74,21 @@ assert.equal(hungry.results[0].title, 'PlateFull');
 assert.ok(hungry.results[0].why.some(w => w.basis === 'ai-concept' && /suggested by Gemini, not verified/.test(w.text)), 'AI-derived reasons are marked unverified');
 // A single broad concept never matches.
 assert.ok(ask('Something for everyone', { queryConcepts: ['community'] }).abstained);
+// Nor does a multi-word concept made only of broad words (review on #470).
+const broadRecord = R.makeRecord({ kind: R.KINDS.HISTORICAL, id: 'devpost:https://devpost.com/software/broad', title: 'Hub', summary: 'A community app for local people', builtWith: [], source: { name: 'Devpost', url: 'https://devpost.com/software/broad' }, facts: {} });
+assert.ok(retrieve('Help people in Charleston', { records: [broadRecord], queryConcepts: ['community app', 'local people'], now }).abstained, 'broad multi-word concepts cannot bypass abstention');
+assert.equal(retrieve('Flood help', { records: F.RECORDS, queryConcepts: ['flood monitoring'], now }).results[0]?.title, 'TideWatch', 'a concept with one specific word still counts');
 // Duplicates of native projects are suppressed, native first.
 const garden = ask('Start a garden where neighbors can grow vegetables', { queryConcepts: F.QUERY_CONCEPTS.q9 });
 assert.ok(!garden.results.some(r => r.title === 'Garden Share'), 'external duplicate of a native project is not shown');
 assert.deepEqual(plainObj(garden.suppressed), [{ id: 'devpost:https://devpost.com/software/garden-share', reason: 'duplicates-native-project', nativeId: 'n-garden' }]);
 assert.ok(ask('Start a garden where neighbors can grow vegetables', { queryConcepts: F.QUERY_CONCEPTS.q9, nativeProjects: [{ id: 'n9', title: 'Other', description: 'see devpost.com/software/garden-share' }] }).suppressed.length === 1, 'a native project linking the page is a duplicate too');
+// Exact pages only: a different slug sharing a prefix is not the same project (review on #470).
+const { duplicateOf } = require('../external-knowledge/retrieve.js');
+const tideRecord = F.RECORDS.find(r => r.title === 'TideWatch');
+assert.equal(duplicateOf(tideRecord, [{ id: 'n10', title: 'Different', website: 'https://devpost.com/software/tidewatch-v2' }]), null, 'tidewatch-v2 is not tidewatch');
+assert.equal(duplicateOf(tideRecord, [{ id: 'n11', title: 'Different', website: 'https://devpost.com/software/TideWatch/?ref=1' }])?.id, 'n11', 'the same page, written differently, is');
+assert.equal(duplicateOf(tideRecord, [{ id: 'n12', title: 'Different', description: 'Was http://devpost.com/software/tidewatch.' }])?.id, 'n12');
 // Events: only while upcoming; at most one; historical capped at two.
 const repair = ask('Fix broken lamps and bikes instead of throwing them out', { queryConcepts: F.QUERY_CONCEPTS.q10 });
 assert.deepEqual(repair.results.map(r => r.kind), [R.KINDS.HISTORICAL, R.KINDS.EVENT]);
@@ -146,5 +156,9 @@ const model = [...config.models][0];
     assert.ok(m['native+enriched'].helpedRate > m['native-only'].helpedRate, `${split}: external knowledge helps more queries than native alone`);
   }
   assert.ok(run('dev')['lexical-469'].duplicatesShown + run('heldout')['lexical-469'].duplicatesShown > 0, 'the #469 baseline shows a native duplicate (finding)');
+  // Without explicit labels, duplicates are derived from the native projects, so they're still counted (review on #470).
+  const derived = evaluate({ records: F.RECORDS, nativeProjects: F.NATIVE, queries: F.QUERIES, queryConcepts: F.QUERY_CONCEPTS, now: F.NOW });
+  const labelled = evaluate({ records: F.RECORDS, nativeProjects: F.NATIVE, queries: F.QUERIES, queryConcepts: F.QUERY_CONCEPTS, now: F.NOW, duplicateIds: F.DUPLICATE_IDS });
+  assert.ok(derived['lexical-469'].duplicatesShown > 0 && derived['lexical-469'].duplicatesShown === labelled['lexical-469'].duplicatesShown, 'derived duplicate labels match the explicit ones');
   console.log('external knowledge: ok');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -24,7 +24,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { KINDS, LABELS, importDevpostCsv, attachConcepts, canonicalDevpostUrl } = require('./records.js');
-const { retrieve } = require('./retrieve.js');
+const { retrieve, duplicateOf } = require('./retrieve.js');
 const baseline469 = require('./baseline-lexical-469.js');
 
 // Discover's real native matcher, loaded from the app's own file.
@@ -75,9 +75,12 @@ const ratio = (a, b) => (b ? Math.round((a / b) * 1000) / 1000 : null);
 
 // queries: [{ id, text, relevant: [ids], split: 'dev'|'heldout' }]; relevant
 // [] means nothing should be offered (abstention expected).
-function evaluate({ records, nativeProjects = [], queries, queryConcepts = {}, now = Date.now(), duplicateIds = [], split = null }) {
+// duplicateIds: external records that duplicate a native project. When not
+// given, they are derived from nativeProjects with the same rule retrieval
+// uses, so a setup that shows one is always counted.
+function evaluate({ records, nativeProjects = [], queries, queryConcepts = {}, now = Date.now(), duplicateIds = null, split = null }) {
   const set = split ? queries.filter(q => q.split === split) : queries;
-  const dupes = new Set(duplicateIds);
+  const dupes = new Set(duplicateIds || records.filter(r => r.kind === KINDS.HISTORICAL && duplicateOf(r, nativeProjects)).map(r => r.id));
   const report = {};
   for (const config of CONFIGS) {
     const m = { queries: set.length, answerable: 0, top1: 0, returned: 0, relevantReturned: 0, relevantTotal: 0, falsePositives: 0, falseNegatives: 0,
@@ -137,7 +140,7 @@ if (require.main === module) {
   const argv = process.argv.slice(2);
   const arg = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
   try {
-    if (!arg('--csv') || !arg('--queries')) throw new Error('usage: --csv export.csv --queries eval.json [--concepts c.json] [--query-concepts q.json] [--native native.json] [--split dev|heldout]');
+    if (!arg('--csv') || !arg('--queries')) throw new Error('usage: --csv export.csv --queries eval.json [--concepts c.json] [--query-concepts q.json] [--native native.json] [--duplicates ids.json] [--split dev|heldout]');
     const { records: imported, counts } = importDevpostCsv(fs.readFileSync(arg('--csv'), 'utf8'));
     const cache = arg('--concepts') ? JSON.parse(fs.readFileSync(arg('--concepts'), 'utf8')) : null;
     const records = cache ? attachConcepts(imported, cache) : imported;
@@ -145,9 +148,13 @@ if (require.main === module) {
     const queryConcepts = Object.fromEntries(Object.entries(qcache?.records || {}).map(([id, v]) => [id, v.terms]));
     const nativeProjects = arg('--native') ? JSON.parse(fs.readFileSync(arg('--native'), 'utf8')) : [];
     const queries = JSON.parse(fs.readFileSync(arg('--queries'), 'utf8'));
+    // Explicit labels (a JSON array of record ids) add to those derived from --native.
+    const extra = arg('--duplicates') ? JSON.parse(fs.readFileSync(arg('--duplicates'), 'utf8')) : [];
+    const duplicateIds = [...new Set([...records.filter(r => r.kind === KINDS.HISTORICAL && duplicateOf(r, nativeProjects)).map(r => r.id), ...extra])];
+    if (!nativeProjects.length && !extra.length) console.log('Note: no --native projects or --duplicates labels, so duplicate suppression is not measured.');
     console.log(`Import: ${counts.rows} rows, ${counts.imported} imported, ${counts.hidden} not gallery-visible (excluded), ${counts.invalid} invalid, ${counts.duplicate} duplicate.`);
     console.log(`Concepts: records ${cache ? `${Object.keys(cache.records || {}).length} (${cache.model}, ${cache.requests} request)` : 'none'}; queries ${qcache ? `${Object.keys(qcache.records || {}).length} (${qcache.requests} request)` : 'none'}.`);
-    console.log(table(evaluate({ records, nativeProjects, queries, queryConcepts, split: arg('--split') })));
+    console.log(table(evaluate({ records, nativeProjects, queries, queryConcepts, duplicateIds, split: arg('--split') })));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 
