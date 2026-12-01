@@ -205,7 +205,7 @@ async function handleRecordAction(action, id) {
     const remaining = Math.ceil((Date.parse(data.expires_at) - Date.now()) / 86400000);
     field('cnm-expiry').value = String([14,30,60,90].reduce((best,n)=>Math.abs(n-remaining)<Math.abs(best-remaining)?n:best,30));
     field('cnm-status').textContent = data.status === 'published'
-      ? 'Editing a public listing. Saving changes keeps it public.'
+      ? 'Editing a public listing. Save as draft to remove it from public view, or publish the updated version.'
       : 'Editing a private draft. Choose Preview & publish when ready.';
     updatePreview();
     field('cnm-title').focus();
@@ -224,7 +224,8 @@ async function saveNeed(event) {
   const data = readForm();
   const status = intent === 'publish' ? 'published' : 'draft';
   const statusEl = field('cnm-status');
-  if (data.capabilities.length < 1 || data.capabilities.length > MAX_CAPABILITIES) {
+  const enteredCapabilities = field('cnm-capabilities').value.split(',').map(value => value.trim()).filter(Boolean);
+  if (data.capabilities.length < 1 || enteredCapabilities.length > MAX_CAPABILITIES) {
     statusEl.textContent = 'Add between 1 and 8 capabilities, separated by commas.';
     return;
   }
@@ -236,6 +237,7 @@ async function saveNeed(event) {
     statusEl.textContent = 'Complete the required fields before saving.';
     return;
   }
+  if (status === 'published' && !window.confirm('Publish this listing? The title, summary, organization, capability labels, and action link will be visible to anyone, including signed-out visitors.')) return;
   const { id, ...payload } = data;
   payload.status = status;
   statusEl.textContent = status === 'published' ? 'Publishing…' : 'Saving draft…';
