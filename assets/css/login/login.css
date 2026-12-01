@@ -543,3 +543,100 @@
 @media (prefers-reduced-motion: reduce) {
   .ie-login-preview-link { transition: none; }
 }
+
+
+/* Mobile login alignment: one centered, safe-area-aware content column. */
+.ie-login-screen {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding:
+    max(1rem, env(safe-area-inset-top, 0px))
+    max(1rem, env(safe-area-inset-right, 0px))
+    max(1rem, env(safe-area-inset-bottom, 0px))
+    max(1rem, env(safe-area-inset-left, 0px));
+  align-items: center;
+}
+
+.ie-login-shell {
+  width: 100%;
+  max-width: 440px;
+  min-height: 0;
+  margin: auto;
+  padding: 1rem 0;
+  justify-content: center;
+}
+
+.ie-login-panel {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.ie-login-screen,
+.ie-login-screen p,
+.ie-login-screen h1,
+.ie-login-screen strong,
+.ie-login-screen span {
+  text-align: left;
+}
+
+.ie-login-screen p {
+  text-justify: auto;
+}
+
+.ie-login-screen .ie-login-title,
+.ie-login-screen .ie-login-supporting {
+  max-width: 100%;
+}
+
+.ie-login-screen .ie-login-module-label {
+  line-height: 1.4;
+}
+
+.ie-login-screen .ie-oauth-buttons,
+.ie-login-screen .ie-oauth-btn,
+.ie-login-screen .ie-login-footer {
+  width: 100%;
+  min-width: 0;
+}
+
+.ie-login-screen .ie-oauth-btn {
+  box-sizing: border-box;
+}
+
+/* Short/tall-content phones scroll from the top without clipping controls. */
+@media (max-width: 768px) {
+  .ie-login-screen {
+    align-items: center;
+    padding:
+      max(.75rem, env(safe-area-inset-top, 0px))
+      max(.75rem, env(safe-area-inset-right, 0px))
+      max(.75rem, env(safe-area-inset-bottom, 0px))
+      max(.75rem, env(safe-area-inset-left, 0px));
+  }
+
+  .ie-login-shell {
+    max-width: 440px;
+    min-height: 0;
+    margin: auto;
+    padding: .5rem 0;
+    justify-content: center;
+  }
+
+  .ie-login-panel {
+    padding: clamp(.9rem, 4vw, 1.15rem);
+  }
+}
+
+@media (max-height: 760px) {
+  .ie-login-screen {
+    align-items: flex-start;
+  }
+
+  .ie-login-shell {
+    margin: 0 auto;
+    padding-top: .5rem;
+    padding-bottom: .5rem;
+    justify-content: flex-start;
+  }
+}
