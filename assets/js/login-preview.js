@@ -49,7 +49,8 @@
       if (!current.length) return;
 
       let activeIndex = 0;
-      let paused = false;
+      let hovered = false;
+      let focused = false;
       let rotationTimer = null;
       let transitionTimer = null;
 
@@ -76,22 +77,20 @@
       }
 
       function rotate() {
-        if (paused || document.hidden || current.length < 2) return;
+        if (hovered || focused || document.hidden || current.length < 2) return;
         activeIndex = (activeIndex + 1) % current.length;
         showOpportunity(activeIndex, true);
       }
 
-      function pauseRotation() { paused = true; }
-      function resumeRotation() { paused = false; }
-
-      preview.addEventListener('mouseenter', pauseRotation);
-      preview.addEventListener('mouseleave', resumeRotation);
-      preview.addEventListener('focusin', pauseRotation);
+      preview.addEventListener('mouseenter', () => { hovered = true; });
+      preview.addEventListener('mouseleave', () => { hovered = false; });
+      preview.addEventListener('focusin', () => { focused = true; });
       preview.addEventListener('focusout', event => {
-        if (!preview.contains(event.relatedTarget)) resumeRotation();
+        if (!preview.contains(event.relatedTarget)) focused = false;
       });
       document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && !paused && current.length > 1) {
+        if (!document.hidden && !hovered && !focused && current.length > 1 &&
+            !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
           // Resume with a full interval rather than changing immediately on return.
           window.clearInterval(rotationTimer);
           rotationTimer = window.setInterval(rotate, ROTATE_MS);
