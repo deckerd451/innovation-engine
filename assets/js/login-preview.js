@@ -1,6 +1,8 @@
 /* Login preview reads only the purpose-built, explicitly published public feed.
  * It never queries ideas, projects, profiles, or member capability records.
  */
+import { supabase } from './supabaseClient.js';
+
 (function () {
   'use strict';
   const ROTATE_MS = 6500;
@@ -33,7 +35,6 @@
 
   async function loadPreview() {
     try {
-      const { supabase } = await import('./supabaseClient.js');
       const { data, error } = await supabase
         .from('published_community_needs')
         .select('id,need_title,need_summary,organization_name,capabilities,action_label,action_url,published_at,expires_at')
