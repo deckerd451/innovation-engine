@@ -310,8 +310,8 @@ try {
 
     // Listen and Reflect: the member's words, suggested topics marked as suggestions, all editable.
     let o = await discover('I want to help people get enough food to eat');
-    check(/“I want to help people get enough food to eat”/.test(o.text) && /suggestion/i.test(o.text) && /Food and hunger/.test(o.text),
-      `${name}: Reflect shows the member’s words and a topic marked as a suggestion`, o.text.slice(0, 300));
+    check(/“I want to help people get enough food to eat”/.test(o.text) && /Related areas optional/.test(o.text) && /Areas your words seem to touch/.test(o.text) && /Food and hunger/.test(o.text),
+      `${name}: Reflect shows the member’s words, with suggested areas marked optional`, o.text.slice(0, 300));
     check(await callInPage(function () { return document.querySelector('[data-dsc-intent="help"]')?.getAttribute('aria-checked') === 'true'; }),
       `${name}: “help” is read as wanting to help, and can be changed`);
     check(await callInPage(function () { return [...document.querySelectorAll('[data-dsc-bring]')].map(b => b.textContent.trim()).join() === 'Python'; }),
@@ -506,12 +506,34 @@ try {
     await evaluate(`window.MobileTaskAssistance.close(); true`);
     await sleep(300);
 
-    // Empty entry opens Listen with starting points from what's on offer.
+    // Intention first: Listen asks for their words only, with no topic list.
     await callInPage(function (root) { const i = document.querySelector(root + ' #home-idea-input'); i.value = ''; i.form.requestSubmit(); return true; }, rootSel());
     await waitFor(`document.querySelector('.dsc-overlay #dsc-text')`, 'Listen', 5000);
-    const points = await callInPage(function () { return [...document.querySelectorAll('[data-dsc-start]')].map(b => b.textContent.trim()); });
-    check(JSON.stringify(points.slice().sort()) === JSON.stringify(['Food and hunger', 'Housing and homelessness', 'Reading and literacy', 'Children and young people'].filter(p => points.includes(p)).sort()) && points.includes('Food and hunger') && points.includes('Reading and literacy'),
-      `${name}: starting points come from current pathways`, JSON.stringify(points));
+    const listen = await callInPage(function () { const root = document.querySelector('.dsc-overlay'); return { title: root.querySelector('#dsc-title').textContent.trim(), chips: root.querySelectorAll('.dsc-chip, select').length }; });
+    check(listen.title === 'What would you like to change, create, or make possible?' && listen.chips === 0, `${name}: Listen asks in the person’s own words, with no topics to choose`, JSON.stringify(listen));
+    // An unusual intention that fits no area: continue without choosing one.
+    await callInPage(function () { document.querySelector('#dsc-text').value = 'I want to start a repair café where neighbors fix broken things together'; document.querySelector('.dsc-listen').requestSubmit(); return true; });
+    await waitFor(`/what I heard/.test(document.querySelector('.dsc-overlay #dsc-title')?.textContent || '')`, 'Reflect', 5000);
+    o = await overlay();
+    check(/“I want to start a repair café where neighbors fix broken things together”/.test(o.text) && /No area needed/.test(o.text) && !/Choose a topic/.test(o.text) && /Related areas optional/.test(o.text),
+      `${name}: an intention outside every area keeps its exact words and needs no area`, o.text.slice(0, 300));
+    // Their own word added as theirs; "Something else" keeps going without an area.
+    await callInPage(function () { const f = document.querySelector('[data-dsc-add-word]'); f.querySelector('input').value = 'tool library'; f.requestSubmit(); return true; });
+    await sleep(200);
+    const words = await callInPage(function () { return [...document.querySelectorAll('[data-dsc-term]')].map(b => b.dataset.dscTerm); });
+    check(words.includes('tool') && words.includes('library'), `${name}: the person can add their own words to look for`, JSON.stringify(words));
+    await callInPage(function () { document.querySelector('.dsc-areas').open = true; document.querySelector('[data-dsc-no-area]').click(); return true; });
+    await sleep(200);
+    check(/None of these: fine/.test((await overlay()).text), `${name}: “Something else” is accepted without picking an area`);
+    o = await toWays();
+    check(o.approaches.length > 0 && o.approaches.some(a => /Start/.test(a)), `${name}: ways in are offered with no area chosen`, JSON.stringify(o.approaches));
+    await click('[data-dsc-close]');
+    // An intention across several areas keeps all of them, none forced.
+    o = await discover('I want to teach kids to read and to cook healthy food');
+    const areas = await callInPage(function () { return [...document.querySelectorAll('[data-dsc-theme]')].filter(b => b.getAttribute('aria-checked') === 'true').map(b => b.textContent.trim()); });
+    check(['Food and hunger', 'Children and young people', 'Teaching and mentoring', 'Reading and literacy'].every(a => areas.includes(a)), `${name}: an intention spanning several areas keeps them all`, JSON.stringify(areas));
+    o = await toWays();
+    check(o.approaches.length > 0, `${name}: and continues to ways in`, JSON.stringify(o.approaches));
     await click('[data-dsc-close]');
 
     // Gemini ideas (mocked function; nothing reaches a provider).
@@ -556,6 +578,14 @@ try {
     await waitFor(`/aren’t available right now/.test(document.querySelector('.dsc-overlay')?.innerText || '')`, 'Gemini unavailable note', 8000);
     o = await toWays();
     check(o.approaches[0] === 'Join people already doing this' && !/Idea from Gemini/.test(o.text), `${name}: when Gemini is unavailable Discover works as before`, JSON.stringify(o.approaches));
+    await click('[data-dsc-close]');
+    // The original intention reaches Gemini exactly as written, with no area.
+    await evaluate('window.__aiFail = false; true');
+    const exact = 'I want to turn empty lots into places where elders teach woodworking & music';
+    o = await discover(exact);
+    await waitFor(`document.querySelector('.dsc-overlay .dsc-ai-reflection')`, 'Gemini reading for an unusual intention', 8000);
+    const lastBody = await evaluate('JSON.stringify(window.__aiCalls[window.__aiCalls.length - 1].body)');
+    check(lastBody === JSON.stringify({ aspiration: exact, consent: 'discover-ai-v1' }), `${name}: Gemini gets the original wording, unchanged, with no category`, lastBody);
     await click('[data-dsc-close]');
     // Turned off: no further requests.
     await evaluate('window.__aiFail = false; true');

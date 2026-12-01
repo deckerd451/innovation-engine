@@ -921,11 +921,11 @@
     const el = part('goal');
     if (!el || el.dataset.mounted === 'true') return;
     el.dataset.mounted = 'true';
-    el.innerHTML = `<h2 class="home-heading" id="home-idea-title">What would you like to change or make possible?</h2>
+    el.innerHTML = `<h2 class="home-heading" id="home-idea-title">What would you like to change, create, or make possible?</h2>
       <p class="home-entry-description">Say it in your own words. We’ll help you find a real way to start.</p>
       <form class="home-idea-form" aria-labelledby="home-idea-title">
-        <label class="home-sr" for="home-idea-input">What would you like to change or make possible?</label>
-        <input id="home-idea-input" name="idea" maxlength="280" autocomplete="off" enterkeyhint="go" placeholder="Something you care about, want to learn or start…">
+        <label class="home-sr" for="home-idea-input">What would you like to change, create, or make possible?</label>
+        <input id="home-idea-input" name="idea" maxlength="280" autocomplete="off" enterkeyhint="go" placeholder="Anything you’d like to change, create or start…">
         <button type="submit">Discover</button>
       </form>
       <p class="home-idea-example">Try <button type="button" class="home-link" data-idea-example="I'm looking for help with community building">Community building</button> <span aria-hidden="true">·</span> <button type="button" class="home-link" data-idea-search>Search by name instead</button></p>

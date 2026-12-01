@@ -75,3 +75,11 @@ body.discover-open{overflow:hidden}
 .dsc-approach{padding:.85rem .9rem;gap:.25rem}
 .dsc-ai-note .dsc-ai-tag{margin-right:.35rem}
 .dsc-ai-more{min-height:44px;padding:.4rem .3rem;font-size:.9rem}
+
+/* Intention first (2026-12-01): areas are optional refinements. */
+.dsc-optional{font-size:.72rem;font-weight:600;color:#9aa8bb;text-transform:none;letter-spacing:0}
+.dsc-add-word{display:flex;gap:.5rem;align-items:center;margin:.35rem 0 0}
+.dsc-add-word input{flex:1 1 auto;min-width:0;min-height:44px;box-sizing:border-box;background:#0b1726;color:#fff;border:1px solid #46627a;border-radius:999px;padding:.4rem .9rem;font-size:16px}
+.dsc-areas{margin:.3rem 0}
+.dsc-areas summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:#a7d9ff;font-size:.92rem}
+.dsc-chip[aria-pressed="true"]{background:#43b4e8;color:#03111c;border-color:#43b4e8;font-weight:700}
