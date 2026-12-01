@@ -98,28 +98,38 @@
           transitionTimer = window.setTimeout(update, 220);
         } else update();
       }
+      function rotationAllowed() {
+        return showcases.length > 1 && !document.hidden && !hovered && !focused &&
+          !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      }
+      function startRotation() {
+        if (!rotationAllowed() || rotationTimer !== null) return;
+        rotationTimer = window.setInterval(rotate, ROTATE_MS);
+      }
+      function stopRotation() {
+        if (rotationTimer !== null) window.clearInterval(rotationTimer);
+        rotationTimer = null;
+      }
       function rotate() {
-        if (hovered || focused || document.hidden || showcases.length < 2) return;
+        if (!rotationAllowed()) return;
         activeIndex = (activeIndex + 1) % showcases.length;
         showShowcase(activeIndex, true);
       }
-      preview.addEventListener('mouseenter', () => { hovered = true; });
-      preview.addEventListener('mouseleave', () => { hovered = false; });
-      preview.addEventListener('focusin', () => { focused = true; });
+      preview.addEventListener('mouseenter', () => { hovered = true; stopRotation(); });
+      preview.addEventListener('mouseleave', () => { hovered = false; startRotation(); });
+      preview.addEventListener('focusin', () => { focused = true; stopRotation(); });
       preview.addEventListener('focusout', event => {
-        if (!preview.contains(event.relatedTarget)) focused = false;
-      });
-      document.addEventListener('visibilitychange', () => {
-        window.clearInterval(rotationTimer);
-        if (!document.hidden && !hovered && !focused && showcases.length > 1 &&
-            !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          rotationTimer = window.setInterval(rotate, ROTATE_MS);
+        if (!preview.contains(event.relatedTarget)) {
+          focused = false;
+          startRotation();
         }
       });
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopRotation();
+        else startRotation();
+      });
       showShowcase(activeIndex, false);
-      if (showcases.length > 1 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        rotationTimer = window.setInterval(rotate, ROTATE_MS);
-      }
+      startRotation();
     } catch (_) {
       // A failed or stale inventory should never block sign-in.
     }
