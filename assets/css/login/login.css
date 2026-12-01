@@ -125,8 +125,8 @@
 }
 
 .ie-login-supporting {
-  margin: 0 0 1.15rem;
-  max-width: 26ch;
+  margin: 0 0 .9rem;
+  max-width: none;
   color: #ffffff;
   font-size: clamp(1.25rem, 2.5vw, 1.65rem);
   font-weight: 700;
@@ -134,25 +134,7 @@
   letter-spacing: -0.02em;
 }
 
-.ie-login-preview {
-  margin: 0 0 1rem;
-  padding: .85rem;
-  border: 1px solid rgba(0,224,255,.25);
-  border-radius: 12px;
-  background: rgba(0,224,255,.04);
-  color: #d7e1ef;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-.ie-login-preview .ie-login-preview-label {
-  margin: 0 0 .3rem;
-  color: #a6bdd1;
-  font-size: .75rem;
-  font-weight: 600;
-}
-.ie-login-preview h2 { margin: 0 0 .3rem; color: #fff; font-size: 1.05rem; line-height: 1.3; }
-.ie-login-preview p { margin: 0; font-size: .875rem; }
-.ie-login-preview .ie-login-preview-match { margin-top: .4rem; color: #8ef0db; }
+
 
 /* =========================
    ACCESS MODULE
@@ -160,7 +142,7 @@
 
 .ie-login-module {
   margin-bottom: 0.9rem;
-  padding: 0.95rem;
+  padding: .8rem;
   border-radius: 18px;
   border: 1px solid rgba(255, 255, 255, 0.07);
   background: rgba(255, 255, 255, 0.03);
@@ -168,11 +150,13 @@
 
 .ie-login-module-label {
   margin-bottom: 0.75rem;
-  color: #9aa8bd;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  margin: 0 0 .8rem;
+  color: #c6d3e3;
+  font-size: .95rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  line-height: 1.4;
+  text-transform: none;
 }
 
 /* =========================
@@ -316,25 +300,6 @@
 
 .ie-login-screen p {
   text-justify: auto;
-}
-
-.ie-login-supporting {
-  max-width: none;
-  margin-bottom: .9rem;
-}
-
-.ie-login-module {
-  padding: .8rem;
-}
-
-.ie-login-module-label {
-  margin: 0 0 .8rem;
-  color: #c6d3e3;
-  font-size: .95rem;
-  font-weight: 500;
-  letter-spacing: normal;
-  line-height: 1.4;
-  text-transform: none;
 }
 
 .ie-login-hint:empty {
