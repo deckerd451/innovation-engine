@@ -441,3 +441,17 @@
   .ie-login-shell { justify-content: flex-start; }
   .ie-login-panel { margin-block: 0; }
 }
+
+
+/* Subtle transition between live login opportunities. */
+.ie-login-preview-link {
+  opacity: 1;
+  transition: opacity 220ms ease;
+}
+.ie-login-preview-link.is-changing,
+.ie-login-preview.is-changing .ie-login-preview-link {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ie-login-preview-link { transition: none; }
+}
