@@ -360,13 +360,25 @@
     return { reflection, approaches, searchTerms: aiTerms(value.searchTerms, 8) };
   }
 
+  // One request per aspiration, never retried. Slightly longer than the
+  // server's 20-second limit, so a slow answer still arrives. Resolves to
+  // { data } or { failure: 'busy' | 'unavailable' }.
+  const AI_TIMEOUT_MS = 25000;
   async function requestSuggestions(text) {
     try {
       const call = window.supabase.functions.invoke('discover-intelligence', { body: { aspiration: String(text).slice(0, 400), consent: AI_CONSENT } });
-      const result = await Promise.race([call, new Promise(resolve => setTimeout(() => resolve({ timedOut: true }), 12000))]);
-      if (!result || result.timedOut || result.error || result.data?.verified !== false) return null;
-      return cleanSuggestions(result.data.suggestions);
-    } catch (_) { return null; }
+      const result = await Promise.race([call, new Promise(resolve => setTimeout(() => resolve({ timedOut: true }), AI_TIMEOUT_MS))]);
+      if (!result || result.timedOut) return { failure: 'busy' };
+      if (result.error) {
+        // Google overloaded (503), rate-limited or slow: the server marks it retryable.
+        let retryable = false;
+        try { retryable = (await result.error.context?.clone?.().json?.())?.retryable === true; } catch (_) { /* not readable */ }
+        return { failure: retryable ? 'busy' : 'unavailable' };
+      }
+      if (result.data?.verified !== false) return { failure: 'unavailable' };
+      const data = cleanSuggestions(result.data.suggestions);
+      return data ? { data } : { failure: 'unavailable' };
+    } catch (_) { return { failure: 'unavailable' }; }
   }
 
   // Concepts offered as chips: the overall ones first, then each angle's.
@@ -472,6 +484,7 @@
   }
 
   function renderListen() {
+    session.view = 'listen';
     session.back = null;
     // The person's own words come first; no topic is needed to begin.
     const panel = frame(0, 'What would you like to change, create, or make possible?', `
@@ -498,6 +511,7 @@
   }
 
   function renderReflect() {
+    session.view = 'reflect';
     session.back = renderListen;
     const r = session.reflection;
     const unchosen = THEMES.filter(item => !r.themes.includes(item.key));
@@ -581,13 +595,16 @@
     if (!text || (origin.ai && origin.ai.text === text)) return;
     origin.ai = { text, status: 'loading', data: null, dismissed: false, off: new Set() };
     const state = origin.ai;
-    requestSuggestions(text).then(data => {
-      state.data = data;
+    requestSuggestions(text).then(({ data, failure }) => {
+      state.data = data || null;
       state.status = data ? 'ready' : 'failed';
-      if (session === origin && origin.ai === state && root) {
-        const panel = root.querySelector('.dsc-panel');
-        if (panel?.querySelector('[data-dsc-ai]')) paintAI(panel);
-      }
+      state.failure = failure || null;
+      if (session !== origin || origin.ai !== state || !root) return;
+      const panel = root.querySelector('.dsc-panel');
+      // The member may have moved on while waiting: Reflect updates in place;
+      // on "Ways you could approach it", Gemini's ideas are added when ready.
+      if (origin.view === 'reflect' && panel?.querySelector('[data-dsc-ai]')) paintAI(panel);
+      else if (origin.view === 'reframe') renderReframe();
     });
   }
 
@@ -616,7 +633,7 @@
     }
     const off = '<button type="button" class="dsc-link" data-dsc-ai-stop>Turn off Gemini ideas</button>';
     if (!ai || ai.status === 'loading') slot.innerHTML = `<p class="dsc-fine" role="status">Gemini is reading what you wrote… You can carry on meanwhile.</p>`;
-    else if (ai.status === 'failed') slot.innerHTML = `<p class="dsc-fine" role="status">Gemini ideas aren’t available right now. Everything below still works. ${off}</p>`;
+    else if (ai.status === 'failed') slot.innerHTML = `<p class="dsc-fine" role="status">${ai.failure === 'busy' ? 'Gemini is busy right now, so there are no extra ideas this time.' : 'Gemini ideas aren’t available right now.'} Everything below still works. ${off}</p>`;
     else if (ai.dismissed) slot.innerHTML = `<p class="dsc-fine">Gemini’s reading is set aside for this one. ${off}</p>`;
     else {
       // Every concept that shapes matching can be reviewed and turned off;
@@ -686,6 +703,7 @@
   }
 
   async function renderReframe() {
+    session.view = 'reframe';
     session.back = renderReflect;
     const panel = frame(2, 'Ways you could approach it', '<p class="dsc-note" role="status">Looking at what’s really available…</p>');
     const token = session.token = {};
@@ -703,6 +721,7 @@
         ${item.ai ? '<span class="dsc-ai-tag">Idea from Gemini</span>' : ''}<strong>${esc(item.title)}</strong><span>${esc(item.body)}</span>
         ${item.key === 'start' ? '' : item.ai ? `<em>${realCount(item) ? `${realCount(item)} real ${realCount(item) === 1 ? 'listing fits' : 'listings fit'}` : 'No listings fit yet · start with a plan'}</em>` : `<em>${item.items.length} real ${item.items.length === 1 ? 'possibility' : 'possibilities'}</em>`}</button></li>`).join('')}</ul>
       ${found.partial ? '<p class="dsc-note">Projects and people couldn’t be loaded right now, so only reviewed Charleston opportunities are included.</p>' : ''}
+      ${aiNote()}
       <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-edit>Change what I heard</button><button type="button" class="dsc-link" data-dsc-explore>Browse everything in Explore</button></div>`);
     panel.querySelectorAll('[data-dsc-approach]').forEach(button => button.addEventListener('click', () => renderDiscover(list[Number(button.dataset.dscApproach)])));
     panel.querySelector('[data-dsc-edit]').addEventListener('click', renderReflect);
@@ -740,9 +759,20 @@
     return '';
   }
 
+  // While Gemini is still answering, the member can carry on; its ideas join
+  // this list when they arrive. If it was busy, say so plainly.
+  function aiNote() {
+    const ai = session?.ai;
+    if (!aiEnabled() || aiChoice() !== 'yes' || !ai || ai.text !== session.reflection?.text || ai.dismissed) return '';
+    if (ai.status === 'loading') return '<p class="dsc-note dsc-ai-wait" role="status">Gemini is still thinking about other ways in. They’ll appear here when ready.</p>';
+    if (ai.status === 'failed') return `<p class="dsc-fine" role="status">${ai.failure === 'busy' ? 'Gemini was busy, so these come from Innovation Engine alone.' : 'Gemini ideas aren’t available right now, so these come from Innovation Engine alone.'}</p>`;
+    return '';
+  }
+
   const realCount = (approach) => approach.items.filter(item => item.kind !== 'start').length;
 
   function renderDiscover(approach) {
+    session.view = 'discover';
     session.back = renderReframe;
     session.approach = approach;
     const items = approach.ai ? approach.items : approach.items.slice(0, approach.key === 'people' ? 5 : 4);
@@ -842,6 +872,7 @@
   }
 
   function renderAct(item, what, next) {
+    session.view = 'act';
     session.back = () => renderDiscover(session.approach);
     const panel = frame(4, 'Done: you took a real step', `
       <div class="dsc-done-card"><span class="dsc-kind">${esc(item.kind === 'pathway' ? 'Charleston opportunity' : item.kind === 'project' ? 'Project' : 'Opportunity')}</span><strong>${esc(item.title)}</strong>${item.org ? `<span>${esc(item.org)}</span>` : ''}</div>
