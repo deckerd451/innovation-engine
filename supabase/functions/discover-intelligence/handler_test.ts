@@ -1,11 +1,12 @@
-import { createHandler, CONSENT_VERSION, FREE_TEXT_MODELS, minimize, validate } from "./handler.ts";
+import { createHandler, CONSENT_VERSION, FREE_TEXT_MODELS, minimize, validate, validatePlan } from "./handler.ts";
 import type { Dependencies } from "./handler.ts";
 import { deepStrictEqual, equal, match, ok } from "node:assert/strict";
 
 const good = {
   reflection: "It sounds like you want to help more kids in your neighborhood read.",
   approaches: [
-    { title: "Join existing reading programs", why: "Adds your time where structure exists.", firstStep: "Ask a local library how volunteers help.", searchTerms: ["Literacy", "tutoring"] },
+    { title: "Join existing reading programs", why: "Adds your time where structure exists.", firstStep: "Ask a local library how volunteers help.", searchTerms: ["Literacy", "tutoring"],
+      plan: { success: "You know how volunteers help kids read nearby.", question: "Which nearby programs take new reading volunteers?", steps: ["List places kids already read nearby", "Ask one of them how volunteers help", "Try one session and note what worked"] } },
     { title: "Start a small book swap", why: "Low cost and visible quickly.", firstStep: "Collect ten books from neighbors.", searchTerms: ["community organizing", "events"] },
   ],
   searchTerms: ["education", "mentoring"],
@@ -67,6 +68,8 @@ Deno.test("sends only the minimized aspiration and returns validated suggestions
   const body = await response.json();
   equal(body.verified, false);
   deepStrictEqual(body.suggestions.approaches[0].searchTerms, ["literacy", "tutoring"]);
+  equal(body.suggestions.approaches[0].plan.steps.length, 3);
+  equal(body.suggestions.approaches[1].plan, null);
   equal(sent.length, 1);
   ok(!sent[0].body.includes("jo@example.com") && !sent[0].body.includes("555"));
   match(sent[0].body, /see \[link removed\]/);
@@ -79,6 +82,13 @@ Deno.test("provider failures and invalid output never reach the member", async (
   for (const reply of [new Response("", { status: 402 }), new Response("", { status: 503 }), modelReply(good, 200, "MAX_TOKENS"), modelReply({ ...good, approaches: good.approaches.slice(0, 1) })]) {
     equal((await setup({}, { reply }).handler(request(ask))).status, 502);
   }
+});
+
+Deno.test("plans carry no dates, deadlines or commitments", () => {
+  const plan = { success: "Ten neighbors have shared one idea.", question: "Where do neighbors already gather?", steps: ["Walk the block and note gathering spots", "Ask three neighbors what they would join", "Meet on Saturday at 10:00", "Write up the two most common ideas", "Share the list with neighbors who replied"] };
+  deepStrictEqual(validatePlan(plan)?.steps, ["Walk the block and note gathering spots", "Ask three neighbors what they would join", "Write up the two most common ideas", "Share the list with neighbors who replied"]);
+  equal(validatePlan({ ...plan, success: "Finished by December 15" }), null);
+  equal(validatePlan({ ...plan, steps: ["Book the hall, deposit $50", "The library has confirmed a room", "Ask a neighbor"] }), null);
 });
 
 Deno.test("validate drops links, markup and malformed terms", () => {

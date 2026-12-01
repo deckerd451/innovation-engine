@@ -173,25 +173,41 @@
   // topic, and (for "what you bring") their listed skills.
   function matchTerms(reflection) {
     const fromThemes = reflection.themes.flatMap(key => theme(key)?.words || []);
-    return new Set([...reflection.terms, ...fromThemes, ...(reflection.aiTerms || [])].map(lower));
+    return new Set([...reflection.terms, ...fromThemes].map(lower));
   }
-  const aiSet = (reflection) => new Set((reflection.aiTerms || []).map(lower));
+
+  // Gemini's ideas are matched as whole phrases, with real evidence: a broad
+  // word alone ("design", "community", "public") is never a reason to
+  // suggest a person, project or opportunity.
+  const BROAD = new Set(['design', 'designer', 'community', 'communities', 'people', 'public', 'space', 'spaces', 'local', 'support', 'help', 'work', 'project', 'projects',
+    'planning', 'management', 'development', 'data', 'research', 'engagement', 'connection', 'connections', 'together', 'resilience', 'resilient', 'connected',
+    'charleston', 'city', 'neighborhood', 'neighborhoods', 'event', 'events', 'social', 'service', 'services', 'program', 'programs', 'education', 'team',
+    'leadership', 'communication', 'strategy', 'activation', 'impact', 'innovation', 'building', 'outreach', 'volunteer', 'volunteering', 'art', 'arts']);
+  const stem = (word) => (word.length > 4 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word);
+  const norm = (value) => ` ${wordsOf(value).map(stem).join(' ')} `;
+  const usable = (phrase) => { const words = wordsOf(phrase); return words.length >= 2 || (words.length === 1 && !BROAD.has(words[0]) && words[0].length >= 4); };
+  // The phrase appears in the text, or (for a listed skill or need) the
+  // listed text appears in the phrase.
+  const phraseIn = (text, phrase) => norm(text).includes(norm(phrase));
+  const listedIn = (item, phrase) => usable(item) && phraseIn(phrase, item);
+  const aiPhrases = (reflection) => (reflection.aiPhrases || []).filter(usable);
 
   function pathwayMatches(reflection, pathways) {
     const topics = new Set(reflection.themes.flatMap(key => theme(key)?.topics || []));
     const terms = matchTerms(reflection);
+    const phrases = aiPhrases(reflection);
     return pathways.map(row => {
       const topicHits = row.topics.filter(topic => topics.has(topic));
       const titleHits = wordsOf(row.title).filter(word => terms.has(word));
+      const aiHits = phrases.filter(phrase => phraseIn(row.title, phrase) || row.topics.some(topic => usable(topic) && norm(topic) === norm(phrase)));
       // Only words the member actually wrote are quoted back as theirs.
       const own = new Set(reflection.terms.map(lower));
       const saidHits = titleHits.filter(word => own.has(word));
-      const strength = topicHits.length * 2 + titleHits.length + (reflection.intent === 'learn' && row.participationType === 'learning' ? 2 : 0);
-      if (!topicHits.length && !titleHits.length) return null;
+      const strength = topicHits.length * 2 + titleHits.length + aiHits.length * 3 + (reflection.intent === 'learn' && row.participationType === 'learning' ? 2 : 0);
+      if (!topicHits.length && !titleHits.length && !aiHits.length) return null;
       const why = [];
-      const aiHit = titleHits.find(word => aiSet(reflection).has(word));
       if (saidHits.length) why.push(`You said “${saidHits[0]}”`);
-      else if (aiHit) why.push(`Related idea “${aiHit}” · suggested by Gemini`);
+      else if (aiHits.length) why.push(`It’s about “${aiHits[0]}”`);
       else if (topicHits.length) why.push(`About ${theme(reflection.themes.find(key => (theme(key)?.topics || []).some(t => topicHits.includes(t))))?.label.toLowerCase() || topicHits[0]}`);
       if (row.participationType === 'learning') why.push('Includes training');
       return { kind: 'pathway', id: `pathway:${row.pathwayId || row.url}`, title: row.title, org: row.organization, url: row.url, expires: row.expires, reviewed: row.reviewed, learning: row.participationType === 'learning', why, strength };
@@ -201,6 +217,7 @@
   function projectMatches(reflection, data) {
     if (!data) return [];
     const terms = matchTerms(reflection);
+    const phrases = aiPhrases(reflection);
     const bring = new Set(reflection.bringOn.map(lower));
     return data.projects.filter(project => String(project.creator_id) !== String(data.me.id)).map(project => {
       const needs = listed(project.required_skills);
@@ -208,17 +225,28 @@
       const skillHits = needs.filter(need => bring.has(lower(need)));
       const about = new Set(wordsOf(`${project.title} ${project.description || ''}`));
       const aboutHits = [...terms].filter(term => about.has(term));
+      // Gemini's ideas: a listed need or the title is direct evidence; the
+      // description alone needs two different ideas.
+      const aiNeeds = needs.filter(need => phrases.some(phrase => phraseIn(need, phrase) || listedIn(need, phrase)));
+      const aiTitle = phrases.filter(phrase => phraseIn(project.title, phrase));
+      const aiText = phrases.filter(phrase => phraseIn(project.description || '', phrase));
+      const aiStrong = aiNeeds.length + aiTitle.length > 0 || aiText.length >= 2;
       // A project must relate to what the member said; a listed skill alone
       // is not a reason to suggest it.
-      if (!needHits.length && !aboutHits.length) return null;
+      if (!needHits.length && !aboutHits.length && !aiStrong) return null;
       const why = [];
       if (skillHits.length) why.push(`Needs ${skillHits.slice(0, 2).join(', ')} · You list ${skillHits.slice(0, 2).join(', ')}`);
       if (needHits.length) why.push(`Needs ${needHits.slice(0, 2).join(', ')}`);
+      else if (aiNeeds.length) why.push(`Needs “${aiNeeds[0]}”`);
       const ownAbout = aboutHits.filter(term => reflection.terms.map(lower).includes(term));
-      const aiAbout = aboutHits.find(term => aiSet(reflection).has(term));
-      if (aboutHits.length && !needHits.length) why.push(ownAbout.length ? `Mentions “${ownAbout[0]}”, as you did` : aiAbout ? `Mentions “${aiAbout}” · a Gemini idea` : `About ${theme(reflection.themes[0])?.label.toLowerCase() || 'this'}`);
+      if (!needHits.length && !aiNeeds.length) {
+        if (ownAbout.length) why.push(`Mentions “${ownAbout[0]}”, as you did`);
+        else if (aiTitle.length) why.push(`It’s about “${aiTitle[0]}”`);
+        else if (aiStrong) why.push(`Describes “${aiText[0]}” and “${aiText[1]}”`);
+        else if (aboutHits.length) why.push(`About ${theme(reflection.themes[0])?.label.toLowerCase() || 'this'}`);
+      }
       return { kind: 'project', id: `project:${project.id}`, entityId: project.id, title: project.title, why, role: data.membership.get(String(project.id)) || null,
-        usesSkills: skillHits.length > 0, strength: skillHits.length * 3 + needHits.length * 2 + aboutHits.length };
+        usesSkills: skillHits.length > 0, strength: skillHits.length * 3 + needHits.length * 2 + aboutHits.length + aiNeeds.length * 4 + aiTitle.length * 3 + (aiText.length >= 2 ? aiText.length : 0) };
     }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
   }
 
@@ -227,11 +255,16 @@
     const terms = matchTerms(reflection);
     // A member's own posting is managed from its page, never offered to
     // them as "I'm interested" (the database refuses that interest).
+    const phrases = aiPhrases(reflection);
     return data.opportunities.filter(opportunity => String(opportunity.posted_by ?? '') !== String(data.me.id)).map(opportunity => {
       const hits = [...new Set(wordsOf(`${opportunity.title} ${opportunity.description || ''}`).filter(word => terms.has(word)))];
-      if (!hits.length) return null;
+      const aiTitle = phrases.filter(phrase => phraseIn(opportunity.title, phrase));
+      const aiText = phrases.filter(phrase => phraseIn(opportunity.description || '', phrase));
+      const aiStrong = aiTitle.length > 0 || aiText.length >= 2;
+      if (!hits.length && !aiStrong) return null;
+      const why = hits.length ? [`Mentions “${hits[0]}”`] : aiTitle.length ? [`It’s about “${aiTitle[0]}”`] : [`Describes “${aiText[0]}” and “${aiText[1]}”`];
       return { kind: 'opportunity', id: `opportunity:${opportunity.id}`, entityId: opportunity.id, title: opportunity.title,
-        why: [`Mentions “${hits[0]}”`], until: opportunity.application_deadline || null, interested: data.interested.has(String(opportunity.id)), strength: hits.length };
+        why, until: opportunity.application_deadline || null, interested: data.interested.has(String(opportunity.id)), strength: hits.length + aiTitle.length * 3 + (aiStrong ? aiText.length : 0) };
     }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
   }
 
@@ -239,7 +272,8 @@
   // only their first three skills are considered, as everywhere else.
   function peopleMatches(reflection, data) {
     if (!data) return [];
-    const wanted = new Set([...reflection.themes.flatMap(key => theme(key)?.skills || []), ...reflection.terms, ...(reflection.aiTerms || [])].map(lower));
+    const wanted = new Set([...reflection.themes.flatMap(key => theme(key)?.skills || []), ...reflection.terms].map(lower));
+    const phrases = aiPhrases(reflection);
     const seen = new Set();
     const out = [];
     for (const person of data.people) {
@@ -248,11 +282,15 @@
       if (seen.has(identity)) continue;
       const connected = data.connected.has(String(person.id));
       const skills = listed(person.skills).slice(0, connected ? undefined : 3);
-      const hits = skills.filter(skill => wanted.has(lower(skill)) || wordsOf(skill).some(word => wanted.has(word) && word.length >= 4));
+      // Member's own words or topic skills; Gemini's ideas only as a whole
+      // phrase in a listed skill (or a specific listed skill within the idea).
+      const own = skills.filter(skill => wanted.has(lower(skill)) || wordsOf(skill).some(word => wanted.has(word) && word.length >= 4 && !BROAD.has(word)));
+      const ai = skills.filter(skill => !own.includes(skill) && phrases.some(phrase => phraseIn(skill, phrase) || listedIn(skill, phrase)));
+      const hits = [...own, ...ai];
       if (!hits.length) continue;
       seen.add(identity);
       out.push({ kind: 'person', id: `person:${person.id}`, entityId: person.id, title: connected ? String(person.name || 'Community member').trim() : limitedName(person.name),
-        connected, why: [`Lists ${hits.slice(0, 2).join(', ')}`, connected ? 'You’re connected' : ''].filter(Boolean), strength: hits.length + (connected ? 2 : 0) });
+        connected, why: [`Lists “${hits[0]}” as a skill`, connected ? 'You’re connected' : ''].filter(Boolean), strength: hits.length * 3 + (connected ? 1 : 0) });
     }
     return out.sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title)).slice(0, 5);
   }
@@ -300,12 +338,23 @@
   };
   const aiTerms = (list, max) => [...new Set((Array.isArray(list) ? list : []).map(item => aiText(item, 40).toLowerCase())
     .filter(item => item && /^[\p{L}\p{N}][\p{L}\p{N} '&+/-]*$/u.test(item)))].slice(0, max);
+  // A plan: what done looks like, one open question, 3-5 steps. No dates,
+  // deadlines, times, money or claims that anything is agreed (as the server).
+  const UNGROUNDED = /\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|deadline|due|by the end of|next (week|month)|guarantee[ds]?|committed|confirmed|registered|signed up)\b|\d{1,2}[/:]\d{1,2}|\$\s?\d|\d+\s?(am|pm)\b/i;
+  const planLine = (value, max) => { const text = aiText(value, max); return text && !UNGROUNDED.test(text) ? text : ''; };
+  function cleanPlan(value) {
+    if (!value || typeof value !== 'object') return null;
+    const success = planLine(value.success, 180), question = planLine(value.question, 180);
+    const steps = [...new Set((Array.isArray(value.steps) ? value.steps : []).map(step => planLine(step, 140)).filter(Boolean))].slice(0, 5);
+    return success && question && steps.length >= 3 ? { success, question, steps } : null;
+  }
+
   // The server validates; the browser checks again and only ever escapes it.
   function cleanSuggestions(value) {
     if (!value || typeof value !== 'object') return null;
     const reflection = aiText(value.reflection, 240);
     const approaches = (Array.isArray(value.approaches) ? value.approaches : []).map(item => ({
-      title: aiText(item?.title, 70), why: aiText(item?.why, 220), firstStep: aiText(item?.firstStep, 160), searchTerms: aiTerms(item?.searchTerms, 5),
+      title: aiText(item?.title, 70), why: aiText(item?.why, 220), firstStep: aiText(item?.firstStep, 160), searchTerms: aiTerms(item?.searchTerms, 5), plan: cleanPlan(item?.plan),
     })).filter(item => item.title && item.why && item.firstStep && item.searchTerms.length).slice(0, 4);
     if (!reflection || approaches.length < 2) return null;
     return { reflection, approaches, searchTerms: aiTerms(value.searchTerms, 8) };
@@ -321,9 +370,9 @@
   }
 
   // Concepts offered as chips: the overall ones first, then each angle's.
-  const aiConcepts = (suggestions) => [...new Set([...(suggestions?.searchTerms || []), ...(suggestions?.approaches || []).flatMap(item => item.searchTerms)])].slice(0, 10);
-  // Phrases plus their distinctive words, for word matching.
-  const expandTerms = (phrases) => [...new Set(phrases.flatMap(phrase => [phrase, ...wordsOf(phrase).filter(word => word.length >= 4 && !STOP.has(word))]))];
+  const aiConcepts = (suggestions) => [...new Set([...(suggestions?.searchTerms || []), ...(suggestions?.approaches || []).flatMap(item => item.searchTerms)])].slice(0, 12);
+  // Only a few are shown as chips; all accepted ones are used to search.
+  const SHOWN_CONCEPTS = 5;
 
   // ------------------------------------------------------------ steps (Evolve)
 
@@ -569,11 +618,15 @@
     else if (ai.status === 'failed') slot.innerHTML = `<p class="dsc-fine" role="status">Gemini ideas aren’t available right now. Everything below still works. ${off}</p>`;
     else if (ai.dismissed) slot.innerHTML = `<p class="dsc-fine">Gemini’s reading is set aside for this one. ${off}</p>`;
     else {
-      const concepts = aiConcepts(ai.data);
+      // Every concept that shapes matching can be reviewed and turned off;
+      // the first five show, the rest behind Show more. Choices persist.
+      const all = aiConcepts(ai.data);
+      const extra = Math.max(0, all.length - SHOWN_CONCEPTS);
+      const concepts = ai.expanded ? all : all.slice(0, SHOWN_CONCEPTS);
       slot.innerHTML = `<section class="dsc-ai" aria-labelledby="dsc-ai-title">
-        <h2 class="dsc-h2" id="dsc-ai-title">Gemini’s reading <span class="dsc-tag">suggestion</span></h2>
+        <h2 class="dsc-h2" id="dsc-ai-title">How Gemini understood it</h2>
         <p class="dsc-ai-reflection">${esc(ai.data.reflection)}</p>
-        ${concepts.length ? `<p class="dsc-note">Related things to look for. Tap any that don’t fit.</p><div class="dsc-chips">${concepts.map(term => chip(`data-dsc-ai-term="${esc(term)}"`, term, !ai.off.has(term))).join('')}</div>` : ''}
+        ${concepts.length ? `<p class="dsc-note">It will also look for these. Tap any that don’t fit.</p><div class="dsc-chips" id="dsc-ai-concepts">${concepts.map(term => chip(`data-dsc-ai-term="${esc(term)}"`, term, !ai.off.has(term))).join('')}${extra ? `<button type="button" class="dsc-link dsc-ai-more" data-dsc-ai-more aria-expanded="${ai.expanded ? 'true' : 'false'}" aria-controls="dsc-ai-concepts">${ai.expanded ? 'Show fewer' : `Show ${extra} more`}</button>` : ''}</div>` : ''}
         <p class="dsc-fine"><button type="button" class="dsc-link" data-dsc-ai-dismiss>That’s not what I meant</button> · ${off}</p>
       </section>`;
       slot.querySelectorAll('[data-dsc-ai-term]').forEach(button => button.addEventListener('click', () => {
@@ -581,6 +634,11 @@
         if (ai.off.has(value)) ai.off.delete(value); else ai.off.add(value);
         button.setAttribute('aria-checked', String(!ai.off.has(value)));
       }));
+      slot.querySelector('[data-dsc-ai-more]')?.addEventListener('click', () => {
+        ai.expanded = !ai.expanded;
+        paintAI(panel);
+        slot.querySelector('[data-dsc-ai-more]')?.focus({ preventScroll: true });
+      });
       slot.querySelector('[data-dsc-ai-dismiss]').addEventListener('click', () => { ai.dismissed = true; paintAI(panel); });
     }
     slot.querySelector('[data-dsc-ai-stop]')?.addEventListener('click', () => { setAiChoice('no'); paintAI(panel); });
@@ -597,7 +655,7 @@
   async function findAll() {
     const r = session.reflection;
     const ai = acceptedAI();
-    r.aiTerms = ai ? expandTerms(aiConcepts(ai)) : [];
+    r.aiPhrases = ai ? aiConcepts(ai) : [];
     let data = session.data;
     if (data === undefined) {
       try { data = await loadCommunity(); } catch (error) { console.warn('[Discover] community unavailable:', error?.message || error); data = null; }
@@ -611,12 +669,17 @@
       partial: data === null,
       ai: ai ? ai.approaches.map((angle, index) => {
         // Each angle searches the same real data with its own concepts.
-        const sub = { text: r.text, terms: [], themes: reflect(angle.searchTerms.join(' ')).themes, intent: r.intent, bringOn: r.bringOn, aiTerms: expandTerms(angle.searchTerms) };
+        // The angle's own phrases, nothing else, decide what it shows.
+        const sub = { text: r.text, terms: [], themes: [], intent: r.intent, bringOn: r.bringOn, aiPhrases: angle.searchTerms };
         const seen = new Set();
+        const order = { opportunity: 0, pathway: 1, project: 2, person: 3 };
         const items = [...pathwayMatches(sub, session.pathways || []), ...projectMatches(sub, data), ...opportunityMatches(sub, data), ...peopleMatches(sub, data)]
-          .filter(item => !seen.has(item.id) && seen.add(item.id)).slice(0, 4);
+          .filter(item => !seen.has(item.id) && seen.add(item.id))
+          .sort((a, b) => b.strength - a.strength || order[a.kind] - order[b.kind])
+          .slice(0, 4);
         return { key: `ai-${index}`, ai: true, title: angle.title, body: angle.why, firstStep: angle.firstStep,
-          items: [...items, { kind: 'start', id: `start-ai-${index}`, title: 'Shape this first step', objective: angle.firstStep, why: ['Idea from Gemini, shaped with a guided worksheet'] }] };
+          items: [...items, { kind: 'start', id: `start-ai-${index}`, title: angle.plan ? 'Start with a plan' : 'Shape this first step', objective: angle.firstStep, plan: angle.plan || null,
+            why: [angle.plan ? `${angle.plan.steps.length} steps to start, ready to edit` : 'A guided worksheet to make it concrete'] }] };
       }) : [],
     };
   }
@@ -636,8 +699,8 @@
     body.insertAdjacentHTML('beforeend', `
       ${real.length ? '<p class="dsc-lead">Different ways in, each with real possibilities behind it. Pick the one that feels right.</p>' : '<p class="dsc-lead">I didn’t find anything here that clearly matches yet. Rather than guess, here’s a way to start, and you can change what I heard.</p>'}
       <ul class="dsc-approaches">${list.map((item, index) => `<li><button type="button" class="dsc-approach" data-dsc-approach="${index}">
-        ${item.ai ? '<span class="dsc-tag dsc-ai-tag">Idea from Gemini</span>' : ''}<strong>${esc(item.title)}</strong><span>${esc(item.body)}</span>
-        ${item.key === 'start' ? '' : item.ai ? `<em>${realCount(item) ? `${realCount(item)} real ${realCount(item) === 1 ? 'listing' : 'listings'} found` : 'No matching listings yet · a first step to try'}</em>` : `<em>${item.items.length} real ${item.items.length === 1 ? 'possibility' : 'possibilities'}</em>`}</button></li>`).join('')}</ul>
+        ${item.ai ? '<span class="dsc-ai-tag">Idea from Gemini</span>' : ''}<strong>${esc(item.title)}</strong><span>${esc(item.body)}</span>
+        ${item.key === 'start' ? '' : item.ai ? `<em>${realCount(item) ? `${realCount(item)} real ${realCount(item) === 1 ? 'listing fits' : 'listings fit'}` : 'No listings fit yet · start with a plan'}</em>` : `<em>${item.items.length} real ${item.items.length === 1 ? 'possibility' : 'possibilities'}</em>`}</button></li>`).join('')}</ul>
       ${found.partial ? '<p class="dsc-note">Projects and people couldn’t be loaded right now, so only reviewed Charleston opportunities are included.</p>' : ''}
       <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-edit>Change what I heard</button><button type="button" class="dsc-link" data-dsc-explore>Browse everything in Explore</button></div>`);
     panel.querySelectorAll('[data-dsc-approach]').forEach(button => button.addEventListener('click', () => renderDiscover(list[Number(button.dataset.dscApproach)])));
@@ -651,7 +714,7 @@
   };
 
   function sourceLine(item) {
-    if (item.kind === 'pathway') return `${item.org} · Checked against their official page ${shortDate(item.reviewed)} · They confirm openings and eligibility (adults)`;
+    if (item.kind === 'pathway') return `${item.org} · Official page checked ${shortDate(item.reviewed)} · Adults; they confirm openings`;
     if (item.kind === 'project') return 'Project on Innovation Engine · The project lead approves requests';
     if (item.kind === 'opportunity') return `Posted on Innovation Engine${item.until ? ` · Closes ${shortDate(item.until)}` : ''}`;
     if (item.kind === 'person') return item.connected ? 'Member · Connected' : 'Member · Skills they list, not verified';
@@ -684,8 +747,8 @@
     const items = approach.ai ? approach.items : approach.items.slice(0, approach.key === 'people' ? 5 : 4);
     const panel = frame(3, approach.title, `
       <p class="dsc-lead">${esc(approach.body)}</p>
-      ${approach.ai ? `<p class="dsc-note dsc-ai-note"><span class="dsc-tag dsc-ai-tag">Idea from Gemini</span> A first step to try: ${esc(approach.firstStep)}</p>
-        <p class="dsc-fine">${realCount(approach) ? 'The listings below are real: found by searching Innovation Engine and reviewed Charleston opportunities for this idea.' : 'No current listing matches this idea yet, so nothing is shown rather than guessed.'}</p>` : ''}
+      ${approach.ai ? `<p class="dsc-note dsc-ai-note"><span class="dsc-ai-tag">Idea from Gemini</span> A good first step: ${esc(approach.firstStep)}</p>
+        <p class="dsc-fine">${realCount(approach) ? 'Each listing below is real, and says why it fits.' : 'We didn’t find a listing that clearly fits this idea yet, so we’re not showing any. You can still start with a plan.'}</p>` : ''}
       <ul class="dsc-cards">${items.map((item, index) => `<li class="dsc-card" data-dsc-card="${index}">
         <span class="dsc-kind">${esc({ pathway: 'Charleston opportunity', project: 'Project', opportunity: 'Opportunity', person: 'Person', start: 'First move' }[item.kind])}</span>
         <strong class="dsc-card-title">${esc(item.title)}</strong>
@@ -746,7 +809,7 @@
       const objective = item.objective || origin.text;
       recordStep({ ...base, id: `start:${Date.now()}`, title: objective, action: 'Started a first move' }, memberId);
       close();
-      window.MobileTaskAssistance.openObjective(objective);
+      window.MobileTaskAssistance.openObjective(objective, item.plan ? { plan: item.plan } : undefined);
       return;
     }
     const button = event?.currentTarget;

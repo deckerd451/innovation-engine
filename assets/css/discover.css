@@ -61,5 +61,17 @@ body.discover-open{overflow:hidden}
 .dsc-ai-reflection{margin:.2rem 0 .5rem;color:#e7eef6;line-height:1.45}
 .dsc-ai-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem}
 .dsc-ai-actions .dsc-secondary{width:auto;margin-top:.3rem;padding:.6rem 1rem}
-.dsc-ai-tag{display:inline-block;margin-bottom:.3rem;background:#c9b6ff;color:#14082e}
+.dsc-ai-tag{display:inline-block;align-self:flex-start;width:auto;margin:0 0 .3rem;padding:.12rem .5rem;border-radius:999px;border:1px solid #8f7ad6;background:#251a45;color:#ece6ff;font-size:.74rem;font-weight:700;letter-spacing:.01em;text-transform:none}
 .dsc-ai-note{color:#d3dbe7}
+
+/* Compact cards (2026-12-01). */
+.dsc-card{padding:.8rem .85rem;gap:.15rem}
+.dsc-card-title{font-size:1.02rem}
+.dsc-why li{font-size:.8rem;padding:.12rem .5rem}
+.dsc-source{font-size:.82rem;margin:.1rem 0 0}
+.dsc-card .dsc-actions{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+.dsc-card .dsc-actions .dsc-primary,.dsc-card .dsc-actions .dsc-secondary{width:auto;flex:1 1 9rem;min-height:44px;margin-top:.45rem;padding:.55rem .8rem;font-size:.95rem}
+.dsc-card .dsc-actions .dsc-fine{flex-basis:100%;margin:.2rem 0 0}
+.dsc-approach{padding:.85rem .9rem;gap:.25rem}
+.dsc-ai-note .dsc-ai-tag{margin-right:.35rem}
+.dsc-ai-more{min-height:44px;padding:.4rem .3rem;font-size:.9rem}

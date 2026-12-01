@@ -63,10 +63,28 @@ const terms = (value: unknown, max: number): string[] =>
     ? [...new Set(value.map(term).filter((t): t is string => !!t))].slice(0, max)
     : [];
 
+export interface Plan { success: string; question: string; steps: string[] }
 export interface Suggestions {
   reflection: string;
-  approaches: { title: string; why: string; firstStep: string; searchTerms: string[] }[];
+  approaches: { title: string; why: string; firstStep: string; searchTerms: string[]; plan: Plan | null }[];
   searchTerms: string[];
+}
+
+// Plans never carry dates, deadlines, times, money or commitments: a line
+// that does is dropped, and a plan without 3 clean steps is dropped.
+const UNGROUNDED = /\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|tonight|deadline|due|by the end of|next (week|month)|guarantee[ds]?|committed|confirmed|registered|signed up)\b|\d{1,2}[/:]\d{1,2}|\$\s?\d|\d+\s?(am|pm)\b/i;
+const planLine = (value: unknown, max: number): string | null => {
+  const text = clean(value, max);
+  return text && !UNGROUNDED.test(text) ? text : null;
+};
+export function validatePlan(value: unknown): Plan | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const success = planLine(v.success, 180), question = planLine(v.question, 180);
+  const steps = Array.isArray(v.steps)
+    ? [...new Set(v.steps.map((step) => planLine(step, 140)).filter((step): step is string => !!step))].slice(0, 5)
+    : [];
+  return success && question && steps.length >= 3 ? { success, question, steps } : null;
 }
 
 // Model output is untrusted: only well-formed, bounded fields survive.
@@ -80,7 +98,7 @@ export function validate(value: unknown): Suggestions | null {
     const a = raw as Record<string, unknown>;
     const title = clean(a.title, 70), why = clean(a.why, 220), firstStep = clean(a.firstStep, 160);
     const searchTerms = terms(a.searchTerms, 5);
-    return title && why && firstStep && searchTerms.length ? { title, why, firstStep, searchTerms } : null;
+    return title && why && firstStep && searchTerms.length ? { title, why, firstStep, searchTerms, plan: validatePlan(a.plan) } : null;
   }).filter((a): a is Suggestions["approaches"][number] => !!a).slice(0, 4);
   if (approaches.length < 2) return null;
   return { reflection, approaches, searchTerms: terms(v.searchTerms, 8) };
@@ -93,10 +111,12 @@ const PROMPT = (aspiration: string) =>
   `Return JSON with: reflection (one plain sentence, max 30 words, starting "It sounds like you want to", restating their aim without adding facts about them); ` +
   `approaches (2 to 4 genuinely different ways to approach it, each with title (max 8 words), why (one sentence on what this angle opens up, max 30 words), ` +
   `firstStep (one concrete action they could take this week, max 20 words, not naming any specific person, organization, event or program), ` +
-  `searchTerms (2 to 5 short lowercase skills, topics or kinds of work, one to three words each, useful for finding related projects, skills and volunteer roles, including adjacent disciplines)); ` +
+  `searchTerms (2 to 5 specific lowercase skills, roles or kinds of work, two to three words each, that a person or project directly doing this approach would list, e.g. "community organizing", "event planning"; avoid broad single words like design, community, people or public), ` +
+  `plan (success: one sentence on what done looks like that the member could check, max 25 words; question: the one thing they most need to find out first, as a question, max 20 words; ` +
+  `steps: 3 to 5 concrete actions in order, max 18 words each, each something they can do themselves; no dates, deadlines, times, costs, or claims that anyone has agreed or that any resource exists)); ` +
   `searchTerms (up to 8 further short lowercase search concepts). ` +
   `Never name or invent people, organizations, projects, events, programs, dates, places or availability. Never claim anything exists. ` +
-  `No encouragement, filler or exclamation marks.`;
+  `Write warmly and plainly, like a thoughtful neighbor: short everyday words, no jargon, no encouragement, filler or exclamation marks.`;
 
 const SCHEMA = {
   type: "OBJECT",
@@ -111,8 +131,17 @@ const SCHEMA = {
           why: { type: "STRING" },
           firstStep: { type: "STRING" },
           searchTerms: { type: "ARRAY", items: { type: "STRING" } },
+          plan: {
+            type: "OBJECT",
+            properties: {
+              success: { type: "STRING" },
+              question: { type: "STRING" },
+              steps: { type: "ARRAY", items: { type: "STRING" } },
+            },
+            required: ["success", "question", "steps"],
+          },
         },
-        required: ["title", "why", "firstStep", "searchTerms"],
+        required: ["title", "why", "firstStep", "searchTerms", "plan"],
       },
     },
     searchTerms: { type: "ARRAY", items: { type: "STRING" } },
@@ -187,7 +216,7 @@ export function createHandler(deps: Dependencies): (req: Request) => Promise<Res
               generationConfig: {
                 responseMimeType: "application/json",
                 responseSchema: SCHEMA,
-                maxOutputTokens: 1024,
+                maxOutputTokens: 2048,
                 temperature: 0.4,
               },
             }),

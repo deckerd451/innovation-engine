@@ -329,7 +329,7 @@ try {
     check(titles.includes('Pantry helper') && titles.includes('Warehouse food sorting') && !titles.includes('Lapsed meal service') && !titles.includes('Book sorting room'),
       `${name}: current food pathways only, never a lapsed review or an unrelated one`, JSON.stringify(titles));
     const pantry = o.cards.find(c => c.title === 'Pantry helper');
-    check(/Fixture Shelter · Checked against their official page/.test(pantry?.source || '') && /They confirm openings/.test(pantry.source) && pantry.actions[0] === 'Sign up on their site (new tab)',
+    check(/Fixture Shelter · Official page checked/.test(pantry?.source || '') && /Adults; they confirm openings/.test(pantry.source) && pantry.actions[0] === 'Sign up on their site (new tab)',
       `${name}: each pathway says where it comes from, and its action is the provider’s sign-up`, JSON.stringify(pantry));
     await phoneShot(`cards-${name}`).catch(() => {});
 
@@ -539,15 +539,15 @@ try {
     check(call === JSON.stringify([{ name: 'discover-intelligence', body: { aspiration: 'I want to help people get enough food to eat', consent: 'discover-ai-v1' } }]),
       `${name}: only the aspiration and the consent version are sent`, call);
     o = await overlay();
-    check(/Gemini’s reading suggestion/i.test(o.text) && /make fresh food easier/.test(o.text) && /gardening/.test(o.text) && /That’s not what I meant/.test(o.text),
+    check(/How Gemini understood it/i.test(o.text) && /make fresh food easier/.test(o.text) && /gardening/.test(o.text) && /That’s not what I meant/.test(o.text),
       `${name}: Gemini’s reading is labelled a suggestion, with ideas the member can turn off`, o.text.slice(0, 400));
     o = await toWays();
     const angleCounts = await callInPage(function () { return [...document.querySelectorAll('.dsc-approach')].filter(b => b.querySelector('.dsc-ai-tag')).map(b => b.querySelector('em')?.textContent.trim() || ''); });
-    check(o.approaches.includes('Grow food together') && angleCounts.length === 2 && angleCounts.every(t => /^\d+ real listings? found$|^No matching listings yet/.test(t)),
+    check(o.approaches.includes('Grow food together') && angleCounts.length === 2 && angleCounts.every(t => /^\d+ real listings? fits?$|^No listings fit yet/.test(t)),
       `${name}: Gemini’s angles become ways in, counting only real listings`, JSON.stringify([o.approaches, angleCounts]));
     o = await chooseWay('Grow food together');
     const grow = o.cards.map(c => c.title);
-    check(grow.includes('Slow soil testing lab') && grow.includes('Shape this first step') && /A first step to try: List three spots/.test(o.text) && /The listings below are real/.test(o.text),
+    check(grow.includes('Slow soil testing lab') && grow.includes('Shape this first step') && /A good first step: List three spots/.test(o.text) && /Each listing below is real/.test(o.text),
       `${name}: an angle shows real listings found for it, and its first step`, JSON.stringify(grow));
     await click('[data-dsc-close]');
     // Unavailable: said plainly; everything else still works.
@@ -567,6 +567,110 @@ try {
     o = await discover('I want to start a repair cafe');
     await sleep(600);
     check((await evaluate('window.__aiCalls.length')) === before && /Gemini ideas are off/.test((await overlay()).text), `${name}: turned off, nothing more is sent`);
+    await click('[data-dsc-close]');
+    // Acceptance: the Charleston aspiration. Designers are never offered for a
+    // public-space idea; every card says why; the plan prefills the worksheet.
+    await evaluate(`(() => {
+      const db = window.supabase.__db;
+      const person = (id, name, skills) => db.community.push({ id, user_id: 'auth-' + id, name, skills, interests: [], is_hidden: false });
+      person('cd-ux', 'Uma Ux', ['UX Design', 'Figma', 'Prototyping']);
+      person('cd-gr', 'Gale Graphic', ['Graphic Design', 'Branding', 'Illustration']);
+      person('cd-in', 'Ivy Interior', ['Interior Design', 'Space Planning', 'Public Speaking']);
+      person('cd-web', 'Wes Web', ['Web Design', 'CSS', 'Accessibility']);
+      person('cd-place', 'Pia Placemaker', ['Placemaking', 'Grant Writing', 'Photography']);
+      db.projects.push({ id: 'p-block', title: 'Neighborhood block party network', description: 'Helping streets host gatherings', status: 'open', creator_id: 'm-ana', required_skills: ['Community Events'] });
+      try { localStorage.setItem('discover-ai-consent:v1:' + window.__fixtureProfile.id, 'yes'); } catch (_) {}
+      window.__aiFail = false;
+      window.supabase.functions = { invoke: async (name, options) => {
+        window.__aiCalls.push({ name, body: options.body });
+        return { data: { source: 'gemini', verified: false, suggestions: {
+          reflection: 'It sounds like you want to help Charleston neighbors know and rely on each other.',
+          approaches: [
+            { title: 'Public Space Activation', why: 'Shared places give neighbors easy reasons to meet.', firstStep: 'Pick one public spot neighbors already pass through.',
+              searchTerms: ['placemaking', 'public space programming', 'community events', 'design'],
+              plan: { success: 'Neighbors have met at one shared spot and want to do it again.', question: 'Which nearby spot do neighbors already use and feel safe in?',
+                steps: ['Walk your area and list three spots people pass through', 'Ask five neighbors which spot they would use', 'Plan one small, free gathering there', 'Ask who would help next time'] } },
+            { title: 'Neighbor skill swaps', why: 'People connect when they trade what they know.', firstStep: 'Ask three neighbors what they could teach.',
+              searchTerms: ['skill sharing', 'mutual aid'], plan: null },
+          ], searchTerms: ['neighborhood gatherings'] } }, error: null };
+      } };
+      return true;
+    })()`);
+    const callsBefore = await evaluate('window.__aiCalls.length');
+    o = await discover('I want to bring people together to make Charleston a more connected and resilient community');
+    await waitFor(`document.querySelector('.dsc-overlay .dsc-ai-reflection')`, 'Charleston reading', 8000);
+    o = await toWays();
+    check(o.approaches.includes('Public Space Activation'), `${name}: Charleston: Gemini’s Public Space Activation is offered`, JSON.stringify(o.approaches));
+    const tag = await callInPage(function () {
+      const card = [...document.querySelectorAll('.dsc-approach')].find(b => b.querySelector('strong')?.textContent.trim() === 'Public Space Activation');
+      const label = card.querySelector('.dsc-ai-tag');
+      const lum = (c) => { const [r, g, b] = c.match(/\d+/g).slice(0, 3).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const style = getComputedStyle(label);
+      const [a, b] = [lum(style.color), lum(style.backgroundColor)].sort((x, y) => y - x);
+      return { ratio: (a + 0.05) / (b + 0.05), narrow: label.getBoundingClientRect().width < card.getBoundingClientRect().width * 0.6 };
+    });
+    check(tag.narrow && tag.ratio >= 4.5, `${name}: Charleston: the Gemini label is compact and readable (contrast ${tag.ratio.toFixed(1)}:1)`, JSON.stringify(tag));
+    o = await chooseWay('Public Space Activation');
+    const listings = o.cards.filter(c => c.kind !== 'First move');
+    check(!o.cards.some(c => /^(Uma U\.|Gale G\.|Ivy I\.|Wes W\.)$/.test(c.title)), `${name}: Charleston: no designers are suggested for a public-space idea`, JSON.stringify(o.cards.map(c => c.title)));
+    check(listings.some(c => c.title === 'Neighborhood block party network' && /Needs “Community Events”/.test(c.why)) && listings.some(c => c.title === 'Pia P.' && /Lists “Placemaking” as a skill/.test(c.why)),
+      `${name}: Charleston: directly relevant listings, each saying why`, JSON.stringify(listings));
+    check(listings.every(c => c.why), `${name}: Charleston: every listing explains its match`);
+    check((await evaluate('window.__aiCalls.length')) === callsBefore + 1, `${name}: Charleston: one Gemini request for the whole flow`);
+    const tasksBefore = await evaluate('(window.supabase.__db.project_tasks || []).length');
+    await click('.dsc-card [data-dsc-act]', 'Start the first move');
+    await waitFor(`document.querySelector('.mta-overlay [data-ai-key="plan.s1"]')`, 'worksheet with the plan', 8000);
+    const sheet = await evaluate(`(() => { const v = k => document.querySelector('.mta-overlay [data-ai-key="' + k + '"]')?.value || ''; return { title: document.getElementById('mta-title')?.textContent, done: v('shape.done'), unknown: v('shape.unknown'), deadline: v('shape.deadline'), steps: [1,2,3,4,5].map(i => v('plan.s' + i)).filter(Boolean), generic: /What’s getting in the way|What is in the way/i.test(document.querySelector('.mta-overlay').innerText), note: /Gemini filled in a first draft/.test(document.querySelector('.mta-overlay').innerText) }; })()`);
+    check(sheet.title === 'Pick one public spot neighbors already pass through.' && sheet.done === 'Neighbors have met at one shared spot and want to do it again.' && sheet.unknown === 'Which nearby spot do neighbors already use and feel safe in?' && sheet.deadline === '' && sheet.steps.length === 4 && !sheet.generic && sheet.note,
+      `${name}: Charleston: the worksheet opens prefilled with what done looks like, the open question and 4 editable steps, no deadline`, JSON.stringify(sheet));
+    check((await evaluate('window.__aiCalls.length')) === callsBefore + 1 && (await evaluate('(window.supabase.__db.project_tasks || []).length')) === tasksBefore,
+      `${name}: Charleston: no extra Gemini request and nothing saved until the member chooses`);
+    await evaluate('window.MobileTaskAssistance.close(); true');
+    await sleep(300);
+
+    // Every concept that shapes matching can be reviewed: one beyond the first
+    // five, deselected after Show more, stops matching; choices persist.
+    await evaluate(`(() => {
+      window.supabase.__db.community.push({ id: 'cq-ola', user_id: 'auth-cq-ola', name: 'Ola Quilter', skills: ['Quilting Circles', 'Sewing', 'Knitting'], interests: [], is_hidden: false });
+      window.supabase.functions = { invoke: async (name, options) => {
+        window.__aiCalls.push({ name, body: options.body });
+        return { data: { source: 'gemini', verified: false, suggestions: {
+          reflection: 'It sounds like you want neighbors to share crafts and stories.',
+          approaches: [
+            { title: 'Story circles', why: 'Stories help neighbors see what they share.', firstStep: 'Ask two neighbors to swap one story over coffee.', searchTerms: ['oral history', 'story circles'], plan: null },
+            { title: 'Craft nights', why: 'Making things side by side is an easy way to meet.', firstStep: 'Ask three neighbors which craft they would teach.', searchTerms: ['craft workshops'], plan: null },
+          ], searchTerms: ['neighborhood gatherings', 'mutual aid', 'tenant organizing', 'intergenerational programs', 'repair cafes', 'quilting circles'] } }, error: null };
+      } };
+      return true;
+    })()`);
+    const callsMore = await evaluate('window.__aiCalls.length');
+    o = await discover('I want neighbors to share crafts and stories');
+    await waitFor(`document.querySelector('.dsc-overlay [data-dsc-ai-more]')`, 'Show more control', 8000);
+    const chipsNow = () => callInPage(function () { return [...document.querySelectorAll('[data-dsc-ai-term]')].map(b => ({ t: b.dataset.dscAiTerm, on: b.getAttribute('aria-checked') === 'true' })); });
+    const moreState = () => callInPage(function () { const b = document.querySelector('[data-dsc-ai-more]'); return { text: b.textContent.trim(), expanded: b.getAttribute('aria-expanded') }; });
+    let chips = await chipsNow();
+    let more = await moreState();
+    check(chips.length === 5 && !chips.some(c => c.t === 'quilting circles') && more.text === 'Show 4 more' && more.expanded === 'false',
+      `${name}: five concepts show by default; a sixth (quilting circles) is behind Show 4 more`, JSON.stringify({ chips, more }));
+    o = await toWays();
+    if (o.approaches.includes('Find people who could help')) o = await chooseWay('Find people who could help');
+    check(o.cards.some(c => c.title === 'Ola Q.' && /Lists “Quilting Circles” as a skill/.test(c.why)), `${name}: a hidden concept still shapes matching until it is turned off`, JSON.stringify(o.cards.map(c => c.title)));
+    // Back to Reflect, open the rest, turn the hidden concept off, collapse and reopen.
+    while (!/what I heard/.test((await overlay()).title || '')) { await click('[data-dsc-back]'); await sleep(250); }
+    await click('[data-dsc-ai-more]');
+    more = await moreState();
+    chips = await chipsNow();
+    check(more.text === 'Show fewer' && more.expanded === 'true' && chips.length === 9 && chips.every(c => c.on) && chips.findIndex(c => c.t === 'quilting circles') === 5, `${name}: Show more reveals every concept`, JSON.stringify({ chips, more }));
+    await click('[data-dsc-ai-term="quilting circles"]');
+    await click('[data-dsc-ai-more]');
+    await click('[data-dsc-ai-more]');
+    chips = await chipsNow();
+    check(chips.find(c => c.t === 'quilting circles')?.on === false && chips.filter(c => c.on).length === 8, `${name}: a deselection survives Show fewer and Show more`, JSON.stringify(chips));
+    o = await toWays();
+    let olaAfter = false;
+    if (o.approaches.includes('Find people who could help')) { o = await chooseWay('Find people who could help'); olaAfter = o.cards.some(c => c.title === 'Ola Q.'); }
+    check(!olaAfter, `${name}: turning off a concept beyond the first five removes the match it alone supported`, JSON.stringify(o.cards?.map(c => c.title) || o.approaches));
+    check((await evaluate('window.__aiCalls.length')) === callsMore + 1, `${name}: still one Gemini request`);
     await click('[data-dsc-close]');
     await evaluate('window.DiscoverIntelligence = false; true');
   }
