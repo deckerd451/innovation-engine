@@ -317,3 +317,13 @@ done
 [[ "$("${QUOTA_PSQL[@]}" -c "SET ROLE service_role; SELECT public.hpoe_reserve_generation('${quota_actors[1]}')")" == f ]]
 "${QUOTA_PSQL[@]}" -f "$ROOT/supabase/sql/rollback/20261129_hpoe_generative_limits_rollback.sql" >/dev/null
 echo "   ok (including concurrent reservations and rollback)"
+
+
+echo "Explicitly published community-need feed"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_public_needs" >/dev/null
+PN=( "${PSQL[@]}" -d ie_public_needs )
+"${PN[@]}" -f "$ROOT/scripts/tests/fixtures/public-community-needs-bootstrap.sql" >/dev/null
+"${PN[@]}" -f "$ROOT/supabase/sql/migrations/20261201_public_community_needs.sql" >/dev/null
+"${PN[@]}" -f "$ROOT/scripts/tests/public-community-needs-db.sql" >/dev/null
+"${PN[@]}" -f "$ROOT/supabase/sql/rollback/20261201_public_community_needs_rollback.sql" >/dev/null
+echo "   ok (owner-only drafts, explicit publication, public-field allowlist, expiry, withdrawal and rollback)"
