@@ -309,167 +309,54 @@
    RESPONSIVE
 ========================= */
 
-@media (max-width: 768px) {
-  .ie-login-screen {
-    padding: 0.9rem;
-  }
-
-  .ie-login-shell {
-    padding: 0.35rem 0 0.9rem;
-  }
-
-  .ie-login-panel {
-    padding: 1.15rem;
-    border-radius: 20px;
-  }
-
-  .ie-login-title {
-    max-width: none;
-    font-size: 2.4rem;
-  }
-
-  .ie-oauth-btn {
-    padding: 0.82rem 0.9rem;
-  }
-
-  .ie-oauth-provider-mark {
-    width: 38px;
-    height: 38px;
-    min-width: 38px;
-  }
+.ie-login-screen,
+.ie-login-screen p {
+  text-align: left;
 }
 
-@media (max-width: 480px) {
-  .ie-login-screen {
-    padding: 0.75rem;
-  }
-
-  .ie-login-shell {
-    padding: 0.2rem 0 0.85rem;
-  }
-
-  .ie-login-panel {
-    padding: 1rem;
-    border-radius: 18px;
-  }
-
-  .ie-login-title {
-    font-size: 2.15rem;
-    line-height: 1.02;
-  }
-
-  .ie-login-footer {
-    flex-direction: column;
-    gap: 0.6rem;
-  }
+.ie-login-screen p {
+  text-justify: auto;
 }
 
-/* Keep the primary sign-in actions prominent on small screens. */
-.ie-login-supporting { max-width: none; margin-bottom: .9rem; }
-.ie-login-module-label { margin: 0 0 .8rem; color: #c6d3e3; font-size: .95rem; font-weight: 500; letter-spacing: normal; text-transform: none; line-height: 1.4; }
-.ie-login-module { padding: .8rem; }
-.ie-login-hint:empty { display: none; }
-@media (max-width: 480px) {
-  .ie-login-title { font-size: clamp(1.65rem, 7vw, 2.15rem); }
-  .ie-login-brand { font-size: .95rem; }
-  .ie-login-supporting { font-size: 1.2rem; }
+.ie-login-supporting {
+  max-width: none;
+  margin-bottom: .9rem;
 }
 
-
-/* Live, public opportunity preview */
-.ie-login-preview {
-  margin: 0 0 1.15rem;
-  padding: .85rem;
-  border: 1px solid rgba(0, 224, 255, .24);
-  border-radius: 14px;
-  background: linear-gradient(135deg, rgba(0, 224, 255, .075), rgba(255, 255, 255, .025));
-}
-.ie-login-preview[hidden] { display: none; }
-.ie-login-preview-label {
-  margin: 0 0 .55rem;
-  color: #9befff;
-  font-size: .68rem;
-  font-weight: 800;
-  letter-spacing: .12em;
-  text-transform: uppercase;
-}
-.ie-login-preview-link {
-  display: grid;
-  gap: .28rem;
-  color: inherit;
-  text-decoration: none;
-  border-radius: 8px;
-  outline-offset: 5px;
-}
-.ie-login-preview-kicker {
-  color: #9aaec2;
-  font-size: .72rem;
-  font-weight: 700;
-  letter-spacing: .07em;
-  text-transform: uppercase;
-}
-.ie-login-preview-title {
-  color: #fff;
-  font-size: 1.08rem;
-  line-height: 1.25;
-}
-.ie-login-preview-org {
-  color: #c4d1df;
-  font-size: .84rem;
-}
-.ie-login-preview-action {
-  display: inline-flex;
-  align-items: center;
-  gap: .35rem;
-  margin-top: .25rem;
-  color: #8ef0db;
-  font-size: .82rem;
-  font-weight: 700;
-}
-.ie-login-preview-link:hover .ie-login-preview-action,
-.ie-login-preview-link:focus-visible .ie-login-preview-action { text-decoration: underline; }
-@media (max-width: 768px) {
-  .ie-login-screen { align-items: flex-start; }
-  .ie-login-shell { justify-content: flex-start; padding-top: .35rem; padding-bottom: .9rem; }
-  .ie-login-panel { margin-block: 0; }
-}
-@media (min-width: 769px) {
-  .ie-login-panel { margin-block: auto; }
-}
-@media (max-height: 700px) and (min-width: 769px) {
-  .ie-login-screen { align-items: flex-start; }
-  .ie-login-shell { justify-content: flex-start; }
-  .ie-login-panel { margin-block: 0; }
+.ie-login-module {
+  padding: .8rem;
 }
 
-
-/* Subtle transition between live login opportunities. */
-.ie-login-preview-link {
-  opacity: 1;
-  transition: opacity 220ms ease;
-}
-.ie-login-preview-link.is-changing,
-.ie-login-preview.is-changing .ie-login-preview-link {
-  opacity: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .ie-login-preview-link { transition: none; }
+.ie-login-module-label {
+  margin: 0 0 .8rem;
+  color: #c6d3e3;
+  font-size: .95rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  line-height: 1.4;
+  text-transform: none;
 }
 
+.ie-login-hint:empty {
+  display: none;
+}
 
-/* Community-need showcase: clear hierarchy, compact rhythm, responsive chips. */
 .ie-login-preview {
   margin: 0 0 1.15rem;
   padding: clamp(.85rem, 2.2vw, 1.1rem);
+  border: 1px solid rgba(0, 224, 255, .24);
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(0, 224, 255, .075), rgba(255, 255, 255, .025));
+  color: #d7e1ef;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
-.ie-login-preview-link {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: .38rem;
-  min-width: 0;
+
+.ie-login-preview[hidden] {
+  display: none;
 }
-.ie-login-preview-kicker,
+
+.ie-login-preview-label,
 .ie-login-preview-ways-label {
   color: #9befff;
   font-size: .68rem;
@@ -478,13 +365,47 @@
   line-height: 1.3;
   text-transform: uppercase;
 }
+
+.ie-login-preview-label {
+  margin: 0 0 .55rem;
+}
+
+.ie-login-preview-link {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .38rem;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 8px;
+  outline-offset: 5px;
+  opacity: 1;
+  transition: opacity 220ms ease;
+}
+
+.ie-login-preview-link.is-changing,
+.ie-login-preview.is-changing .ie-login-preview-link {
+  opacity: 0;
+}
+
+.ie-login-preview-kicker {
+  color: #9aaec2;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+
 .ie-login-preview-title {
   display: block;
   max-width: 100%;
+  color: #fff;
   font-size: clamp(1.02rem, 2vw, 1.18rem);
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
+
 .ie-login-preview-org {
   display: block;
   max-width: 100%;
@@ -493,6 +414,7 @@
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
+
 .ie-login-preview-bridge {
   display: block;
   margin-top: .2rem;
@@ -500,7 +422,12 @@
   font-size: .84rem;
   line-height: 1.4;
 }
-.ie-login-preview-ways-label { margin-top: .25rem; color: #a6bdd1; }
+
+.ie-login-preview-ways-label {
+  margin-top: .25rem;
+  color: #a6bdd1;
+}
+
 .ie-login-preview-ways {
   display: flex;
   flex-wrap: wrap;
@@ -508,6 +435,7 @@
   width: 100%;
   min-width: 0;
 }
+
 .ie-login-preview-way {
   display: inline-flex;
   align-items: center;
@@ -521,90 +449,41 @@
   line-height: 1.3;
   overflow-wrap: anywhere;
 }
+
 .ie-login-preview-way--more {
   color: #a6bdd1;
   border-color: rgba(166, 189, 209, .2);
   background: rgba(166, 189, 209, .06);
 }
+
 .ie-login-preview-action {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
   margin-top: .35rem;
+  color: #8ef0db;
+  font-size: .82rem;
+  font-weight: 700;
   line-height: 1.35;
 }
-@media (max-width: 768px) {
-  .ie-login-preview { margin-bottom: .9rem; }
-  .ie-login-preview-ways { gap: .32rem; }
-  .ie-login-preview-way { font-size: .72rem; }
+
+.ie-login-preview-link:hover .ie-login-preview-action,
+.ie-login-preview-link:focus-visible .ie-login-preview-action {
+  text-decoration: underline;
 }
-@media (max-width: 380px) {
-  .ie-login-preview { padding: .78rem; }
-  .ie-login-preview-ways { gap: .28rem; }
-  .ie-login-preview-way { padding: .28rem .45rem; font-size: .69rem; }
-}
+
 @media (prefers-reduced-motion: reduce) {
-  .ie-login-preview-link { transition: none; }
+  .ie-login-preview-link {
+    transition: none;
+  }
 }
 
-
-/* Mobile login alignment: one centered, safe-area-aware content column. */
-.ie-login-screen {
-  min-height: 100vh;
-  min-height: 100dvh;
-  padding:
-    max(1rem, env(safe-area-inset-top, 0px))
-    max(1rem, env(safe-area-inset-right, 0px))
-    max(1rem, env(safe-area-inset-bottom, 0px))
-    max(1rem, env(safe-area-inset-left, 0px));
-  align-items: center;
+@media (min-width: 769px) {
+  .ie-login-panel {
+    margin-block: auto;
+  }
 }
 
-.ie-login-shell {
-  width: 100%;
-  max-width: 440px;
-  min-height: 0;
-  margin: auto;
-  padding: 1rem 0;
-  justify-content: center;
-}
-
-.ie-login-panel {
-  width: 100%;
-  min-width: 0;
-  margin: 0;
-}
-
-.ie-login-screen,
-.ie-login-screen p,
-.ie-login-screen h1,
-.ie-login-screen strong,
-.ie-login-screen span {
-  text-align: left;
-}
-
-.ie-login-screen p {
-  text-justify: auto;
-}
-
-.ie-login-screen .ie-login-title,
-.ie-login-screen .ie-login-supporting {
-  max-width: 100%;
-}
-
-.ie-login-screen .ie-login-module-label {
-  line-height: 1.4;
-}
-
-.ie-login-screen .ie-oauth-buttons,
-.ie-login-screen .ie-oauth-btn,
-.ie-login-screen .ie-login-footer {
-  width: 100%;
-  min-width: 0;
-}
-
-.ie-login-screen .ie-oauth-btn {
-  box-sizing: border-box;
-}
-
-/* Short/tall-content phones scroll from the top without clipping controls. */
 @media (max-width: 768px) {
   .ie-login-screen {
     align-items: center;
@@ -616,6 +495,7 @@
   }
 
   .ie-login-shell {
+    width: 100%;
     max-width: 440px;
     min-height: 0;
     margin: auto;
@@ -624,10 +504,90 @@
   }
 
   .ie-login-panel {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
     padding: clamp(.9rem, 4vw, 1.15rem);
+    border-radius: 20px;
+  }
+
+  .ie-login-title {
+    max-width: 100%;
+    font-size: 2.4rem;
+  }
+
+  .ie-oauth-buttons,
+  .ie-oauth-btn,
+  .ie-login-footer {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .ie-oauth-btn {
+    box-sizing: border-box;
+    padding: .82rem .9rem;
+  }
+
+  .ie-oauth-provider-mark {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+  }
+
+  .ie-login-preview {
+    margin-bottom: .9rem;
+  }
+
+  .ie-login-preview-ways {
+    gap: .32rem;
+  }
+
+  .ie-login-preview-way {
+    font-size: .72rem;
   }
 }
 
+@media (max-width: 480px) {
+  .ie-login-panel {
+    border-radius: 18px;
+  }
+
+  .ie-login-title {
+    font-size: clamp(1.65rem, 7vw, 2.15rem);
+    line-height: 1.02;
+  }
+
+  .ie-login-brand {
+    font-size: .95rem;
+  }
+
+  .ie-login-supporting {
+    font-size: 1.2rem;
+  }
+
+  .ie-login-footer {
+    flex-direction: column;
+    gap: .6rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .ie-login-preview {
+    padding: .78rem;
+  }
+
+  .ie-login-preview-ways {
+    gap: .28rem;
+  }
+
+  .ie-login-preview-way {
+    padding: .28rem .45rem;
+    font-size: .69rem;
+  }
+}
+
+/* Keep the complete login panel reachable on short viewports.
+   Scope this to compact-height layouts so normal phones stay vertically centered. */
 @media (max-height: 760px) {
   .ie-login-screen {
     align-items: flex-start;
@@ -638,5 +598,9 @@
     padding-top: .5rem;
     padding-bottom: .5rem;
     justify-content: flex-start;
+  }
+
+  .ie-login-panel {
+    margin-block: 0;
   }
 }
