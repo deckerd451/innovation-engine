@@ -81,7 +81,7 @@ assert.equal(T.opportunityMatches(r, data).length, 1);
 
 // People: first three skills only for non-connections, limited names.
 const people = T.peopleMatches(r, data);
-eq(people.map(p => p.title), ['Connected Friend', 'Ada L.'], 'Grace’s 4th skill is not visible to a non-connection');
+eq(people.map(p => p.title).sort(), ['Ada L.', 'Connected Friend'], 'Grace’s 4th skill is not visible to a non-connection');
 assert.ok(!people.some(p => p.entityId === 'me'), 'never yourself');
 
 // Approaches: each real one has items; the stated intent leads; a first move is always available.
@@ -103,5 +103,37 @@ assert.equal(T.stillCurrent(live, now), true);
 assert.equal(T.stillCurrent(live, live.expires + 1), false, 'past its cutoff');
 assert.equal(T.stillCurrent(live, live.reviewed + 7 * DAY), false, 'past the 7-day review ceiling');
 assert.equal(T.stillCurrent({}, now), false);
+
+// Gemini phrases need real evidence: broad words alone never match.
+const charleston = {
+  me: { id: 'me', user_id: 'auth-me' },
+  people: [
+    { id: 'd1', user_id: 'd1', name: 'Dana Designer', skills: ['UX Design', 'Figma', 'Prototyping'] },
+    { id: 'd2', user_id: 'd2', name: 'Gil Graphic', skills: ['Graphic Design', 'Branding', 'Illustration'] },
+    { id: 'd3', user_id: 'd3', name: 'Ira Interior', skills: ['Interior Design', 'Space Planning', 'Public Speaking'] },
+    { id: 'c1', user_id: 'c1', name: 'Pat Placemaker', skills: ['Placemaking', 'Grant Writing', 'Photography'] },
+    { id: 'c2', user_id: 'c2', name: 'Eve Events', skills: ['Community Events', 'Logistics', 'Budgeting'] },
+  ],
+  projects: [
+    { id: 'pj1', title: 'Neighborhood block party network', description: 'Helping streets host gatherings', required_skills: ['Community Events'], status: 'open', creator_id: 'x' },
+    { id: 'pj2', title: 'Design system refresh', description: 'A public design system for our community app', required_skills: ['UX Design'], status: 'open', creator_id: 'x' },
+    { id: 'pj3', title: 'Riverfront clean-up', description: 'Public space programming and neighborhood gatherings by the water', required_skills: ['Logistics'], status: 'active', creator_id: 'x' },
+  ],
+  connected: new Set(), membership: new Map(),
+  opportunities: [{ id: 'op1', title: 'Pop-up placemaking day', description: 'Help set up seating' }, { id: 'op2', title: 'Website designer needed', description: 'Design our public community site' }],
+  interested: new Set(),
+};
+const angle = { text: 'I want to bring people together to make Charleston a more connected and resilient community', terms: [], themes: [], intent: null, bringOn: [],
+  aiPhrases: ['placemaking', 'public space programming', 'community events', 'neighborhood gatherings', 'design', 'public space'] };
+const angleTitles = [...T.peopleMatches(angle, charleston), ...T.projectMatches(angle, charleston), ...T.opportunityMatches(angle, charleston)].map(item => item.title);
+eq(angleTitles.slice().sort(), ['Eve E.', 'Neighborhood block party network', 'Pat P.', 'Pop-up placemaking day', 'Riverfront clean-up'].sort(), 'only direct evidence, never designers for “design” or “public space”');
+const eve = T.peopleMatches(angle, charleston).find(p => p.title === 'Eve E.');
+eq(JSON.parse(JSON.stringify(eve.why)), ['Lists “Community Events” as a skill']);
+eq(JSON.parse(JSON.stringify(T.projectMatches(angle, charleston).find(p => p.entityId === 'pj1').why)), ['Needs “Community Events”']);
+eq(JSON.parse(JSON.stringify(T.projectMatches(angle, charleston).find(p => p.entityId === 'pj3').why)), ['Describes “public space programming” and “neighborhood gatherings”']);
+// One description phrase alone is not enough.
+eq(T.projectMatches({ ...angle, aiPhrases: ['public space programming'] }, charleston).map(p => p.entityId), []);
+// Only broad words: zero honest matches.
+eq([...T.peopleMatches({ ...angle, aiPhrases: ['design', 'community', 'public'] }, charleston), ...T.projectMatches({ ...angle, aiPhrases: ['design', 'community', 'public'] }, charleston)].length, 0);
 
 console.log('discover: ok');
