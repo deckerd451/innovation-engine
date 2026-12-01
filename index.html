@@ -46,7 +46,7 @@
 <link rel="stylesheet" href="assets/css/admin-panel.css?v=guided-campaigns-20261121" />
 
 <!-- Login styles (must be last to override others) -->
-<link rel="stylesheet" href="assets/css/login/login.css?v=compact-login-20261201" />
+<link rel="stylesheet" href="assets/css/login/login.css?v=live-preview-20261201" />
 
 <link
   rel="stylesheet"
@@ -76,6 +76,16 @@
 
       <h1 class="ie-login-title">Innovation Engine</h1>
       <p class="ie-login-supporting">What do you want to make possible?</p>
+
+      <section class="ie-login-preview" id="ie-login-preview" aria-label="A current opportunity in Charleston" hidden>
+        <p class="ie-login-preview-label">Inside Innovation Engine</p>
+        <a class="ie-login-preview-link" id="ie-login-preview-link" href="#" target="_blank" rel="noopener noreferrer">
+          <span class="ie-login-preview-kicker">A real opportunity</span>
+          <strong class="ie-login-preview-title" id="ie-login-preview-title"></strong>
+          <span class="ie-login-preview-org" id="ie-login-preview-org"></span>
+          <span class="ie-login-preview-action">Explore this opportunity <span aria-hidden="true">→</span></span>
+        </a>
+      </section>
 
       <div class="ie-login-module">
         <p class="ie-login-module-label">Find people and opportunities. Make things happen in Charleston.</p>
@@ -122,6 +132,7 @@
     </div>
   </div>
 </div>
+  <script src="assets/js/login-preview.js?v=live-preview-20261201" defer></script>
   <div
     class="unified-main"
     id="main-content"
