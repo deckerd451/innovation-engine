@@ -12,3 +12,8 @@ assert.equal(matchProjects('flood mapping',[a])[0].status,'historical submission
 assert.equal(matchProjects('flood mapping',[a])[0].localEligibility,'unknown');
 assert.equal(matchProjects('flood mapping',[a],0).length,0);
 console.log('Synthetic Devpost fixture assertions passed');
+
+const submission = {...a,url:'https://innovation-engine.devpost.com/submissions/123-synthetic-project'};
+assert.equal(indexProjects([submission])[0].url,submission.url);
+assert.equal(indexProjects([{...submission,url:'https://unknown.devpost.com/submissions/123-synthetic-project'}]).length,0);
+assert.equal(indexProjects([{...submission,url:'https://innovation-engine.devpost.com/admin/123'}]).length,0);
