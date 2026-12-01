@@ -362,3 +362,14 @@
     gap: 0.6rem;
   }
 }
+
+/* Keep the primary sign-in actions prominent on small screens. */
+.ie-login-supporting { max-width: none; margin-bottom: .9rem; }
+.ie-login-module-label { margin: 0 0 .8rem; color: #c6d3e3; font-size: .95rem; font-weight: 500; letter-spacing: normal; text-transform: none; line-height: 1.4; }
+.ie-login-module { padding: .8rem; }
+.ie-login-hint:empty { display: none; }
+@media (max-width: 480px) {
+  .ie-login-title { font-size: clamp(1.65rem, 7vw, 2.15rem); }
+  .ie-login-brand { font-size: .95rem; }
+  .ie-login-supporting { font-size: 1.2rem; }
+}
