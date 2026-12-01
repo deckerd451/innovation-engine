@@ -865,10 +865,59 @@ try {
     o = await discover('I want to help people get enough food to eat');
     o = await toWays();
     check(/Gemini is still thinking about other ways in/.test(o.text) && !o.approaches.includes('Grow food together'), `${name}: while Gemini is slow, ways in appear at once with a “still thinking” note`, JSON.stringify(o.approaches));
-    await waitFor(`[...document.querySelectorAll('.dsc-overlay .dsc-approach strong')].some(s => s.textContent.trim() === 'Grow food together')`, 'late Gemini ideas on Reframe', 8000);
+    // Where the member is and what they've done stays put while Gemini answers.
+    const place = await evaluate(`(() => { const panel = document.querySelector('.dsc-panel'); document.querySelector('.dsc-body').dataset.place = 'kept'; panel.scrollTop = 160; return panel.scrollTop; })()`);
+    await waitFor(`document.querySelector('.dsc-overlay [data-dsc-ai-show]')`, 'late Gemini note on Reframe', 8000);
+    const late = await callInPage(function () {
+      const panel = document.querySelector('.dsc-panel');
+      return { kept: document.querySelector('.dsc-body')?.dataset.place === 'kept', scroll: panel.scrollTop, text: document.querySelector('[data-dsc-ai-note]')?.innerText,
+        approaches: [...document.querySelectorAll('.dsc-overlay .dsc-approach strong')].map(s => s.textContent.trim()) };
+    });
+    check(late.kept && late.scroll === place && /Gemini has more ideas for this/.test(late.text) && !late.approaches.includes('Grow food together'),
+      `${name}: when the slow answer arrives, nothing is redrawn under the member: the note offers the ideas`, JSON.stringify(late));
+    await click('[data-dsc-ai-show]');
+    await waitFor(`[...document.querySelectorAll('.dsc-overlay .dsc-approach strong')].some(s => s.textContent.trim() === 'Grow food together')`, 'Gemini ideas added', 8000);
     o = await overlay();
-    check(!/still thinking/.test(o.text) && o.approaches.includes('Grow food together') && (await evaluate('window.__aiCalls.length')) === slowBefore + 1,
-      `${name}: when the slow answer arrives, its ideas join the list (still one request)`, JSON.stringify(o.approaches));
+    check(!/still thinking|Gemini has more ideas/.test(o.text) && o.approaches.includes('Grow food together') && (await evaluate('window.__aiCalls.length')) === slowBefore + 1,
+      `${name}: Add them adds Gemini’s ideas to the list (still one request)`, JSON.stringify(o.approaches));
+    await click('[data-dsc-close]');
+    // A slow failure only changes the note, too.
+    await evaluate('window.__aiFail = true; true');
+    o = await discover('I want to help people grow vegetables at home');
+    o = await toWays();
+    await evaluate(`document.querySelector('.dsc-body').dataset.place = 'kept'; true`);
+    await waitFor(`/Gemini (was busy|ideas aren’t available)/.test(document.querySelector('[data-dsc-ai-note]')?.innerText || '')`, 'late Gemini failure note', 8000);
+    check(await evaluate(`document.querySelector('.dsc-body')?.dataset.place === 'kept'`), `${name}: a slow failure changes only the note, without redrawing`);
+    await evaluate('window.__aiFail = false; true');
+    await click('[data-dsc-close]');
+    // Gemini answers while the results are still loading: when they appear
+    // they offer its ideas instead of losing them.
+    await evaluate(`(() => {
+      window.supabase.functions.invoke = (name, options) => { window.__aiCalls.push({ name, body: options.body }); return new Promise(resolve => setTimeout(() => resolve(window.__mockInvoke(name, options).then(r => { window.__aiCalls.pop(); return r; })), 800)); };
+      const from = window.supabase.from.bind(window.supabase);
+      window.__quickFrom = window.supabase.from;
+      const slow = (q) => new Proxy(q, { get(t, k) {
+        const v = t[k];
+        if (k === 'then') return (ok, bad) => new Promise(r => setTimeout(r, 3500)).then(() => v.call(t, ok, bad));
+        if (typeof v === 'function') return (...args) => { const out = v.apply(t, args); return out && typeof out === 'object' ? slow(out) : out; };
+        return v;
+      } });
+      window.supabase.from = (table) => (table === 'community' ? slow(from(table)) : from(table));
+      return true;
+    })()`);
+    const midBefore = await evaluate('window.__aiCalls.length');
+    o = await discover('I want to help people get enough food to eat');
+    await click('[data-dsc-next]');
+    await waitFor(`document.querySelector('.dsc-overlay [data-dsc-ai-show]')`, 'Gemini offered once the results load', 12000);
+    const mid = await callInPage(function () {
+      return { approaches: [...document.querySelectorAll('.dsc-overlay .dsc-approach strong')].map(s => s.textContent.trim()), note: document.querySelector('[data-dsc-ai-note]')?.innerText };
+    });
+    check(/Gemini has more ideas for this/.test(mid.note) && !mid.approaches.includes('Grow food together'),
+      `${name}: an answer that arrives while results load is offered when they appear`, JSON.stringify(mid));
+    await evaluate('window.supabase.from = window.__quickFrom; true');
+    await click('[data-dsc-ai-show]');
+    await waitFor(`[...document.querySelectorAll('.dsc-overlay .dsc-approach strong')].some(s => s.textContent.trim() === 'Grow food together')`, 'Gemini ideas added after loading', 8000);
+    check((await evaluate('window.__aiCalls.length')) === midBefore + 1, `${name}: … and Add them adds them, still with one request`);
     await click('[data-dsc-close]');
     await evaluate('window.supabase.functions.invoke = window.__mockInvoke; true');
 
