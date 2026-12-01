@@ -280,6 +280,30 @@ async function discover(text) {
   await waitFor(`document.querySelector('.dsc-overlay #dsc-title')?.textContent.includes('what I heard')`, 'Here’s what I heard', 10000);
   return overlay();
 }
+// A real tap at the element's centre on screen (CDP Input), as a finger
+// would: it lands on whatever is on top there, so a control under another
+// layer can't be tapped. Returns where it tapped and what was on top.
+async function tapReal(selector) {
+  const at = await callInPage(function (sel) {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    // Inert layers are skipped by hit-testing but still painted, so lift
+    // inert for a moment to ask what is visibly on top there.
+    const inert = [...document.querySelectorAll('[inert]')];
+    inert.forEach(node => { node.inert = false; });
+    const hit = document.elementFromPoint(x, y);
+    inert.forEach(node => { node.inert = true; });
+    return { x, y, top: !!hit && (hit === el || el.contains(hit)), hit: hit ? (hit.id || String(hit.className) || hit.tagName) : null };
+  }, selector);
+  if (!at) return { top: false, hit: 'missing' };
+  for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
+  await sleep(150);
+  return at;
+}
+
 const click = (selector, label) => callInPage(function (sel, text) {
   const el = [...document.querySelectorAll(sel)].find(node => !text || node.textContent.trim().includes(text));
   if (!el) return false;
@@ -507,6 +531,67 @@ try {
     check(!(await evaluate(`!!document.querySelector('.dsc-overlay')`)), `${name}: Start the first move opens the guided worksheet`);
     await evaluate(`window.MobileTaskAssistance.close(); true`);
     await sleep(300);
+
+    // Start it as a project, tapped for real: the Projects form must open on
+    // top of Home and be usable, and closing it must give Home back. On phones
+    // it used to open under Home while the focus trap made Home inert.
+    o = await discover('quantum chromodynamics lattice');
+    o = await toWays();
+    const projectsBefore0 = await evaluate('window.supabase.__db.projects.length');
+    const startTap = await tapReal('.dsc-hero [data-dsc-start-project]');
+    check(startTap.top, `${name}: Start it as a project is tapped for real`, JSON.stringify(startTap));
+    await waitFor(`document.getElementById('projects-modal')?.classList.contains('active') && getComputedStyle(document.getElementById('project-form')).display !== 'none'`, 'Projects form', 5000);
+    await sleep(500); // the modal fades in
+    const layer = await callInPage(function () {
+      const onTop = (el) => {
+        if (!el) return false;
+        el.scrollIntoView({ block: 'center', inline: 'nearest' });
+        const r = el.getBoundingClientRect();
+        // What is painted on top: inert layers are skipped by hit-testing
+        // but still drawn, so lift inert for the question.
+        const inert = [...document.querySelectorAll('[inert]')];
+        inert.forEach(node => { node.inert = false; });
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        inert.forEach(node => { node.inert = true; });
+        return !!hit && (hit === el || el.contains(hit));
+      };
+      const modal = document.getElementById('projects-modal');
+      const home = document.getElementById('mobile-you-screen');
+      const homeShown = !!home && getComputedStyle(home).display !== 'none' && home.getClientRects().length > 0;
+      return {
+        modalZ: Number(getComputedStyle(modal).zIndex) || 0,
+        homeZ: homeShown ? Number(getComputedStyle(home).zIndex) || 0 : null,
+        opacity: getComputedStyle(modal).opacity, visibility: getComputedStyle(modal).visibility,
+        fields: ['project-name', 'project-description', 'project-skills'].map(id => onTop(document.getElementById(id))),
+        cancel: onTop(document.querySelector('#project-form button[onclick*="hideCreateProjectForm"]')),
+        close: onTop(document.querySelector('#projects-modal > .modal-content > .modal-close')),
+        // Any open dialog that isn't actually on top is an invisible blocker.
+        hidden: [...document.querySelectorAll('.modal.active')].filter(m => !onTop(m.querySelector('.modal-content'))).map(m => m.id),
+        prefilled: document.getElementById('project-description').value.startsWith('quantum chromodynamics lattice'),
+      };
+    });
+    check(layer.visibility === 'visible' && Number(layer.opacity) === 1 && layer.fields.every(Boolean) && layer.cancel && layer.close && layer.prefilled,
+      `${name}: the Projects form is visibly on top, prefilled, with every field and control reachable`, JSON.stringify(layer));
+    if (name === 'phone') check(layer.homeZ !== null && layer.modalZ > layer.homeZ, `${name}: the Projects dialog is layered above the Home screen`, JSON.stringify(layer));
+    else check(layer.homeZ === null && layer.modalZ !== 10001, `${name}: desktop layering is unchanged`, JSON.stringify(layer));
+    check(layer.hidden.length === 0, `${name}: no open dialog is hidden under another layer`, JSON.stringify(layer.hidden));
+    const nameTap = await tapReal('#project-name');
+    await send('Input.insertText', { text: '!' });
+    check(nameTap.top && (await evaluate(`document.activeElement?.id === 'project-name' && document.getElementById('project-name').value.includes('!')`)),
+      `${name}: a real tap reaches the project name field and typing works`, JSON.stringify(nameTap));
+    const closeTap = await tapReal('#projects-modal > .modal-content > .modal-close');
+    await waitFor(`!document.getElementById('projects-modal').classList.contains('active')`, 'Projects closed', 5000);
+    await sleep(400);
+    const after = await callInPage(function (root) {
+      const home = document.querySelector(root);
+      return { blocked: !!home?.closest('[inert]'), anyInert: document.querySelectorAll('body [inert]').length, active: document.querySelectorAll('.modal.active').length };
+    }, rootSel());
+    const homeTap = await tapReal(`${rootSel()} #home-idea-input`);
+    check(closeTap.top && !after.blocked && after.active === 0 && homeTap.top && (await evaluate(`document.activeElement?.id === 'home-idea-input'`)),
+      `${name}: closing the form gives Home back: nothing inert, and a real tap reaches Home`, JSON.stringify([closeTap, after, homeTap]));
+    check((await evaluate('window.supabase.__db.projects.length')) === projectsBefore0, `${name}: no project was created`);
+    // The app keeps the form's fields when it closes; clear them for the next run.
+    await evaluate(`(() => { ['project-name','project-description','project-skills'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); const i = document.querySelector('${rootSel()} #home-idea-input'); if (i) i.value = ''; document.activeElement?.blur?.(); return true; })()`);
 
     // Intention first: Listen asks for their words only, with no topic list.
     await callInPage(function (root) { const i = document.querySelector(root + ' #home-idea-input'); i.value = ''; i.form.requestSubmit(); return true; }, rootSel());
