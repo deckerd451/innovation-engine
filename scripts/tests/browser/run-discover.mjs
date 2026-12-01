@@ -579,6 +579,39 @@ try {
     o = await toWays();
     check(o.approaches[0] === 'Join people already doing this' && !/Idea from Gemini/.test(o.text), `${name}: when Gemini is unavailable Discover works as before`, JSON.stringify(o.approaches));
     await click('[data-dsc-close]');
+    // Google overloaded (502 marked retryable): a plain "busy" note, fallback intact.
+    await evaluate(`(() => {
+      window.__mockInvoke = window.supabase.functions.invoke;
+      window.supabase.functions.invoke = async (name, options) => {
+        window.__aiCalls.push({ name, body: options.body });
+        return { data: null, error: { message: 'Edge Function returned a non-2xx status code', context: new Response(JSON.stringify({ error: 'Unavailable', retryable: true }), { status: 502 }) } };
+      };
+      return true;
+    })()`);
+    const busyBefore = await evaluate('window.__aiCalls.length');
+    o = await discover('I want to help my neighbors get to medical appointments');
+    await waitFor(`/Gemini is busy right now/.test(document.querySelector('.dsc-overlay')?.innerText || '')`, 'busy note', 8000);
+    o = await toWays();
+    check(/Gemini was busy, so these come from Innovation Engine alone/.test(o.text) && o.approaches.length > 0 && !/Idea from Gemini/.test(o.text) && (await evaluate('window.__aiCalls.length')) === busyBefore + 1,
+      `${name}: when Gemini is overloaded it says so once, makes no retry, and Discover still works`, JSON.stringify(o.approaches));
+    await click('[data-dsc-close]');
+    // A slow answer: the member carries on; Gemini's ideas join Reframe when they arrive.
+    await evaluate(`(() => {
+      window.__aiFail = false;
+      window.supabase.functions.invoke = (name, options) => { window.__aiCalls.push({ name, body: options.body }); return new Promise(resolve => setTimeout(() => resolve(window.__mockInvoke(name, options).then(r => { window.__aiCalls.pop(); return r; })), 2500)); };
+      return true;
+    })()`);
+    const slowBefore = await evaluate('window.__aiCalls.length');
+    o = await discover('I want to help people get enough food to eat');
+    o = await toWays();
+    check(/Gemini is still thinking about other ways in/.test(o.text) && !o.approaches.includes('Grow food together'), `${name}: while Gemini is slow, ways in appear at once with a “still thinking” note`, JSON.stringify(o.approaches));
+    await waitFor(`[...document.querySelectorAll('.dsc-overlay .dsc-approach strong')].some(s => s.textContent.trim() === 'Grow food together')`, 'late Gemini ideas on Reframe', 8000);
+    o = await overlay();
+    check(!/still thinking/.test(o.text) && o.approaches.includes('Grow food together') && (await evaluate('window.__aiCalls.length')) === slowBefore + 1,
+      `${name}: when the slow answer arrives, its ideas join the list (still one request)`, JSON.stringify(o.approaches));
+    await click('[data-dsc-close]');
+    await evaluate('window.supabase.functions.invoke = window.__mockInvoke; true');
+
     // The original intention reaches Gemini exactly as written, with no area.
     await evaluate('window.__aiFail = false; true');
     const exact = 'I want to turn empty lots into places where elders teach woodworking & music';

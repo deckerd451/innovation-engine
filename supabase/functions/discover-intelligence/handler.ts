@@ -11,6 +11,9 @@
 
 export const CONSENT_VERSION = "discover-ai-v1";
 export const MAX_ASPIRATION = 400;
+// How long to wait for Gemini. Answers that include plans can take well over
+// 10 seconds on the free tier; there is still exactly one request, no retry.
+export const PROVIDER_TIMEOUT_MS = 20_000;
 // Exact model IDs whose Free Tier column shows free standard text input and
 // output on Google's pricing page (aistudio.google.com/docs/pricing, checked
 // 2026-11-30), with no deprecation, shutdown or routing notice.
@@ -210,7 +213,7 @@ export function createHandler(deps: Dependencies): (req: Request) => Promise<Res
           {
             method: "POST",
             headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-            signal: AbortSignal.timeout(9000),
+            signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
             body: JSON.stringify({
               contents: [{ parts: [{ text: PROMPT(aspiration) }] }],
               generationConfig: {

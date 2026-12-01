@@ -1,4 +1,4 @@
-import { createHandler, CONSENT_VERSION, FREE_TEXT_MODELS, minimize, validate, validatePlan } from "./handler.ts";
+import { createHandler, CONSENT_VERSION, FREE_TEXT_MODELS, minimize, PROVIDER_TIMEOUT_MS, validate, validatePlan } from "./handler.ts";
 import type { Dependencies } from "./handler.ts";
 import { deepStrictEqual, equal, match, ok } from "node:assert/strict";
 
@@ -76,6 +76,15 @@ Deno.test("sends only the minimized aspiration and returns validated suggestions
   ok(!/www\./.test(sent[0].body));
   ok(!sent[0].body.includes("secret-key"));
   match(sent[0].body, /I want to help kids read/);
+});
+
+Deno.test("waits up to 20 seconds for one provider request; overload is retryable", async () => {
+  equal(PROVIDER_TIMEOUT_MS, 20_000);
+  const { handler, sent } = setup({}, { reply: new Response("", { status: 503 }) });
+  const response = await handler(request(ask));
+  equal(response.status, 502);
+  equal((await response.json()).retryable, true);
+  equal(sent.length, 1);
 });
 
 Deno.test("provider failures and invalid output never reach the member", async () => {
