@@ -1,4 +1,4 @@
-/* Login preview: show one currently reviewed, explicitly public Charleston pathway.
+/* Login preview: rotate through currently reviewed, explicitly public Charleston pathways.
  * Uses the same published inventory and freshness rules as Discover. It never
  * queries member profiles or private project records from the signed-out page.
  */
@@ -6,6 +6,7 @@
   'use strict';
 
   const DAY = 86400000;
+  const ROTATE_MS = 6500;
   const preview = document.getElementById('ie-login-preview');
   const link = document.getElementById('ie-login-preview-link');
   const title = document.getElementById('ie-login-preview-title');
@@ -47,13 +48,60 @@
       });
       if (!current.length) return;
 
-      // Keep the choice stable and predictable: the inventory is curated and
-      // ordered by the publisher, and Discover uses the same current-pathway rule.
-      const item = current[0];
-      link.href = safeHttpsUrl(item.sourceUrl);
-      title.textContent = item.title.trim();
-      organization.textContent = item.organization.trim();
-      preview.hidden = false;
+      let activeIndex = 0;
+      let paused = false;
+      let rotationTimer = null;
+      let transitionTimer = null;
+
+      function showOpportunity(index, animate) {
+        const item = current[index];
+        const destination = safeHttpsUrl(item.sourceUrl);
+        if (!destination) return;
+
+        const update = () => {
+          link.href = destination;
+          title.textContent = item.title.trim();
+          organization.textContent = item.organization.trim();
+          preview.hidden = false;
+          preview.classList.remove('is-changing');
+        };
+
+        if (animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          preview.classList.add('is-changing');
+          window.clearTimeout(transitionTimer);
+          transitionTimer = window.setTimeout(update, 220);
+        } else {
+          update();
+        }
+      }
+
+      function rotate() {
+        if (paused || document.hidden || current.length < 2) return;
+        activeIndex = (activeIndex + 1) % current.length;
+        showOpportunity(activeIndex, true);
+      }
+
+      function pauseRotation() { paused = true; }
+      function resumeRotation() { paused = false; }
+
+      preview.addEventListener('mouseenter', pauseRotation);
+      preview.addEventListener('mouseleave', resumeRotation);
+      preview.addEventListener('focusin', pauseRotation);
+      preview.addEventListener('focusout', event => {
+        if (!preview.contains(event.relatedTarget)) resumeRotation();
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && !paused && current.length > 1) {
+          // Resume with a full interval rather than changing immediately on return.
+          window.clearInterval(rotationTimer);
+          rotationTimer = window.setInterval(rotate, ROTATE_MS);
+        }
+      });
+
+      showOpportunity(activeIndex, false);
+      if (current.length > 1 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        rotationTimer = window.setInterval(rotate, ROTATE_MS);
+      }
     } catch (_) {
       // A failed or stale inventory should never block sign-in.
     }
