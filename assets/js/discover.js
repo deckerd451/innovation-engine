@@ -618,11 +618,15 @@
     else if (ai.status === 'failed') slot.innerHTML = `<p class="dsc-fine" role="status">Gemini ideas aren’t available right now. Everything below still works. ${off}</p>`;
     else if (ai.dismissed) slot.innerHTML = `<p class="dsc-fine">Gemini’s reading is set aside for this one. ${off}</p>`;
     else {
-      const concepts = aiConcepts(ai.data).slice(0, SHOWN_CONCEPTS);
+      // Every concept that shapes matching can be reviewed and turned off;
+      // the first five show, the rest behind Show more. Choices persist.
+      const all = aiConcepts(ai.data);
+      const extra = Math.max(0, all.length - SHOWN_CONCEPTS);
+      const concepts = ai.expanded ? all : all.slice(0, SHOWN_CONCEPTS);
       slot.innerHTML = `<section class="dsc-ai" aria-labelledby="dsc-ai-title">
         <h2 class="dsc-h2" id="dsc-ai-title">How Gemini understood it</h2>
         <p class="dsc-ai-reflection">${esc(ai.data.reflection)}</p>
-        ${concepts.length ? `<p class="dsc-note">It will also look for these. Tap any that don’t fit.</p><div class="dsc-chips">${concepts.map(term => chip(`data-dsc-ai-term="${esc(term)}"`, term, !ai.off.has(term))).join('')}</div>` : ''}
+        ${concepts.length ? `<p class="dsc-note">It will also look for these. Tap any that don’t fit.</p><div class="dsc-chips" id="dsc-ai-concepts">${concepts.map(term => chip(`data-dsc-ai-term="${esc(term)}"`, term, !ai.off.has(term))).join('')}${extra ? `<button type="button" class="dsc-link dsc-ai-more" data-dsc-ai-more aria-expanded="${ai.expanded ? 'true' : 'false'}" aria-controls="dsc-ai-concepts">${ai.expanded ? 'Show fewer' : `Show ${extra} more`}</button>` : ''}</div>` : ''}
         <p class="dsc-fine"><button type="button" class="dsc-link" data-dsc-ai-dismiss>That’s not what I meant</button> · ${off}</p>
       </section>`;
       slot.querySelectorAll('[data-dsc-ai-term]').forEach(button => button.addEventListener('click', () => {
@@ -630,6 +634,11 @@
         if (ai.off.has(value)) ai.off.delete(value); else ai.off.add(value);
         button.setAttribute('aria-checked', String(!ai.off.has(value)));
       }));
+      slot.querySelector('[data-dsc-ai-more]')?.addEventListener('click', () => {
+        ai.expanded = !ai.expanded;
+        paintAI(panel);
+        slot.querySelector('[data-dsc-ai-more]')?.focus({ preventScroll: true });
+      });
       slot.querySelector('[data-dsc-ai-dismiss]').addEventListener('click', () => { ai.dismissed = true; paintAI(panel); });
     }
     slot.querySelector('[data-dsc-ai-stop]')?.addEventListener('click', () => { setAiChoice('no'); paintAI(panel); });

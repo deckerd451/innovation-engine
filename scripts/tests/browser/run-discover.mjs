@@ -627,6 +627,51 @@ try {
       `${name}: Charleston: no extra Gemini request and nothing saved until the member chooses`);
     await evaluate('window.MobileTaskAssistance.close(); true');
     await sleep(300);
+
+    // Every concept that shapes matching can be reviewed: one beyond the first
+    // five, deselected after Show more, stops matching; choices persist.
+    await evaluate(`(() => {
+      window.supabase.__db.community.push({ id: 'cq-ola', user_id: 'auth-cq-ola', name: 'Ola Quilter', skills: ['Quilting Circles', 'Sewing', 'Knitting'], interests: [], is_hidden: false });
+      window.supabase.functions = { invoke: async (name, options) => {
+        window.__aiCalls.push({ name, body: options.body });
+        return { data: { source: 'gemini', verified: false, suggestions: {
+          reflection: 'It sounds like you want neighbors to share crafts and stories.',
+          approaches: [
+            { title: 'Story circles', why: 'Stories help neighbors see what they share.', firstStep: 'Ask two neighbors to swap one story over coffee.', searchTerms: ['oral history', 'story circles'], plan: null },
+            { title: 'Craft nights', why: 'Making things side by side is an easy way to meet.', firstStep: 'Ask three neighbors which craft they would teach.', searchTerms: ['craft workshops'], plan: null },
+          ], searchTerms: ['neighborhood gatherings', 'mutual aid', 'tenant organizing', 'intergenerational programs', 'repair cafes', 'quilting circles'] } }, error: null };
+      } };
+      return true;
+    })()`);
+    const callsMore = await evaluate('window.__aiCalls.length');
+    o = await discover('I want neighbors to share crafts and stories');
+    await waitFor(`document.querySelector('.dsc-overlay [data-dsc-ai-more]')`, 'Show more control', 8000);
+    const chipsNow = () => callInPage(function () { return [...document.querySelectorAll('[data-dsc-ai-term]')].map(b => ({ t: b.dataset.dscAiTerm, on: b.getAttribute('aria-checked') === 'true' })); });
+    const moreState = () => callInPage(function () { const b = document.querySelector('[data-dsc-ai-more]'); return { text: b.textContent.trim(), expanded: b.getAttribute('aria-expanded') }; });
+    let chips = await chipsNow();
+    let more = await moreState();
+    check(chips.length === 5 && !chips.some(c => c.t === 'quilting circles') && more.text === 'Show 4 more' && more.expanded === 'false',
+      `${name}: five concepts show by default; a sixth (quilting circles) is behind Show 4 more`, JSON.stringify({ chips, more }));
+    o = await toWays();
+    if (o.approaches.includes('Find people who could help')) o = await chooseWay('Find people who could help');
+    check(o.cards.some(c => c.title === 'Ola Q.' && /Lists “Quilting Circles” as a skill/.test(c.why)), `${name}: a hidden concept still shapes matching until it is turned off`, JSON.stringify(o.cards.map(c => c.title)));
+    // Back to Reflect, open the rest, turn the hidden concept off, collapse and reopen.
+    while (!/what I heard/.test((await overlay()).title || '')) { await click('[data-dsc-back]'); await sleep(250); }
+    await click('[data-dsc-ai-more]');
+    more = await moreState();
+    chips = await chipsNow();
+    check(more.text === 'Show fewer' && more.expanded === 'true' && chips.length === 9 && chips.every(c => c.on) && chips.findIndex(c => c.t === 'quilting circles') === 5, `${name}: Show more reveals every concept`, JSON.stringify({ chips, more }));
+    await click('[data-dsc-ai-term="quilting circles"]');
+    await click('[data-dsc-ai-more]');
+    await click('[data-dsc-ai-more]');
+    chips = await chipsNow();
+    check(chips.find(c => c.t === 'quilting circles')?.on === false && chips.filter(c => c.on).length === 8, `${name}: a deselection survives Show fewer and Show more`, JSON.stringify(chips));
+    o = await toWays();
+    let olaAfter = false;
+    if (o.approaches.includes('Find people who could help')) { o = await chooseWay('Find people who could help'); olaAfter = o.cards.some(c => c.title === 'Ola Q.'); }
+    check(!olaAfter, `${name}: turning off a concept beyond the first five removes the match it alone supported`, JSON.stringify(o.cards?.map(c => c.title) || o.approaches));
+    check((await evaluate('window.__aiCalls.length')) === callsMore + 1, `${name}: still one Gemini request`);
+    await click('[data-dsc-close]');
     await evaluate('window.DiscoverIntelligence = false; true');
   }
 } catch (error) {
