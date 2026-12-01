@@ -282,5 +282,38 @@
     return { success: 'You’ve asked a few people who might help and tried one small first version, whatever they decide.', question: 'Who would use this first, and what do they need most?', steps };
   }
 
-  window.CommunityIntelligence = { ROLES, understand, assembleTeam, strongest, teamPlan, fits, limitedName };
+  // What's missing so far. `confirmed` was checked against what the member
+  // can see on Innovation Engine; `inferred` is only read from their words;
+  // `questions` are things nobody has answered yet.
+  const NEEDS = {
+    'Limited time': 'More hands to share the work',
+    'Little or no money': 'Money or free resources',
+    'Online': 'An online place to bring people together',
+    'A specific place': 'A place to meet nearby',
+  };
+  function missing(u, team) {
+    const confirmed = team.gaps.map(gap => ({ key: `role:${gap.key}`, label: gap.label, detail: 'No member you can see lists this', skill: (role(gap.key)?.skills || [])[0] || null }));
+    if (!team.organizations.length) confirmed.push({ key: 'partners', label: 'A partner organization', detail: 'No organization here describes this work yet', skill: null });
+    const inferred = (u?.constraints || []).filter(c => NEEDS[c.label])
+      .map(c => ({ key: `need:${c.label}`, label: NEEDS[c.label], detail: `You said “${c.word}”`, skill: null }));
+    const questions = [
+      ...(u?.beneficiaries?.length ? [] : ['Who is this for?']),
+      'Who would use this first, and what do they need most?',
+      ...(team.members.length ? ['Would the people found want to help? Only they can say.'] : []),
+    ];
+    return { confirmed, inferred, questions };
+  }
+
+  // First steps for a project proposal. Unlike the private plan, it never
+  // names other members, because a project description is shared.
+  function proposalSteps(team) {
+    return [
+      'Talk with a few of the people this is for about what they need most',
+      ...(team.members.length ? ['Ask members who could help whether they’d like to join'] : []),
+      ...(team.gaps.length ? [`Find someone for ${team.gaps.length === 1 ? team.gaps[0].label.toLowerCase() : `each missing role: ${team.gaps.slice(0, 3).map(g => g.label.toLowerCase()).join('; ')}`}`] : []),
+      'Try one small first version and note what you learn',
+    ];
+  }
+
+  window.CommunityIntelligence = { ROLES, understand, assembleTeam, strongest, teamPlan, missing, proposalSteps, fits, limitedName };
 })();

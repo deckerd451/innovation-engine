@@ -118,4 +118,24 @@ assert.ok(!participants.members.some(m => /Fran|Cody/.test(m.name) || m.alternat
 assert.ok(!/agreed|committed|available|confirmed/i.test(plan.success), plan.success);
 assert.ok(!/agreed|committed|available|confirmed/i.test(plan.steps.join(' ')));
 
+// What's missing: checked gaps, gaps read from the member's words, and open
+// questions are kept apart.
+const gaps = CI.missing(CI.understand('Free weekend meetups to help newcomers', {}), team);
+assert.deepEqual(plain(gaps.confirmed.map(g => g.key)), plain(team.gaps.map(g => `role:${g.key}`)), 'every unfilled role is a checked gap');
+assert.ok(gaps.confirmed.every(g => g.detail === 'No member you can see lists this'));
+assert.ok(!gaps.confirmed.some(g => g.key === 'partners'), 'an organization was found, so partners are not missing');
+assert.deepEqual(plain(gaps.inferred.map(g => [g.label, g.detail])), [['More hands to share the work', 'You said “weekend”'], ['Money or free resources', 'You said “free”']]);
+assert.ok(gaps.questions.includes('Who would use this first, and what do they need most?'));
+assert.ok(!gaps.questions.includes('Who is this for?'), 'newcomers were named');
+const bare = CI.missing(CI.understand('quantum lattice', {}), { members: [], gaps: [], organizations: [] });
+assert.deepEqual(plain(bare.confirmed.map(g => g.key)), ['partners']);
+assert.deepEqual(plain(bare.inferred), []);
+assert.equal(bare.questions[0], 'Who is this for?');
+// Proposal steps are shared with the project, so they never name members.
+const proposal = CI.proposalSteps(team);
+assert.ok(proposal.length >= 3 && proposal.length <= 4);
+assert.ok(!proposal.some(step => /Olivia|Lena|Owen/.test(step)), proposal.join(' | '));
+assert.ok(proposal.includes('Ask members who could help whether they’d like to join'));
+assert.ok(proposal.some(step => /^Find someone for (each missing role: )?outreach and bringing people in/.test(step)), proposal.join(' | '));
+
 console.log('community intelligence: ok');

@@ -496,7 +496,7 @@ try {
     // Nothing real: it says so and offers only a first move, which opens the worksheet.
     o = await discover('quantum chromodynamics lattice');
     o = await toWays();
-    check(/Nothing here does this yet. You could start it./.test(o.text) && o.approaches.length === 1 && /Start/.test(o.approaches[0]),
+    check(/Nothing here does this yet/i.test(o.text) && /Start it as a project/.test(o.text) && o.approaches.length === 1 && /Start/.test(o.approaches[0]),
       `${name}: with nothing real it says so and invents nothing`, JSON.stringify(o.approaches));
     await click('.dsc-approach');
     await waitFor(`document.querySelector('.dsc-overlay .dsc-card')`, 'first move', 5000);
@@ -577,13 +577,27 @@ try {
     const ci = await callInPage(function () {
       const root = document.querySelector('.dsc-overlay');
       const text = (sel) => [...root.querySelectorAll(sel)].map(el => el.innerText.replace(/\s+/g, ' ').trim());
-      return { title: root.querySelector('#dsc-title').textContent, hero: text('.dsc-hero')[0] || '', team: text('.dsc-person'), orgs: text('.dsc-org'), gaps: text('.dsc-gaps li'), headings: text('.dsc-section > .dsc-h2') };
+      const top = (sel) => Math.round(root.querySelector(sel)?.getBoundingClientRect().top ?? -1);
+      return { title: root.querySelector('#dsc-title').textContent, hero: text('.dsc-hero')[0] || '', team: text('.dsc-person'), orgs: text('.dsc-org'), gaps: text('.dsc-missing li'),
+        headings: [...text('.dsc-hero-title'), ...text('.dsc-section > .dsc-h2')], ways: text('.dsc-way > .dsc-h3'), missingGroups: text('.dsc-section .dsc-missing ~ .dsc-h3, .dsc-section > .dsc-h3'),
+        order: ['.dsc-hero', '#dsc-team-title', '#dsc-gaps-title', '#dsc-ways-title'].map(top), primary: root.querySelector('.dsc-hero .dsc-primary')?.textContent.trim(),
+        idea: root.querySelector('[data-dsc-idea]')?.value, steps: text('.dsc-start-steps li'), invites: text('[data-dsc-invite]'), panels: root.querySelectorAll('.dsc-panel').length };
     });
     await phoneShot(`community-${name}`).catch(() => {});
-    check(ci.title === 'What could happen' && /Nothing here does this yet. You could start it./.test(ci.hero) && /Organizing and coordinating Olivia O\./.test(ci.hero),
-      `${name}: newcomers: the strongest possibility comes first, with the people who could help`, ci.hero);
+    for (const [part, sel] of [['help', '#dsc-team-title'], ['missing', '#dsc-gaps-title'], ['ways', '#dsc-ways-title']]) {
+      await evaluate(`(() => { const panel = document.querySelector('.dsc-panel'); const head = document.querySelector('.dsc-header')?.offsetHeight || 0; panel.scrollTop += document.querySelector('${sel}').getBoundingClientRect().top - panel.getBoundingClientRect().top - head - 12; return true; })()`);
+      await sleep(150);
+      await phoneShot(`community-${name}-${part}`).catch(() => {});
+    }
+    await evaluate(`document.querySelector('.dsc-panel').scrollTop = 0; true`);
+    check(ci.title === 'What could happen' && ci.primary === 'Start it as a project' && ci.idea === newcomerText && ci.steps.length >= 3 && !ci.steps.some(s => /Olivia|Lena|Paul/.test(s)),
+      `${name}: newcomers: Start it as a project leads, with their idea intact and editable and first steps that name no one`, JSON.stringify([ci.primary, ci.idea, ci.steps]));
+    check(JSON.stringify(ci.headings) === JSON.stringify(['Start it as a project', 'Who could help', 'What’s missing so far', 'More ways in']) && ci.order.every((y, i) => y >= 0 && (i === 0 || y > ci.order[i - 1])) && ci.panels === 1,
+      `${name}: newcomers: all four sections on one screen, in order`, JSON.stringify([ci.headings, ci.order]));
+    check(JSON.stringify(ci.ways) === JSON.stringify(['Find related projects', 'Explore relevant organizations', 'Invite someone found', 'Break it into smaller challenges', 'Explore an alternative approach']),
+      `${name}: newcomers: more ways in lists each real path`, JSON.stringify(ci.ways));
     const olivia = ci.team.find(t => /Olivia O\./.test(t)) || '';
-    check(/Takes part in “Neighbor welcome nights”/.test(olivia) && /Endorsed for Community Organizing by 2 members/.test(olivia) && /Could bring:/.test(olivia) && !ci.team.some(t => /Dana D\./.test(t)),
+    check(/Takes part in “Neighbor welcome nights”/.test(olivia) && /Endorsed for Community Organizing by 2 members/.test(olivia) && !/Could bring/.test(olivia) && !ci.team.some(t => /Dana D\./.test(t)),
       `${name}: newcomers: a real organizer, ranked by participation and endorsements, never a designer`, JSON.stringify(ci.team));
     check(ci.team.some(t => /Lena L\./.test(t) && /Member of Lowcountry Newcomers Network/.test(t)) && ci.orgs.some(t => /Lowcountry Newcomers Network/.test(t) && /Lena L\. \(Volunteer lead\)/.test(t)),
       `${name}: newcomers: local knowledge through a real organization and its member`, JSON.stringify([ci.team, ci.orgs]));
@@ -593,7 +607,18 @@ try {
     const overlayText = await evaluate(`document.querySelector('.dsc-overlay').innerText`);
     check(!/Fran|Pete|Cody/.test(overlayText), `${name}: newcomers: former, pending and finished-project members are not offered`, overlayText.slice(0, 1500));
     check(!/\b(agreed|has committed|is available|will help|confirmed)\b/i.test(overlayText), `${name}: newcomers: nobody is presented as having agreed, committed or being available`);
-    check(ci.headings.includes('Who could help') && ci.headings.includes('Already happening') && ci.headings.includes('More ways in'), `${name}: newcomers: who could help, what’s already happening, more ways in`, JSON.stringify(ci.headings));
+    // Missing: everything is covered here, so only open questions remain, labelled as such.
+    check(/Still to find out/.test(overlayText) && /Who would use this first, and what do they need most\?/.test(overlayText) && !/Checked against Innovation Engine/.test(overlayText),
+      `${name}: newcomers: nothing is called missing when someone was found for it; open questions stay open`, JSON.stringify(ci.gaps));
+    // Invite someone found: opens that person's request note in place; nothing is sent.
+    check(ci.invites.includes('Invite Lena L.') && ci.invites.includes('Invite Olivia O.'), `${name}: newcomers: identified people can be invited`, JSON.stringify(ci.invites));
+    await click('[data-dsc-invite]', 'Invite Lena L.');
+    await waitFor(`[...document.querySelectorAll('.dsc-person')].find(r => /Lena L\./.test(r.innerText))?.querySelector('[data-dsc-note]')`, 'note for Lena', 5000);
+    check((await evaluate(`window.supabase.__db.connections.filter(c => c.to_user_id === 'nc-lena').length`)) === 0 && (await evaluate(`document.activeElement?.matches?.('[data-dsc-note]')`)),
+      `${name}: newcomers: Invite opens an editable note in place and sends nothing yet`);
+    await callInPage(function () { [...document.querySelectorAll('.dsc-person')].find(r => /Lena L\./.test(r.innerText)).querySelector('[data-dsc-cancel]').click(); return true; });
+    // Organizations open the existing organization panel.
+    check(await evaluate(`!!document.querySelector('[data-dsc-way="organizations"] [data-dsc-org]')`), `${name}: newcomers: a relevant organization can be opened`);
     // Ask to connect: the member sees and edits the note before anything is sent.
     await callInPage(function () { const row = [...document.querySelectorAll('.dsc-person')].find(r => /Olivia O\./.test(r.innerText)); row.querySelector('[data-dsc-connect]').click(); return true; });
     await waitFor(`document.querySelector('.dsc-person [data-dsc-note]')`, 'connection note', 5000);
@@ -629,7 +654,7 @@ try {
     await sleep(500);
     const form = await evaluate(`JSON.stringify({ name: document.getElementById('project-name')?.value, description: document.getElementById('project-description')?.value, skills: document.getElementById('project-skills')?.value })`);
     const parsed = JSON.parse(form);
-    check(parsed.description === newcomerText && newcomerText.startsWith(parsed.name.replace(/…$/, '')) && /community organizing/.test(parsed.skills) && (await evaluate('window.supabase.__db.projects.length')) === projectsBefore,
+    check(parsed.description.startsWith(newcomerText + '\n\nWho it would help: Newcomers\n\nFirst steps:\n1. ') && !/Olivia|Lena|Paul/.test(parsed.description) && newcomerText.startsWith(parsed.name.replace(/…$/, '')) && /community organizing/.test(parsed.skills) && (await evaluate('window.supabase.__db.projects.length')) === projectsBefore,
       `${name}: newcomers: Start it as a project fills the form with their words and creates nothing`, form);
     await evaluate(`['project-name','project-description','project-skills'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); window.hideCreateProjectForm?.(); window.closeProjectsModal?.(); true`);
     await sleep(300);
@@ -643,6 +668,33 @@ try {
       && teamSheet.steps.some(s => /Ask Olivia O\. whether they’d help/.test(s)) && !/\b(agreed|committed|available|confirmed)\b/i.test(JSON.stringify(teamSheet)),
       `${name}: newcomers: the plan's outcome is prospective and nobody is said to have agreed`, JSON.stringify(teamSheet));
     await evaluate('window.MobileTaskAssistance.close(); true');
+    await sleep(300);
+    // The idea stays editable on the same screen; Look again re-reads it in place.
+    o = await discover(newcomerText);
+    o = await toWays();
+    const edited = newcomerText + ', on a budget in our spare time';
+    check(await evaluate(`document.querySelector('[data-dsc-relook]').hidden`), `${name}: newcomers: Look again only appears after an edit`);
+    await callInPage(function (value) { const t = document.querySelector('[data-dsc-idea]'); t.value = value; t.dispatchEvent(new Event('input', { bubbles: true })); return true; }, edited);
+    await click('[data-dsc-relook]');
+    await waitFor(`document.querySelector('[data-dsc-pick="need:Little or no money"]')`, 'missing list for the edited idea', 8000);
+    const relook = await callInPage(function () {
+      const root = document.querySelector('.dsc-overlay');
+      return { idea: root.querySelector('[data-dsc-idea]').value, inferred: [...root.querySelectorAll('.dsc-missing-inferred li')].map(li => li.innerText.replace(/\s+/g, ' ').trim()),
+        groups: [...root.querySelectorAll('#dsc-gaps-title ~ .dsc-h3')].map(h => h.textContent), picks: [...root.querySelectorAll('[data-dsc-pick]')].map(b => [b.dataset.dscPick, b.checked]) };
+    });
+    check(relook.idea === edited && relook.groups.includes('Possible, from your words (not checked)') && relook.inferred.includes('Money or free resources You said “on a budget”') && relook.inferred.includes('More hands to share the work You said “spare time”') && relook.picks.every(([key, on]) => !key.startsWith('need:') || !on),
+      `${name}: newcomers: needs read from their words are marked unchecked and are not added unless ticked`, JSON.stringify(relook));
+    await evaluate(`(() => { const panel = document.querySelector('.dsc-panel'); const head = document.querySelector('.dsc-header')?.offsetHeight || 0; panel.scrollTop += document.querySelector('#dsc-gaps-title').getBoundingClientRect().top - panel.getBoundingClientRect().top - head - 12; return true; })()`);
+    await sleep(150);
+    await phoneShot(`community-${name}-gaps-edited`).catch(() => {});
+    await click('[data-dsc-pick="need:Little or no money"]');
+    const projectsBefore2 = await evaluate('window.supabase.__db.projects.length');
+    await click('[data-dsc-way="proposal"] [data-dsc-start-project]');
+    await sleep(500);
+    const form2 = JSON.parse(await evaluate(`JSON.stringify({ name: document.getElementById('project-name')?.value, description: document.getElementById('project-description')?.value })`));
+    check(form2.description.startsWith(edited) && /\n\nStill needed: (.*; )?Money or free resources/.test(form2.description) && !/More hands/.test(form2.description) && (await evaluate('window.supabase.__db.projects.length')) === projectsBefore2,
+      `${name}: newcomers: ticked needs go into the proposal, with their edited words, and nothing is created`, JSON.stringify(form2));
+    await evaluate(`['project-name','project-description','project-skills'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); window.hideCreateProjectForm?.(); window.closeProjectsModal?.(); true`);
     await sleep(300);
 
     // Gemini ideas (mocked function; nothing reaches a provider).

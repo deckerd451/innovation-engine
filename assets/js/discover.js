@@ -821,8 +821,9 @@
     const lead = CI() ? CI().strongest(existing, team) : { kind: 'create', helpers: [], gaps: [] };
     session.lead = lead;
     const body = panel.querySelector('.dsc-body');
+    if (lead.kind === 'create') { renderStartScreen(panel, { u, team, list, ai }); return; }
     body.innerHTML = `
-      ${heroHTML(lead, team, ai)}
+      ${heroHTML(lead)}
       ${team.members.length ? `<section class="dsc-section" aria-labelledby="dsc-team-title"><h2 class="dsc-h2" id="dsc-team-title">Who could help</h2>
         <p class="dsc-note">Real members whose skills, endorsements or projects fit what this needs. Whether they’re available is up to them, so ask.</p>
         <ul class="dsc-team">${team.members.map((member, index) => personHTML(member, index)).join('')}</ul></section>` : ''}
@@ -855,19 +856,132 @@
       close();
       window.openNodePanel?.({ id: entry.org.id, type: 'organization', name: entry.org.name });
     }));
-    panel.querySelector('[data-dsc-start-project]')?.addEventListener('click', () => startProject(r.text, u, team));
-    panel.querySelector('[data-dsc-plan]')?.addEventListener('click', () => {
-      recordStep({ aspiration: r.text, kind: 'start', id: `start:${Date.now()}`, title: r.text, action: 'Started a plan with the people found' });
-      const plan = CI().teamPlan(r.text, team);
+  }
+
+  // The member's idea as they last wrote it on this screen.
+  const ideaText = () => (session.ideaDraft ?? session.reflection?.text ?? '').trim();
+
+  // Nothing here does this yet: one screen to act from. Start it as a
+  // project, who could help, what's missing, and more ways in.
+  function renderStartScreen(panel, { u, team, list, ai }) {
+    const r = session.reflection;
+    const gap = CI().missing(u, team);
+    const steps = CI().proposalSteps(team);
+    const picks = session.proposalPicks = session.proposalPicks?.text === r.text ? session.proposalPicks
+      : { text: r.text, keys: new Set(gap.confirmed.filter(item => item.key.startsWith('role:')).map(item => item.key)) };
+    const geminiPlan = ai ? ai.approaches.find(item => item.plan)?.plan : null;
+    const related = list.find(item => item.key === 'join');
+    const others = list.filter(item => item.key !== 'join');
+    const invitable = team.members.map((member, index) => ({ member, index }))
+      .filter(({ member }) => !member.connected && !session.data?.requested?.has(member.id));
+    const planAvailable = !!window.MobileTaskAssistance?.openObjective;
+    const approachHTML = (item) => `<li><button type="button" class="dsc-approach" data-dsc-approach="${list.indexOf(item)}">
+      ${item.ai ? '<span class="dsc-ai-tag">Idea from Gemini</span>' : ''}<strong>${esc(item.title)}</strong><span>${esc(item.body)}</span>
+      ${item.key === 'start' ? '' : item.ai ? `<em>${realCount(item) ? `${realCount(item)} real ${realCount(item) === 1 ? 'listing fits' : 'listings fit'}` : 'No listings fit yet · start with a plan'}</em>` : `<em>${item.items.length} real ${item.items.length === 1 ? 'possibility' : 'possibilities'}</em>`}</button></li>`;
+    const pickHTML = (item, kind) => `<li><label class="dsc-pick"><input type="checkbox" data-dsc-pick="${esc(item.key)}" ${picks.keys.has(item.key) ? 'checked' : ''}>
+      <span>${esc(item.label)}</span><span class="dsc-pick-from">${kind}</span></label></li>`;
+    panel.querySelector('.dsc-body').innerHTML = `
+      <section class="dsc-hero dsc-start" aria-labelledby="dsc-hero-title"><span class="dsc-hero-kicker">Nothing here does this yet</span>
+        <h2 class="dsc-hero-title" id="dsc-hero-title">Start it as a project</h2>
+        <label class="dsc-idea"><span>Your idea</span><textarea rows="3" maxlength="500" data-dsc-idea>${esc(ideaText())}</textarea></label>
+        <button type="button" class="dsc-link" data-dsc-relook hidden>Look again with these words</button>
+        <p class="dsc-fine dsc-start-label">First steps the project form will include:</p>
+        <ol class="dsc-start-steps">${steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>
+        <button type="button" class="dsc-primary" data-dsc-start-project>Start it as a project</button>
+        <p class="dsc-fine">Opens the project form with your idea, who it’s for, these steps and what you tick below. Nothing is created until you press Create Project.</p>
+      </section>
+
+      <section class="dsc-section" aria-labelledby="dsc-team-title"><h2 class="dsc-h2" id="dsc-team-title">Who could help</h2>
+        ${team.members.length ? `<p class="dsc-note">Real members whose skills, endorsements or projects fit what this needs. Whether they’re available is up to them, so ask.</p>
+        <ul class="dsc-team">${team.members.map((member, index) => personHTML(member, index)).join('')}</ul>`
+          : '<p class="dsc-note">No member you can see lists what this needs yet. What’s missing is below.</p>'}
+      </section>
+
+      <section class="dsc-section" aria-labelledby="dsc-gaps-title"><h2 class="dsc-h2" id="dsc-gaps-title">What’s missing so far</h2>
+        ${gap.confirmed.length ? `<h3 class="dsc-h3">Checked against Innovation Engine</h3>
+        <ul class="dsc-missing">${gap.confirmed.map(item => `<li><strong>${esc(item.label)}</strong><span>${esc(item.detail)}</span></li>`).join('')}</ul>` : ''}
+        ${gap.inferred.length ? `<h3 class="dsc-h3">Possible, from your words (not checked)</h3>
+        <ul class="dsc-missing dsc-missing-inferred">${gap.inferred.map(item => `<li><strong>${esc(item.label)}</strong><span>${esc(item.detail)}</span></li>`).join('')}</ul>` : ''}
+        <h3 class="dsc-h3">Still to find out</h3>
+        <ul class="dsc-missing dsc-missing-questions">${gap.questions.map(q => `<li>${esc(q)}</li>`).join('')}
+          ${geminiPlan ? `<li><span class="dsc-ai-tag">Idea from Gemini</span> ${esc(geminiPlan.question)}</li>` : ''}</ul>
+      </section>
+
+      <section class="dsc-section" aria-labelledby="dsc-ways-title"><h2 class="dsc-h2" id="dsc-ways-title">More ways in</h2>
+        <div class="dsc-ways">
+          <div class="dsc-way" data-dsc-way="projects"><h3 class="dsc-h3">Find related projects</h3>
+            ${related ? `<ul class="dsc-approaches">${approachHTML(related)}</ul>`
+              : '<p class="dsc-fine">None you can see fits closely yet.</p><button type="button" class="dsc-secondary" data-dsc-explore-projects>Search all projects in Explore</button>'}</div>
+          <div class="dsc-way" data-dsc-way="organizations"><h3 class="dsc-h3">Explore relevant organizations</h3>
+            ${team.organizations.length ? `<ul class="dsc-orgs">${team.organizations.map((entry, index) => `<li class="dsc-org"><strong>${esc(entry.org.name)}</strong><span class="dsc-why-from">${esc(entry.why)}</span>
+              ${entry.people.length ? `<p class="dsc-fine">Members here: ${entry.people.map(p => esc(p.name) + (p.title ? ` (${esc(p.title)})` : '')).join(', ')}</p>` : ''}
+              <button type="button" class="dsc-link" data-dsc-org="${index}">See the organization</button></li>`).join('')}</ul>`
+              : '<p class="dsc-fine">None here describes this work yet.</p><a class="dsc-secondary dsc-a" href="organizations.html">Browse all organizations</a>'}</div>
+          <div class="dsc-way" data-dsc-way="invite"><h3 class="dsc-h3">Invite someone found</h3>
+            ${invitable.length ? `<div class="dsc-invites">${invitable.map(({ member, index }) => `<button type="button" class="dsc-secondary" data-dsc-invite="${index}">Invite ${esc(member.name)}</button>`).join('')}</div>
+              <p class="dsc-fine">Opens a connection request with a note you can edit. Nothing is sent until you press Send.</p>`
+              : `<p class="dsc-fine">${team.members.length ? 'Everyone found is already connected or has been asked.' : 'No one has been found to invite yet.'}</p>`}</div>
+          ${planAvailable ? `<div class="dsc-way" data-dsc-way="smaller"><h3 class="dsc-h3">Break it into smaller challenges</h3>
+            <button type="button" class="dsc-secondary" data-dsc-plan>Plan it step by step</button>
+            <p class="dsc-fine">Opens a private worksheet with each step as its own challenge. Nothing is shared.</p></div>` : ''}
+          <div class="dsc-way" data-dsc-way="alternative"><h3 class="dsc-h3">Explore an alternative approach</h3>
+            <ul class="dsc-approaches">${others.map(approachHTML).join('')}</ul></div>
+          ${gap.confirmed.length || gap.inferred.length ? `<div class="dsc-way" data-dsc-way="proposal"><h3 class="dsc-h3">Add what’s missing to the project proposal</h3>
+            <ul class="dsc-picks">${gap.confirmed.map(item => pickHTML(item, 'Checked')).join('')}${gap.inferred.map(item => pickHTML(item, 'From your words')).join('')}</ul>
+            <button type="button" class="dsc-secondary" data-dsc-start-project>Start the project with these</button></div>` : ''}
+        </div>
+      </section>
+      ${session.found?.partial ? '<p class="dsc-note">Projects and people couldn’t be loaded right now, so only reviewed Charleston opportunities are included.</p>' : ''}
+      ${aiNote()}
+      <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-edit>Change what I heard</button><button type="button" class="dsc-link" data-dsc-explore>Browse everything in Explore</button></div>`;
+
+    const idea = panel.querySelector('[data-dsc-idea]');
+    const relook = panel.querySelector('[data-dsc-relook]');
+    idea.addEventListener('input', () => { session.ideaDraft = idea.value; relook.hidden = !idea.value.trim() || idea.value.trim() === r.text; });
+    relook.addEventListener('click', () => {
+      const text = idea.value.trim();
+      if (!text) return;
+      session.text = text;
+      session.reflection = reflect(text, profile()?.skills);
+      session.ideaDraft = undefined;
+      renderReframe();
+    });
+    panel.querySelectorAll('[data-dsc-approach]').forEach(button => button.addEventListener('click', () => renderDiscover(list[Number(button.dataset.dscApproach)])));
+    panel.querySelector('[data-dsc-edit]').addEventListener('click', renderReflect);
+    panel.querySelector('[data-dsc-explore]').addEventListener('click', () => { close(); window.AppNav?.go?.('explore'); });
+    panel.querySelector('[data-dsc-explore-projects]')?.addEventListener('click', () => { close(); window.AppNav?.go?.('explore'); });
+    panel.querySelectorAll('[data-dsc-person]').forEach(row => bindPerson(row, team.members[Number(row.dataset.dscPerson)]));
+    panel.querySelectorAll('[data-dsc-org]').forEach(button => button.addEventListener('click', () => {
+      const entry = team.organizations[Number(button.dataset.dscOrg)];
       close();
-      window.MobileTaskAssistance?.openObjective?.(r.text, { plan });
+      window.openNodePanel?.({ id: entry.org.id, type: 'organization', name: entry.org.name });
+    }));
+    panel.querySelectorAll('[data-dsc-invite]').forEach(button => button.addEventListener('click', () => {
+      const row = panel.querySelector(`[data-dsc-person="${button.dataset.dscInvite}"]`);
+      row?.querySelector('[data-dsc-connect]')?.click();
+      row?.scrollIntoView?.({ block: 'center' });
+      row?.querySelector('[data-dsc-note]')?.focus?.();
+    }));
+    panel.querySelectorAll('[data-dsc-pick]').forEach(box => box.addEventListener('change', () => {
+      if (box.checked) picks.keys.add(box.dataset.dscPick); else picks.keys.delete(box.dataset.dscPick);
+    }));
+    panel.querySelectorAll('[data-dsc-start-project]').forEach(button => button.addEventListener('click', () => {
+      const text = ideaText();
+      if (!text) { idea.focus(); return; }
+      const chosen = [...gap.confirmed, ...gap.inferred].filter(item => picks.keys.has(item.key));
+      startProject({ text, u, team, steps, chosen });
+    }));
+    panel.querySelector('[data-dsc-plan]')?.addEventListener('click', () => {
+      const text = ideaText() || r.text;
+      recordStep({ aspiration: text, kind: 'start', id: `start:${Date.now()}`, title: text, action: 'Started a plan with the people found' });
+      const plan = CI().teamPlan(text, team);
+      close();
+      window.MobileTaskAssistance?.openObjective?.(text, { plan });
     });
   }
 
   // The strongest possibility, first.
-  function heroHTML(lead, team, ai) {
-    const r = session.reflection;
-    const geminiShapes = ai ? ai.approaches.map(item => item.title).slice(0, 3) : [];
+  function heroHTML(lead) {
     if (lead.kind === 'build') {
       return `<section class="dsc-hero" aria-labelledby="dsc-hero-title"><span class="dsc-hero-kicker">Strongest possibility</span>
         <h2 class="dsc-hero-title" id="dsc-hero-title">Build on something already happening</h2>
@@ -875,19 +989,7 @@
         ${lead.helpers.length ? `<p class="dsc-note">And bring in ${lead.helpers.map(h => `<strong>${esc(h.name)}</strong> (${esc(h.role.label.toLowerCase())})`).join(' and ')}, below.</p>` : ''}
       </section>`;
     }
-    const roles = [...team.members.map(m => ({ label: m.role.label, who: m.name })), ...team.gaps.map(g => ({ label: g.label, who: null }))];
-    const plan = window.MobileTaskAssistance?.openObjective && CI();
-    return `<section class="dsc-hero" aria-labelledby="dsc-hero-title"><span class="dsc-hero-kicker">Strongest possibility</span>
-      <h2 class="dsc-hero-title" id="dsc-hero-title">Nothing here does this yet. You could start it.</h2>
-      <p class="dsc-note">Your idea: “${esc(r.text)}”</p>
-      ${roles.length ? `<ul class="dsc-hero-roles" aria-label="What it would take, and who could help">${roles.map(item => `<li><span>${esc(item.label)}</span><strong class="${item.who ? '' : 'dsc-gap'}">${item.who ? esc(item.who) : 'No one yet'}</strong></li>`).join('')}</ul>` : ''}
-      ${geminiShapes.length ? `<p class="dsc-fine"><span class="dsc-ai-tag">Idea from Gemini</span> Shapes it could take, still to be tested: ${geminiShapes.map(esc).join(' · ')}</p>` : ''}
-      <div class="dsc-hero-actions">
-        <button type="button" class="dsc-primary" data-dsc-start-project>Start it as a project</button>
-        ${plan ? '<button type="button" class="dsc-secondary" data-dsc-plan>Plan it step by step</button>' : ''}
-      </div>
-      <p class="dsc-fine">Starting a project opens the form with your words filled in. Nothing is created until you press Create.</p>
-    </section>`;
+    return '';
   }
 
   const EVIDENCE_ORDER = { participation: 0, endorsed: 1, declared: 2, organization: 3, topic: 4, connected: 5 };
@@ -897,7 +999,6 @@
     return `<li class="dsc-person" data-dsc-person="${index}">
       <span class="dsc-kind">${esc(member.role.label)}</span>
       <strong class="dsc-card-title">${esc(member.name)}</strong>
-      <p class="dsc-gives">Could bring: ${esc(member.role.gives)}</p>
       <ul class="dsc-why" aria-label="Why them">${evidence.map(item => `<li class="dsc-ev-${esc(item.kind)}">${esc(item.text)}</li>`).join('')}</ul>
       ${member.shared ? `<p class="dsc-fine">You both take part in “${esc(member.shared)}”.</p>` : ''}
       ${member.alternates.length ? `<p class="dsc-fine">Also could help: ${member.alternates.map(esc).join(', ')}</p>` : ''}
@@ -928,7 +1029,7 @@
         : member.evidence.find(e => e.kind === 'organization')?.text.replace(/^Member of/, 'you’re part of')
         || member.evidence.find(e => e.kind === 'participation')?.text.replace(/^Takes part in/, 'you take part in').replace(/^Took part in/, 'you took part in')
         || 'your experience fits';
-      const note = `Hi, I’m working on: “${r.text.slice(0, 200)}”. I found you through Discover because ${about}, and I think you could help with ${member.role.label.toLowerCase()}. Would you be open to connecting?`;
+      const note = `Hi, I’m working on: “${ideaText().slice(0, 200)}”. I found you through Discover because ${about}, and I think you could help with ${member.role.label.toLowerCase()}. Would you be open to connecting?`;
       const slot = row.querySelector('[data-dsc-composer]');
       slot.innerHTML = `<label class="dsc-composer"><span>Your note. They’ll see it with your request, and can accept or decline.</span>
         <textarea rows="4" maxlength="500" data-dsc-note>${esc(note)}</textarea></label>
@@ -974,10 +1075,18 @@
   }
 
   // Opens the app's own project form with the member's words; nothing is
-  // created until they press Create.
-  async function startProject(text, u, team) {
-    const skills = [...new Set([...team.gaps, ...team.members.map(m => m.role)].map(item => (CI().ROLES.find(r => r.key === item.key)?.skills || [])[0]).filter(Boolean))];
+  // created until they press Create Project. Other members are never named.
+  async function startProject({ text, u, team, steps, chosen }) {
+    const skills = [...new Set([...team.members.map(m => m.role.key), ...chosen.filter(item => item.skill).map(item => item.key.slice(5))]
+      .map(key => (CI().ROLES.find(r => r.key === key)?.skills || [])[0]).filter(Boolean))];
     const title = text.length <= 60 ? text : `${text.slice(0, 60).replace(/\s+\S*$/, '')}…`;
+    const description = [
+      text,
+      u?.beneficiaries?.length ? `Who it would help: ${u.beneficiaries.map(b => b.label).join(', ')}` : '',
+      `First steps:\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}`,
+      chosen.length ? `Still needed: ${chosen.map(item => item.label).join('; ')}` : '',
+    ].filter(Boolean).join('\n\n');
+    recordStep({ aspiration: text, kind: 'start', id: `project:${Date.now()}`, title: text, action: 'Opened the project form' });
     close();
     try {
       await window.openProjectsModal?.();
@@ -985,7 +1094,7 @@
     } catch (_) { /* the form may not be available */ }
     const fill = (id, value) => { const el = document.getElementById(id); if (el && !el.value) { el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); } };
     fill('project-name', title);
-    fill('project-description', text);
+    fill('project-description', description);
     fill('project-skills', skills.join(', '));
     document.getElementById('project-name')?.focus?.();
   }
