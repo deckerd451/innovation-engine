@@ -11,6 +11,8 @@ const { retrieve, stem } = require('../external-knowledge/retrieve.js');
 const E = require('../external-knowledge/enrich.js');
 const { evaluate } = require('../external-knowledge/evaluate.js');
 const F = require('../external-knowledge/fixtures/synthetic.js');
+const A = require('../external-knowledge/authorization.js');
+const { createKnowledge } = require('../external-knowledge/knowledge.js');
 
 const plainObj = (v) => JSON.parse(JSON.stringify(v));
 
@@ -137,16 +139,71 @@ const parsed = E.parseResponse(answer([
 ]), request.keys);
 assert.deepEqual(plainObj(parsed), { [F.RECORDS[0].id]: { terms: ['flood monitoring', 'street flooding alerts'] } }, 'model output validated like discover-intelligence');
 assert.throws(() => E.parseResponse(answer([], 'MAX_TOKENS'), request.keys), /incomplete/);
+// ---------------------------------------------------------------- authorization
+// Public visibility is not permission: nothing is reused or sent without a
+// signed authorization naming the record, its use and its fields.
+const signed = (records, overrides = {}) => ({
+  schemaVersion: 1, source: 'Synthetic', authorizedBy: 'Test owner', authorizedAt: '2026-12-01', basis: 'Synthetic fixture', scope: 'offline-evaluation',
+  records: Object.fromEntries(records.map(r => [r.id, { reuse: true, aiProcessing: true, fields: ['title', 'summary', 'builtWith'], ...(overrides[r.id] || {}) }])),
+});
+const draft = A.draftAuthorization(F.RECORDS);
+assert.equal(A.validateAuthorization(draft).ok, false, 'an unsigned draft authorizes nothing');
+assert.equal(A.applyAuthorization(F.RECORDS, draft).length, 0);
+assert.ok(Object.values(draft.records).every(e => e.reuse === false && e.aiProcessing === false), 'every right starts off');
+assert.equal(A.applyAuthorization(F.RECORDS, { ...signed(F.RECORDS), basis: '' }).length, 0, 'no basis, no rights');
+assert.match(A.validateAuthorization({ ...signed(F.RECORDS.slice(0, 1)), records: { x: { reuse: true, fields: ['title', 'email'] } } }).problems.join(), /fields must be a subset/);
+const someOnly = A.applyAuthorization(F.RECORDS, signed(F.RECORDS.slice(0, 2)));
+assert.deepEqual(someOnly.map(r => r.id), F.RECORDS.slice(0, 2).map(r => r.id), 'only listed records are reused');
+const titleOnly = A.applyAuthorization(F.RECORDS.slice(0, 2), signed(F.RECORDS.slice(0, 2), { [F.RECORDS[1].id]: { aiProcessing: false }, [F.RECORDS[0].id]: { fields: ['title'] } }));
+assert.deepEqual(plainObj(A.aiPayload(titleOnly)), [{ id: F.RECORDS[0].id, title: F.RECORDS[0].title }], 'only AI-authorized records, only authorized fields');
+
+// ---------------------------------------------------------------- context only
+// A past project named for the platform is kept as context, never offered.
+const platformRow = R.importDevpostCsv('Project Title,Submission Url,Project Status,About The Project\n"Innovation  Engine!","https://innovation-engine.devpost.com/submissions/5-ie","Submitted (Gallery/Visible)","## What it does\n\nMatches medtech startups with hospital stakeholders and mentors."').records[0];
+assert.equal(platformRow.recommend, false);
+assert.match(platformRow.contextReason, /never as a competing recommendation/);
+const withPlatform = [...F.RECORDS, platformRow];
+const medtech = retrieve('Connect medtech startups with hospital mentors', { records: withPlatform, now });
+assert.ok(!medtech.results.some(r => r.id === platformRow.id), 'never recommended');
+assert.deepEqual(medtech.context.map(r => r.id), [platformRow.id], 'but found as context');
+assert.match(medtech.context[0].contextReason, /Innovation Engine platform/);
+// The authorization can make any record context-only, too.
+const ctxAuth = signed(F.RECORDS, { [F.RECORDS[0].id]: { recommend: false, contextReason: 'Owner: context only' } });
+assert.equal(A.validateAuthorization({ ...ctxAuth, records: { [F.RECORDS[0].id]: { reuse: true, fields: ['title'], recommend: false } } }).ok, false, 'context-only needs a reason');
+const kb = createKnowledge({ records: withPlatform, authorization: signed(withPlatform, { [F.RECORDS[0].id]: { recommend: false, contextReason: 'Owner: context only' } }), nativeProjects: F.NATIVE, now: F.NOW });
+assert.ok(kb.valid && kb.size === withPlatform.length);
+const floodKb = kb.recommend('Build flood sensors for my street');
+assert.ok(!floodKb.results.some(r => r.title === 'TideWatch'), 'owner-marked context-only record is not recommended');
+const floodCtx = kb.context('Build flood sensors for my street');
+assert.deepEqual(floodCtx.filter(i => i.title === 'TideWatch').map(i => [i.use, i.contextReason]), [['context', 'Owner: context only']], 'HPE/HPOE get it as context, with the reason');
+assert.ok(floodCtx.every(i => i.attribution?.url && i.attribution.source && i.attribution.authorizedBy === 'Test owner' && i.attribution.scope === 'offline-evaluation'), 'every item attributed, with its authorization');
+assert.ok(kb.context('Build flood sensors for my street', { queryConcepts: F.QUERY_CONCEPTS.q1 }).some(i => i.use === 'recommendation' && i.kind === R.KINDS.EVENT), 'events come through as recommendations');
+assert.equal(createKnowledge({ records: withPlatform, authorization: draft, now: F.NOW }).recommend('Build flood sensors for my street').results.length, 0, 'without authorization, nothing at all');
+assert.equal(createKnowledge({ records: withPlatform, authorization: draft }).payloadForGemini().length, 0);
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ek-'));
 const recordsFile = path.join(tmp, 'records.json');
 fs.writeFileSync(recordsFile, JSON.stringify(F.RECORDS.slice(0, 2)));
+const authFile = path.join(tmp, 'authorization.json');
+fs.writeFileSync(authFile, JSON.stringify(signed(F.RECORDS.slice(0, 2))));
+const draftFile = path.join(tmp, 'draft.json');
+fs.writeFileSync(draftFile, JSON.stringify(A.draftAuthorization(F.RECORDS.slice(0, 2))));
 const model = [...config.models][0];
 (async () => {
-  await assert.rejects(E.run(['--records', recordsFile, '--out', path.join(tmp, 'c.json')], { GEMINI_API_KEY: 'k', DISCOVER_GEMINI_MODEL: model }, async () => { throw new Error('must not call'); }), /--approved/);
-  await assert.rejects(E.run(['--records', recordsFile, '--out', path.join(tmp, 'c.json'), '--approved'], { GEMINI_API_KEY: 'k', DISCOVER_GEMINI_MODEL: 'gemini-2.5-pro' }, async () => { throw new Error('must not call'); }), /DISCOVER_GEMINI_MODEL/);
+  await assert.rejects(E.run(['--records', recordsFile, '--authorization', authFile, '--out', path.join(tmp, 'c.json')], { GEMINI_API_KEY: 'k', DISCOVER_GEMINI_MODEL: model }, async () => { throw new Error('must not call'); }), /--approved/);
+  await assert.rejects(E.run(['--records', recordsFile, '--out', path.join(tmp, 'c.json'), '--approved'], { GEMINI_API_KEY: 'k', DISCOVER_GEMINI_MODEL: model }, async () => { throw new Error('must not call'); }), /--authorization is required/);
+  await assert.rejects(E.run(['--records', recordsFile, '--authorization', draftFile, '--out', path.join(tmp, 'c.json'), '--approved'], { GEMINI_API_KEY: 'k', DISCOVER_GEMINI_MODEL: model }, async () => { throw new Error('must not call'); }), /Authorization not usable/);
+  await assert.rejects(E.run(['--records', recordsFile, '--authorization', authFile, '--out', path.join(tmp, 'c.json'), '--approved'], { GEMINI_API_KEY: 'k', DISCOVER_GEMINI_MODEL: 'gemini-2.5-pro' }, async () => { throw new Error('must not call'); }), /DISCOVER_GEMINI_MODEL/);
+  // Dry run: the exact request, written, nothing sent, no key needed.
+  const dryOut = path.join(tmp, 'dry.json');
+  const dry = await E.run(['--records', recordsFile, '--authorization', authFile, '--out', dryOut, '--dry-run'], {}, async () => { throw new Error('must not call'); });
+  assert.equal(dry.dryRun, true);
+  const dryFile = JSON.parse(fs.readFileSync(dryOut, 'utf8'));
+  assert.deepEqual(dryFile.ids, F.RECORDS.slice(0, 2).map(r => r.id));
+  assert.ok(dryFile.prompt.includes(F.RECORDS[0].title) && !/https?:/.test(dryFile.prompt));
   let calls = 0;
   const out = path.join(tmp, 'concepts.json');
-  const cache = await E.run(['--records', recordsFile, '--out', out, '--approved'], { GEMINI_API_KEY: 'k', DISCOVER_GEMINI_MODEL: model }, async (url, init) => {
+  const cache = await E.run(['--records', recordsFile, '--authorization', authFile, '--out', out, '--approved'], { GEMINI_API_KEY: 'k', DISCOVER_GEMINI_MODEL: model }, async (url, init) => {
     calls++;
     assert.ok(url.endsWith(`/models/${model}:generateContent`));
     assert.equal(init.headers['x-goog-api-key'], 'k');
@@ -155,7 +212,7 @@ const model = [...config.models][0];
   assert.equal(calls, 1, 'exactly one provider request');
   assert.equal(cache.requests, 1); assert.equal(cache.verified, false); assert.equal(cache.model, model);
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(out, 'utf8')).records), [F.RECORDS[0].id, F.RECORDS[1].id]);
-  await assert.rejects(E.run(['--records', recordsFile, '--out', out, '--approved'], { GEMINI_API_KEY: 'k', DISCOVER_GEMINI_MODEL: model }, async () => { calls++; return { ok: false, status: 503 }; }), /HTTP 503 \(not retried\)/);
+  await assert.rejects(E.run(['--records', recordsFile, '--authorization', authFile, '--out', out, '--approved'], { GEMINI_API_KEY: 'k', DISCOVER_GEMINI_MODEL: model }, async () => { calls++; return { ok: false, status: 503 }; }), /HTTP 503 \(not retried\)/);
   assert.equal(calls, 2, 'a failure is not retried');
   fs.rmSync(tmp, { recursive: true, force: true });
 

@@ -103,7 +103,7 @@ function retrieve(query, { records = [], queryConcepts = [], nativeProjects = []
   const ownStems = new Set(own.map(stem));
   const ownSpecific = new Set(own.filter(specific).map(stem));
   const concepts = [...new Set((Array.isArray(queryConcepts) ? queryConcepts : []).map(c => String(c || '').toLowerCase().trim()).filter(Boolean))].slice(0, 12);
-  const results = [], suppressed = [];
+  const results = [], suppressed = [], context = [];
 
   for (const record of Array.isArray(records) ? records : []) {
     if (!record || !record.id || !record.source?.url) continue;
@@ -144,7 +144,8 @@ function retrieve(query, { records = [], queryConcepts = [], nativeProjects = []
     const dupe = record.kind === KINDS.HISTORICAL ? duplicateOf(record, nativeProjects) : null;
     if (dupe) { suppressed.push({ id: record.id, reason: 'duplicates-native-project', nativeId: dupe.id ?? null }); continue; }
 
-    results.push({
+    const contextOnly = record.recommend === false || record.rights?.recommend === false;
+    (contextOnly ? context : results).push({
       id: record.id,
       kind: record.kind,
       label: record.label,
@@ -155,13 +156,16 @@ function retrieve(query, { records = [], queryConcepts = [], nativeProjects = []
       facts: record.facts,
       why,
       score: Math.round(score * 100) / 100,
+      ...(contextOnly ? { contextReason: record.rights?.contextReason || record.contextReason } : {}),
     });
   }
 
   results.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   const historical = results.filter(r => r.kind === KINDS.HISTORICAL).slice(0, config.historical);
   const events = results.filter(r => r.kind === KINDS.EVENT).slice(0, config.events);
-  return { results: [...historical, ...events], suppressed, abstained: historical.length + events.length === 0 };
+  context.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  // context: relevant knowledge that is never offered as a recommendation.
+  return { results: [...historical, ...events], context: context.slice(0, 3), suppressed, abstained: historical.length + events.length === 0 };
 }
 
 module.exports = { retrieve, duplicateOf, stem, words, specific, BROAD, DEFAULTS };

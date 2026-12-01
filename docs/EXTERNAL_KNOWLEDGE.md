@@ -14,6 +14,32 @@ Make Charleston's past innovations and upcoming events useful when a member desc
 | Upcoming CharlestonHacks events | `upcoming-event` | Record shape and rules implemented. **No authorized source exists in this repository.** |
 | Nearify events | `upcoming-event` | Same as above. PR #437 covers event *presence*, not event listings. Nearify's tables here hold presence and peers, not events. |
 
+## Authorization (`authorization.js`): public visibility is not permission
+
+A record is reused (shown, or used as context) or sent to Gemini **only** when an owner-signed authorization lists it for that purpose, with its allowed fields.
+
+**The signed file:**
+- **Signature:** `authorizedBy`, `authorizedAt`, `basis` and `scope` (`offline-evaluation` or `production`). An unsigned or invalid authorization authorizes nothing.
+- **Per record:** `reuse`, `aiProcessing` and `fields`, a subset of `title`, `summary` and `builtWith`. Optionally `recommend: false` with a `contextReason`.
+- **Default:** deny.
+
+`draftAuthorization()` lists every imported record with all rights off, for the owner to review and sign. Every result carries its source, original URL, who authorized it and in which scope.
+
+## Context only
+
+A record can be **context-only**. It's still found and attributed for HPE/HPOE context, never offered as a recommendation:
+- **Built in:** a past project with the platform's own name, *Innovation Engine*, is context-only. It's prior work worth knowing about, but not something to recommend against the native platform.
+- **By the owner:** the authorization can mark any record context-only, with a reason.
+
+## Shared interface (`knowledge.js`): Discover and HPE/HPOE
+
+`createKnowledge({ records, authorization, concepts, nativeProjects })` returns:
+- **`recommend(aspiration, { queryConcepts })`:** for Discover. At most 2 past projects and 1 upcoming event, never a context-only record or a duplicate of a native project.
+- **`context(aspiration, { queryConcepts })`:** for HPE/HPOE. Relevant records, each marked `use: 'recommendation'` or `use: 'context'`, with attribution and its reason. These can inform an HPE pathway explanation ("a past team tried this"), an HPOE plan's prerequisites or prior art, or an upcoming event as a place to start.
+- **`payloadForGemini()`:** exactly the authorized records and fields.
+
+Wiring any of these into a production path is a separate sensitive release.
+
 ## Record shape (`scripts/external-knowledge/records.js`)
 
 Each record holds:
@@ -58,7 +84,9 @@ This reuses the existing `discover-intelligence` setup:
 - **What comes back:** 4–8 short concept phrases per record, about the problem, beneficiaries, skills and domain. No names, and no claims about status or locality.
 - **Who runs it:** the owner only, with `--approved`. Tests use a mocked provider and never call Gemini.
 
-**Free-tier data use:** Google may use free-tier inputs to improve its products. Only public gallery descriptions the owner approves for this are sent.
+**Free-tier data use:** Google may use free-tier inputs to improve its products. Only records whose authorization grants `aiProcessing`, and only their authorized fields, are sent. `--authorization` is required, and `--dry-run` writes the exact request without sending it or needing a key.
+
+**Model check (2026-12-01, no production change).** `discover-intelligence`'s list includes `gemini-3.5-flash-lite`. Google documents it as a current stable model, and the pricing page lists it. Production function logs for the past 24 hours show successful responses (HTTP 200) and only overload (503), transport and daily-limit (429) failures, with no model-not-found (404). The configured model's identity is in a secret and wasn't read. These evaluation commands use `gemini-3.1-flash-lite`, whose free tier is confirmed on the pricing page.
 
 **Embeddings:** the free-tier embedding models aren't part of the existing configuration. Adding one means a new model and endpoint (`embedContent`), and free-tier inputs are also used to improve Google's products. At this scale (5 records, a handful of events), cached concept phrases plus the query's existing concepts are simpler. If the corpus grows past what concept tags handle, embeddings are the next step, as a separate decision.
 
@@ -106,12 +134,13 @@ Held-out results, measured before any change prompted by them:
 
 1. Put the export somewhere outside the repository.
 2. Write `eval.json` (`[{ id, text, relevant: [record ids], split }]`). Write it **before** looking at results, and keep some queries as held out.
-3. Optionally, after approval, generate concepts with exactly two requests:
+3. Sign `authorization.json`. Start from `draftAuthorization()`, then fill in `authorizedBy`, `authorizedAt` and `basis`, and set the rights.
+4. After approval, generate concepts with exactly two requests:
    ```
-   node scripts/external-knowledge/enrich.js --records records.json --out concepts.json --approved
+   node scripts/external-knowledge/enrich.js --csv export.csv --authorization authorization.json --out concepts.json --approved
    node scripts/external-knowledge/enrich.js --queries eval.json --out query-concepts.json --approved
    ```
-4. Run `node scripts/external-knowledge/evaluate.js --csv export.csv --queries eval.json --concepts concepts.json --query-concepts query-concepts.json --split heldout`. It prints aggregates only.
+5. Run `node scripts/external-knowledge/evaluate.js --csv export.csv --authorization authorization.json --queries eval.json --native native.json --concepts concepts.json --query-concepts query-concepts.json --split heldout`. It prints aggregates only, including `contextRecall` and `contextRecommended`.
 
 ### Official export (run locally on 2026-12-01; aggregates only)
 
@@ -140,6 +169,13 @@ Held-out results, measured before any change prompted by them:
 - **Native projects don't cover these needs.** Native-only found nothing relevant. Its false positives come from generic words.
 - **Not run: the semantic layer.** It needs 2 Gemini requests (records about 720 tokens, plus the 18 queries), run by the owner after approval. A dry run of the records request confirmed it contains no URLs, emails or phone numbers.
 - **Corpus caveat.** All 5 visible submissions are connection or directory platforms, close to Innovation Engine's own purpose, and one shares its name. This limits how much new ground the current corpus can open for members.
+
+## Event adapters
+
+`fromEvent(row, 'charlestonhacks' | 'nearify')` is ready for an authorized structured source:
+- **Links:** https only, on hosts the source may use.
+- **Dates:** a valid start and end are required, and past events are dropped.
+- **No other path:** there's no scraping and no event record outside the fictional test fixture. Real events wait for an authorized feed and an authorization entry like any other record.
 
 ## Not done, and why
 

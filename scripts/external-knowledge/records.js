@@ -232,10 +232,21 @@ function fromEvent(row, sourceKey, { now = Date.now() } = {}) {
 
 // ---------------------------------------------------------------- shape
 
+// A past project that carries the native platform's own name is kept as
+// context (what was tried before) but never offered as a recommendation that
+// competes with the platform itself.
+const PLATFORM_NAMES = Object.freeze(['innovation engine']);
+const nameKey = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function platformContext(kind, title) {
+  if (kind !== KINDS.HISTORICAL || !PLATFORM_NAMES.includes(nameKey(title))) return null;
+  return 'Shares the name of the Innovation Engine platform: shown as context, never as a competing recommendation';
+}
+
 // Verified facts are only what the source states. Activity, availability of
 // the makers and local eligibility are unknown unless a source verifies them,
 // and nothing here ever creates a member or infers who made what.
 function makeRecord({ kind, id, title, summary, detail = '', builtWith, source, facts }) {
+  const contextReason = platformContext(kind, title);
   return Object.freeze({
     id,
     kind,
@@ -246,6 +257,8 @@ function makeRecord({ kind, id, title, summary, detail = '', builtWith, source, 
     builtWith: Object.freeze(builtWith),
     source: Object.freeze({ ...source }),
     facts: Object.freeze({ activity: 'unknown', makersAvailable: 'unknown', localEligibility: 'unknown', ...facts }),
+    recommend: !contextReason,
+    contextReason,
     concepts: null,
   });
 }
@@ -277,7 +290,7 @@ function attachConcepts(records, cache) {
 }
 
 module.exports = {
-  KINDS, LABELS, DEVPOST_COLUMNS, EVENT_SOURCES,
+  KINDS, LABELS, DEVPOST_COLUMNS, EVENT_SOURCES, PLATFORM_NAMES,
   plain, scrubContacts, canonicalDevpostUrl, canonicalEventUrl,
   parseCsv, devpostVisible, describingText, fromDevpostRow, importDevpostCsv, fromEvent,
   makeRecord, withConcepts, attachConcepts,
