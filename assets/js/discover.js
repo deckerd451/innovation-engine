@@ -697,10 +697,12 @@
       state.failure = failure || null;
       if (session !== origin || origin.ai !== state || !root) return;
       const panel = root.querySelector('.dsc-panel');
-      // The member may have moved on while waiting: Reflect updates in place;
-      // on "Ways you could approach it", Gemini's ideas are added when ready.
+      // The member may have moved on while waiting: Reflect updates in place.
+      // On the results screen nothing is redrawn under them (their place,
+      // edits and open notes stay): the note says the ideas are ready, and
+      // they're added when the member asks.
       if (origin.view === 'reflect' && panel?.querySelector('[data-dsc-ai]')) { paintAI(panel); paintUnderstanding(panel); }
-      else if (origin.view === 'reframe') renderReframe();
+      else if (origin.view === 'reframe') paintLateAI(panel);
     });
   }
 
@@ -1136,9 +1138,24 @@
   function aiNote() {
     const ai = session?.ai;
     if (!aiEnabled() || aiChoice() !== 'yes' || !ai || ai.text !== session.reflection?.text || ai.dismissed) return '';
-    if (ai.status === 'loading') return '<p class="dsc-note dsc-ai-wait" role="status">Gemini is still thinking about other ways in. They’ll appear here when ready.</p>';
+    if (ai.status === 'loading') return '<p class="dsc-note dsc-ai-wait" role="status" data-dsc-ai-note>Gemini is still thinking about other ways in. You can add them here when they’re ready.</p>';
     if (ai.status === 'failed') return `<p class="dsc-fine" role="status">${ai.failure === 'busy' ? 'Gemini was busy, so these come from Innovation Engine alone.' : 'Gemini ideas aren’t available right now, so these come from Innovation Engine alone.'}</p>`;
     return '';
+  }
+
+  // A Gemini answer that arrives on the results screen only changes its note.
+  function paintLateAI(panel) {
+    const note = panel?.querySelector('[data-dsc-ai-note]');
+    const ai = session?.ai;
+    if (!note || !ai) return;
+    if (ai.status === 'ready') {
+      note.className = 'dsc-note dsc-ai-ready';
+      note.innerHTML = 'Gemini has more ideas for this. <button type="button" class="dsc-link" data-dsc-ai-show>Add them</button>';
+      note.querySelector('[data-dsc-ai-show]').addEventListener('click', () => renderReframe());
+    } else {
+      note.className = 'dsc-fine';
+      note.textContent = ai.failure === 'busy' ? 'Gemini was busy, so these come from Innovation Engine alone.' : 'Gemini ideas aren’t available right now, so these come from Innovation Engine alone.';
+    }
   }
 
   const realCount = (approach) => approach.items.filter(item => item.kind !== 'start').length;
