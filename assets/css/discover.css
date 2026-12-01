@@ -54,3 +54,12 @@ body.discover-open{overflow:hidden}
 .home-steps-list{list-style:none;margin:.4rem 0 0;padding:0;display:grid;gap:.6rem}
 .home-step{display:flex;flex-direction:column;gap:.2rem;padding:.75rem;border:1px solid rgba(127,148,170,.35);border-radius:12px}
 .home-step-status{font-size:.85rem;color:#4fb37f;font-weight:600}
+
+/* Gemini ideas: clearly a suggestion, never styled like a listing. */
+.dsc-ai{margin:.6rem 0 .4rem;padding:.75rem .85rem;border:1px dashed #5b6f86;border-radius:12px;background:#0b1624}
+.dsc-ai .dsc-h2{margin-top:0}
+.dsc-ai-reflection{margin:.2rem 0 .5rem;color:#e7eef6;line-height:1.45}
+.dsc-ai-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1rem}
+.dsc-ai-actions .dsc-secondary{width:auto;margin-top:.3rem;padding:.6rem 1rem}
+.dsc-ai-tag{display:inline-block;margin-bottom:.3rem;background:#c9b6ff;color:#14082e}
+.dsc-ai-note{color:#d3dbe7}

@@ -121,3 +121,7 @@ jobs:
         run: npm exec --yes --package=deno@2.9.6 -- deno check --node-modules-dir=none --frozen --lock=supabase/functions/hpoe-synthesize/deno.lock supabase/functions/hpoe-synthesize/index.ts
       - name: Test synthetic inference boundaries without network
         run: npm exec --yes --package=deno@2.9.6 -- deno test --node-modules-dir=none --frozen --lock=supabase/functions/hpoe-synthesize/deno.lock supabase/functions/hpoe-synthesize/handler_test.ts
+      - name: Type-check Discover intelligence endpoint
+        run: npm exec --yes --package=deno@2.9.6 -- deno check --node-modules-dir=none --frozen --lock=supabase/functions/discover-intelligence/deno.lock supabase/functions/discover-intelligence/index.ts
+      - name: Test Discover intelligence boundaries without network
+        run: npm exec --yes --package=deno@2.9.6 -- deno test --node-modules-dir=none --frozen --lock=supabase/functions/discover-intelligence/deno.lock supabase/functions/discover-intelligence/handler_test.ts
