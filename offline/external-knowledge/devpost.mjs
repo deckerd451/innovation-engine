@@ -3,7 +3,9 @@ const tokens = value => new Set((typeof value === 'string' ? value.toLowerCase()
 function canonical(value) {
   try {
     const u = new URL(value);
-    if (u.origin !== 'https://devpost.com' || u.username || u.password || !/^\/software\/[a-z0-9-]+\/?$/i.test(u.pathname)) return null;
+    const standard = u.origin === 'https://devpost.com' && /^\/software\/[a-z0-9-]+\/?$/i.test(u.pathname);
+    const submission = u.origin === 'https://innovation-engine.devpost.com' && /^\/submissions\/[0-9]+-[a-z0-9_-]+\/?$/i.test(u.pathname);
+    if (u.username || u.password || !(standard || submission)) return null;
     return u.origin + u.pathname.replace(/\/$/, '').toLowerCase();
   } catch { return null; }
 }
