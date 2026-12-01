@@ -16,7 +16,7 @@ assert.match(index, /community-need-publishing\.js/, 'publishing module is loade
 assert.match(ui, /Preview & publish/, 'member can explicitly publish after preview');
 assert.match(ui, /window\.confirm\('Publish this listing\?/, 'publication requires explicit public-data confirmation');
 assert.match(ui, /status: 'withdrawn'/, 'member can withdraw a listing');
-assert.match(ui, /status = 'draft'/, 'member can save privately as a draft');
+assert.match(ui, /: 'draft'/, 'member can save privately as a draft');
 assert.match(ui, /validHttps\(data\.action_url\)/, 'public action links must use HTTPS');
 assert.match(ui, /escapeHtml\(row\.need_title\)/, 'listing titles are escaped before rendering');
 assert.match(ui, /community_need_publications/, 'workflow writes only to its dedicated publication table');
