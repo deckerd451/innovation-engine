@@ -51,3 +51,9 @@ No `supabase/**`, `assets/**` or UI edits.
 
 ## Agent claim format
 Record agent/session identifier, UTC timestamp, branch, task, paths to be edited, dependencies, acceptance criteria and current status in the relevant PR, or propose a short backlog change PR. Claims are advisory, not mutual exclusion. Keep agent sessions from editing overlapping files. After merge, update backlog and remove stale claims. 
+
+## External knowledge enrichment — Devpost first
+**Status:** Proposed scoped claim; ChatGPT, 2026-12-01 UTC (exact timestamp in PR metadata). Coordination branch `coord/devpost-external-knowledge`; proposed implementation branch `feature/devpost-external-knowledge-offline`.
+**Scope:** Offline public historical project metadata normalization and relevance evaluation first; subsequent CharlestonHacks events and Nearify public event metadata are separate tasks. Proposed isolated paths `offline/external-knowledge/**` and `docs/EXTERNAL_KNOWLEDGE.md`, subject to repository conventions audit. No shared query, UI, login, Supabase, consent, or production planner edits in this claim. Avoid overlap with Claude's work and #437 (event presence).
+**Dependencies:** Verify authorized Devpost export/API or organizer-provided dataset, source rights, gallery membership and local eligibility; audit existing retrieval interfaces and HPE/HPOE docs. No scraping until permitted. No private participant data, inferred membership, or assumed project activity. Treat external text as untrusted data.
+**Acceptance:** Deterministic fixture tests for provenance, canonical URL deduplication, historical labeling, relevance and irrelevant-query abstention, invalid links, missing metadata and safe empty results. Evaluate against native-only retrieval; no live query calls or paid services. Independent exact-head validation and owner authorization before offline integration; separate sensitive release review and authorization before production wiring. No deployment implied.
