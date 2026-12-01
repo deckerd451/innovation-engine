@@ -26,7 +26,9 @@ CREATE TABLE public.community_need_publications (
 ALTER TABLE public.community_need_publications ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.community_need_publications FROM PUBLIC, anon, authenticated;
 
-GRANT SELECT ON public.community_need_publications TO authenticated;
+GRANT SELECT (id, need_title, need_summary, organization_name, capabilities,
+  action_label, action_url, status, published_at, expires_at, created_at, updated_at)
+  ON public.community_need_publications TO authenticated;
 GRANT INSERT (need_title, need_summary, organization_name, capabilities, action_label, action_url, status, expires_at)
   ON public.community_need_publications TO authenticated;
 GRANT UPDATE (need_title, need_summary, organization_name, capabilities, action_label, action_url, status, expires_at)
