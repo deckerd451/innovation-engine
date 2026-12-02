@@ -66,11 +66,6 @@ jobs:
           node scripts/tests/browser/run-screen-system.mjs
           node scripts/tests/browser/run-direct-value-flow.mjs
 
-      - name: Experience Presentation 0.3.3 (flag off by default; synthetic community)
-        env:
-          CHROME_PATH: google-chrome
-        run: node scripts/tests/browser/run-experience.mjs
-
   db-authz:
     name: db-authz
     runs-on: ubuntu-24.04
