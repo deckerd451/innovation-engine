@@ -801,6 +801,121 @@
     };
   }
 
+  // ------------------------------------------------------------ external knowledge (pilot)
+  //
+  // Past CharlestonHacks projects from the reviewed, owner-authorized file
+  // data/external-knowledge.json, matched by the shared ExternalKnowledge
+  // module (assets/js/external-knowledge.js). Only for members listed in the
+  // DiscoverExternalKnowledge flag. It adds no Gemini request: it reuses the
+  // concepts this Discover search already has. Native results come first and
+  // are unchanged; context-only records are never shown. Monitoring stays on
+  // this device: window.DiscoverExternalPilot.report().
+  const PILOT_KEY = (id) => `discover-external-pilot:v1:${id}`;
+  function externalEnabled() {
+    const flag = window.DiscoverExternalKnowledge;
+    const me = profile()?.id;
+    return !!(flag && Array.isArray(flag.members) && me && flag.members.map(String).includes(String(me)) && typeof window.ExternalKnowledge?.retrieve === 'function');
+  }
+  let externalCache = null;
+  async function loadExternal() {
+    if (externalCache && Date.now() - externalCache.at < 300000) return externalCache.records;
+    let records = [];
+    try {
+      const response = await fetch('./data/external-knowledge.json', { credentials: 'omit', cache: 'no-store' });
+      if (response.ok) {
+        const file = await response.json();
+        const canonical = window.ExternalKnowledge.canonicalDevpostUrl;
+        records = file?.schemaVersion === 1 && Array.isArray(file.records)
+          ? file.records.filter(r => r && r.kind === 'historical-project' && r.rights?.reuse === true && typeof r.id === 'string' && typeof r.title === 'string' && r.title
+            && typeof r.source?.url === 'string' && canonical(r.source.url) === r.source.url)
+          : [];
+      }
+      // Only a successful read is cached: a missing file is retried next search.
+      if (response.ok) externalCache = { at: Date.now(), records };
+    } catch (_) { records = []; }
+    return records;
+  }
+  function readPilot(id = profile()?.id) {
+    try { const rows = JSON.parse(window.localStorage.getItem(PILOT_KEY(id)) || '[]'); return Array.isArray(rows) ? rows : []; } catch (_) { return []; }
+  }
+  function writePilot(rows, id = profile()?.id) {
+    try { if (id) window.localStorage.setItem(PILOT_KEY(id), JSON.stringify(rows.slice(-100))); } catch (_) { /* storage unavailable */ }
+  }
+  async function findExternal() {
+    if (!externalEnabled()) return null;
+    const started = performance.now();
+    const records = await loadExternal();
+    const ai = acceptedAI();
+    const concepts = ai ? aiConcepts(ai) : [];
+    const result = window.ExternalKnowledge.retrieve(session.reflection.text, {
+      records, queryConcepts: concepts, nativeProjects: session.data?.projects || [], now: Date.now(),
+    });
+    const latencyMs = Math.round(performance.now() - started);
+    const entry = {
+      at: new Date().toISOString(), text: String(session.reflection.text).slice(0, 200), records: records.length, conceptsUsed: concepts.length,
+      latencyMs, abstained: result.abstained, suppressed: result.suppressed.length,
+      shown: result.results.map(item => ({ id: item.id, title: item.title, basis: [...new Set(item.why.map(w => w.basis))], feedback: null })),
+    };
+    writePilot([...readPilot(), entry]);
+    return { ...result, logAt: entry.at };
+  }
+  function pilotFeedback(logAt, id, value) {
+    const rows = readPilot();
+    const row = rows.find(r => r.at === logAt);
+    const item = row?.shown.find(s => s.id === id);
+    if (!item) return;
+    item.feedback = value;
+    writePilot(rows);
+  }
+  window.DiscoverExternalPilot = Object.freeze({
+    // Searches, what was shown and why, latency, and your feedback (this device only).
+    report() {
+      const rows = readPilot();
+      const shown = rows.flatMap(r => r.shown);
+      const rated = shown.filter(s => s.feedback);
+      const median = (list) => { const v = [...list].sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
+      return {
+        searches: rows.length,
+        withResults: rows.filter(r => !r.abstained).length,
+        shown: shown.length,
+        rated: rated.length,
+        useful: rated.filter(s => s.feedback === 'useful').length,
+        notRelevant: rated.filter(s => s.feedback === 'not-relevant').length,
+        viaGeminiConcepts: shown.filter(s => s.basis.includes('ai-concept') && !s.basis.includes('your-words')).length,
+        medianLatencyMs: median(rows.map(r => r.latencyMs)),
+        maxLatencyMs: rows.length ? Math.max(...rows.map(r => r.latencyMs)) : null,
+        geminiRequestsAdded: 0,
+        log: rows,
+      };
+    },
+    clear() { writePilot([]); },
+  });
+  function externalHTML(external) {
+    if (!external || !external.results.length) return '';
+    return `<section class="dsc-section" aria-labelledby="dsc-past-title" data-dsc-external>
+      <h2 class="dsc-h2" id="dsc-past-title">From past CharlestonHacks projects</h2>
+      <p class="dsc-note">Earlier hackathon work related to this. They’re past projects: they may not be active, and their makers may not be available.</p>
+      <ul class="dsc-orgs">${external.results.map((item, index) => `<li class="dsc-org dsc-past" data-dsc-past="${index}">
+        <span class="dsc-kind">${esc(item.label)}</span><strong>${esc(item.title)}</strong>
+        ${item.summary ? `<span class="dsc-why-from">${esc(item.summary.length > 180 ? `${item.summary.slice(0, 180).replace(/\s+\S*$/, '')}…` : item.summary)}</span>` : ''}
+        ${item.why.length ? `<ul class="dsc-why" aria-label="Why this fits">${item.why.map(w => `<li>${esc(w.text)}</li>`).join('')}</ul>` : ''}
+        <p class="dsc-fine">Source: ${esc(item.source)} · <a class="dsc-link" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">View on Devpost</a></p>
+        <div class="dsc-past-feedback" role="group" aria-label="Was this useful?"><button type="button" class="dsc-link" data-dsc-past-feedback="useful">Useful</button><button type="button" class="dsc-link" data-dsc-past-feedback="not-relevant">Not relevant</button></div>
+        <p class="dsc-result" role="status"></p>
+      </li>`).join('')}</ul>
+    </section>`;
+  }
+  function bindExternal(panel, external) {
+    panel.querySelectorAll('[data-dsc-past]').forEach(row => {
+      const item = external.results[Number(row.dataset.dscPast)];
+      row.querySelectorAll('[data-dsc-past-feedback]').forEach(button => button.addEventListener('click', () => {
+        pilotFeedback(external.logAt, item.id, button.dataset.dscPastFeedback);
+        row.querySelectorAll('[data-dsc-past-feedback]').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
+        row.querySelector('.dsc-result').textContent = 'Thanks, noted on this device.';
+      }));
+    });
+  }
+
   async function renderReframe() {
     session.view = 'reframe';
     session.back = renderReflect;
@@ -809,6 +924,9 @@
     const found = await findAll();
     if (!root || session?.token !== token) return;
     session.found = found;
+    // Pilot: past projects, after native results and from the same search.
+    session.external = await findExternal().catch(() => null);
+    if (!root || session?.token !== token) return;
     const list = approaches(session.reflection, found);
     session.approaches = list;
     const r = session.reflection;
@@ -832,6 +950,7 @@
         <p class="dsc-note">Real members whose skills, endorsements or projects fit what this needs. Whether they’re available is up to them, so ask.</p>
         <ul class="dsc-team">${team.members.map((member, index) => personHTML(member, index)).join('')}</ul></section>` : ''}
       ${existing.length ? `<section class="dsc-section" aria-labelledby="dsc-existing-title"><h2 class="dsc-h2" id="dsc-existing-title">Already happening</h2><div data-dsc-existing>${cardsHTML(existing)}</div></section>` : ''}
+      ${externalHTML(session.external)}
       ${team.organizations.length ? `<section class="dsc-section" aria-labelledby="dsc-orgs-title"><h2 class="dsc-h2" id="dsc-orgs-title">Local organizations</h2>
         <ul class="dsc-orgs">${team.organizations.map((entry, index) => `<li class="dsc-org"><strong>${esc(entry.org.name)}</strong><span class="dsc-why-from">${esc(entry.why)}</span>
           ${entry.people.length ? `<p class="dsc-fine">Members here: ${entry.people.map(p => esc(p.name) + (p.title ? ` (${esc(p.title)})` : '')).join(', ')}</p>` : ''}
@@ -850,6 +969,7 @@
     panel.querySelectorAll('[data-dsc-approach]').forEach(button => button.addEventListener('click', () => renderDiscover(list[Number(button.dataset.dscApproach)])));
     panel.querySelector('[data-dsc-edit]').addEventListener('click', renderReflect);
     bindAIOffer(panel);
+    if (session.external) bindExternal(panel, session.external);
     panel.querySelector('[data-dsc-explore]').addEventListener('click', () => { close(); window.AppNav?.go?.('explore'); });
     const existingSlot = panel.querySelector('[data-dsc-existing]');
     if (existingSlot) bindCards(existingSlot, existing);
@@ -901,6 +1021,7 @@
         <ul class="dsc-team">${team.members.map((member, index) => personHTML(member, index)).join('')}</ul>`
           : '<p class="dsc-note">No member you can see lists what this needs yet. What’s missing is below.</p>'}
       </section>
+      ${externalHTML(session.external)}
 
       <section class="dsc-section" aria-labelledby="dsc-gaps-title"><h2 class="dsc-h2" id="dsc-gaps-title">What’s missing so far</h2>
         ${gap.confirmed.length ? `<h3 class="dsc-h3">Checked against Innovation Engine</h3>
@@ -954,6 +1075,7 @@
     panel.querySelectorAll('[data-dsc-approach]').forEach(button => button.addEventListener('click', () => renderDiscover(list[Number(button.dataset.dscApproach)])));
     panel.querySelector('[data-dsc-edit]').addEventListener('click', renderReflect);
     bindAIOffer(panel);
+    if (session.external) bindExternal(panel, session.external);
     panel.querySelector('[data-dsc-explore]').addEventListener('click', () => { close(); window.AppNav?.go?.('explore'); });
     panel.querySelector('[data-dsc-explore-projects]')?.addEventListener('click', () => { close(); window.AppNav?.go?.('explore'); });
     panel.querySelectorAll('[data-dsc-person]').forEach(row => bindPerson(row, team.members[Number(row.dataset.dscPerson)]));
