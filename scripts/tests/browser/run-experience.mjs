@@ -526,6 +526,28 @@ try {
       check(focusClear.before > focusClear.limit && focusClear.after <= focusClear.limit, `${name}: a focused control under the bottom bar is brought clear`, JSON.stringify(focusClear));
     }
 
+    // Your steps: the action row wraps as whole buttons and never pushes a
+    // card past its section (it did at 390–699px).
+    const steps = await callInPage(async function () {
+      const id = String(window.__fixtureProfile.id);
+      const now = new Date().toISOString();
+      localStorage.setItem('discover-steps:v1:' + id, JSON.stringify([
+        { id: 'x1', kind: 'person', entityId: 'p1', title: 'Brian S.', action: 'Looked at their profile', status: 'started', at: now, updatedAt: now },
+        { id: 'x2', kind: 'first-move', title: 'I like robots', action: 'Started a first move', status: 'started', at: now, updatedAt: now },
+      ]));
+      window.dispatchEvent(new CustomEvent('discover-steps-changed'));
+      await new Promise(r => setTimeout(r, 600));
+      const sec = [...document.querySelectorAll('[data-home="steps"]')].find(el => el.getClientRects().length);
+      if (!sec) return { missing: true };
+      const inner = sec.getBoundingClientRect().right - parseFloat(getComputedStyle(sec).paddingRight) - parseFloat(getComputedStyle(sec).borderRightWidth);
+      const cards = [...sec.querySelectorAll('.home-step')];
+      const out = { cards: cards.length, over: cards.map(li => Math.round(li.getBoundingClientRect().right - inner)), split: [...sec.querySelectorAll('.home-step button')].filter(b => b.getClientRects().length > 1 || b.getBoundingClientRect().height > 52).map(b => b.textContent.trim()) };
+      localStorage.removeItem('discover-steps:v1:' + id);
+      window.dispatchEvent(new CustomEvent('discover-steps-changed'));
+      return out;
+    });
+    check(steps.cards === 2 && steps.over.every(x => x <= 0) && !steps.split.length, `${name}: Your steps stay inside their section, each action on one line`, JSON.stringify(steps));
+
     // Explore keeps working, restyled.
     await callInPage(function () { document.querySelector('#app-nav .app-nav-btn[data-destination="explore"]').click(); return true; });
     await sleep(1500);

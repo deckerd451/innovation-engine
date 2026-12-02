@@ -48,7 +48,14 @@
 .home-reasons, .network-reflection-concierge-reasons { display:flex; flex-wrap:wrap; gap:.35rem; margin:0; padding:0; list-style:none; }
 .home-reasons li, .network-reflection-concierge-reasons li { padding:.2rem .6rem; border:1px solid rgba(0,224,255,.25); border-radius:10px; background:rgba(0,224,255,.08); color:#a8ecf7; font-size:.78rem; font-weight:600; line-height:1.4; }
 .home-reasons .home-chip-date { border-color:rgba(255,170,90,.4); background:rgba(255,170,90,.1); color:#ffd29e; }
-.home-pick-actions { display:flex; align-items:center; gap:.5rem; }
+.home-pick-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
+/* Step and pick actions wrap as whole buttons, and a card never grows past
+   its section (grid and flex items default to their content's width). */
+.home-pick-actions > button { white-space:nowrap; }
+.home-steps-list > .home-step { min-width:0; }
+.home-step .home-pick-actions { column-gap:.25rem; }
+.home-step .home-dismiss { margin-left:0; padding-inline:.6rem; }
+.home-step .home-dismiss[data-step-remove] { margin-left:auto; }
 
 /* The introduction card (start-daily-digest.js, Home layout) */
 .home-meet-card .network-reflection-concierge { display:grid; gap:.45rem; margin:0; padding:.85rem; border:1px solid rgba(255,255,255,.1); border-radius:14px; background:rgba(10,14,39,.45); }

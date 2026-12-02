@@ -144,6 +144,11 @@ html.xp-v033 .home-view .home-section:not(.home-idea) {
   box-shadow: none !important;
 }
 
+/* Your steps: the continue action is an outlined choice in the accent. */
+html.xp-v033 .home-step { border-color: var(--xp-line) !important; background: transparent !important; }
+html.xp-v033 .home-step .home-action { background: transparent !important; border: 1px solid var(--xp-accent) !important; color: var(--xp-accent) !important; border-radius: 999px !important; }
+html.xp-v033 .home-step .home-dismiss { color: var(--xp-muted) !important; }
+
 /* ---------------------------------------------------------------- Explore */
 /* The desktop top bar, search and contextual rail: surfaces, no gradients. */
 html.xp-v033 body.app-nav-visible #cd-identity { background: var(--xp-canvas) !important; border-color: #222 !important; }
