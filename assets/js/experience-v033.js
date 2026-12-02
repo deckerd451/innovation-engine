@@ -400,9 +400,15 @@
     const explore = [way('organizations'), way('projects'), way('alternative')]
       .filter(node => node && node.querySelector('.dsc-orgs, .dsc-approaches, .dsc-cards'));
     let more = within(body, '.xp-disclose-more');
-    if (!more) more = disclosure('more', 'More ways in, and what’s still missing', 'Invite someone found, plan it step by step, what Innovation Engine couldn’t find, and what to add to a project proposal.');
+    if (!more) more = disclosure('more', 'More ways in, and what’s still missing', 'Invite someone found, plan it step by step, and what Innovation Engine couldn’t find.');
     explore.forEach(node => node.classList.add('xp-way-promoted'));
-    arrange(body, [team, ...explore, hero, more, row]);
+    // Past projects (when present) stay right after the people, as Discover
+    // orders them; the project proposal picks stay with "Start it as a
+    // project", which refers to "what you tick below".
+    const past = within(body, '[data-dsc-external]');
+    const proposal = way('proposal');
+    if (proposal) proposal.classList.add('xp-way-promoted');
+    arrange(body, [team, past, ...explore, hero, proposal, more, row]);
     if (gaps) place(gaps, more, null);
     if (ways) place(ways, more, null);
     // Keep "what's missing" before the other ways in.
@@ -423,19 +429,41 @@
   }
 
   function compose(panel) {
+    // Moving a focused element blurs it: keep focus where Discover put it.
+    const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+    try { composeScreen(panel); } finally {
+      if (focused && focused.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
+    }
+  }
+
+  function promoteHeadings(body) {
+    body.querySelectorAll(':scope > .xp-way-promoted > .dsc-h3').forEach(h => { if (!h.hasAttribute('aria-level')) { h.setAttribute('aria-level', '2'); h.dataset.xpLevel = ''; } });
+  }
+
+  // The member's words, read with the heading Discover focuses.
+  function describeTitle(panel, title) {
+    const words = panel.querySelector(':scope > .dsc-quote, :scope > .xp-said');
+    if (!words) return;
+    if (!words.id) { words.id = 'xp-said-words'; words.dataset.xpId = ''; }
+    if (title.getAttribute('aria-describedby') !== words.id) { title.setAttribute('aria-describedby', words.id); title.dataset.xpDescribed = ''; }
+  }
+
+  function composeScreen(panel) {
     const title = panel.querySelector('#dsc-title');
     const body = panel.querySelector('.dsc-body');
     if (!title) return;
     turnHeader(panel, title);
+    describeTitle(panel, title);
     if (!body) return;
     if (panel.querySelector('.dsc-quote') && within(body, '[data-dsc-next]')) composeReflect(body);
     else if (body.querySelector('.dsc-start')) composeStart(body);
     else if (body.querySelector('.dsc-approaches, .dsc-hero')) composeReframe(body);
     // Secondary people, organizations and results: a few, then the rest.
-    body.querySelectorAll('ul.dsc-team').forEach(list => limitList(list, 3, 'people'));
-    body.querySelectorAll('ul.dsc-orgs').forEach(list => limitList(list, 2, 'organizations'));
+    // Who could help stays whole: Discover's "Invite" opens any member's row.
+    body.querySelectorAll('ul.dsc-orgs').forEach(list => { if (!list.querySelector('.dsc-past')) limitList(list, 2, 'organizations'); });
     body.querySelectorAll('section:not(.dsc-hero) > div > ul.dsc-cards, section:not(.dsc-hero) > ul.dsc-cards').forEach(list => limitList(list, 4, 'results'));
     body.querySelectorAll('ul.dsc-why').forEach(limitWhy);
+    promoteHeadings(body);
     moves = moves.filter(m => m.anchor.isConnected || m.node.isConnected);
   }
 
@@ -486,6 +514,9 @@
     document.querySelectorAll('[data-xp]').forEach(el => el.remove());
     document.querySelectorAll('[data-xp-limited]').forEach(el => { el.classList.remove('xp-limited', 'xp-open'); delete el.dataset.xpLimited; });
     document.querySelectorAll('.xp-way-promoted').forEach(el => el.classList.remove('xp-way-promoted'));
+    document.querySelectorAll('[data-xp-level]').forEach(el => { el.removeAttribute('aria-level'); delete el.dataset.xpLevel; });
+    document.querySelectorAll('[data-xp-described]').forEach(el => { el.removeAttribute('aria-describedby'); delete el.dataset.xpDescribed; });
+    document.querySelectorAll('[data-xp-id]').forEach(el => { el.removeAttribute('id'); delete el.dataset.xpId; });
     openState.clear();
     document.querySelectorAll('.xp-symbol').forEach(el => el.remove());
     document.querySelectorAll('[data-xp-symbol]').forEach(el => el.removeAttribute('data-xp-symbol'));
@@ -528,7 +559,7 @@
     if (root.classList.contains(CLASS) !== isEnabledFor(window.ExperiencePresentationV033, profileId())) apply();
   };
   window.addEventListener('profile-loaded', () => setTimeout(apply, 0));
-  window.addEventListener('user-logged-out', () => { root.classList.remove(CLASS); stop(); });
+  window.addEventListener('user-logged-out', () => { root.classList.remove(CLASS); stop(); watch(); });
   window.addEventListener('pageshow', recheck);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recheck(); });
   // Before Discover or any other screen opens, and while a restored session
@@ -536,8 +567,16 @@
   document.addEventListener('pointerdown', recheck, true);
   document.addEventListener('keydown', recheck, true);
   document.addEventListener('focusin', recheck, true);
-  let polls = 0;
-  const poll = setInterval(() => { recheck(); if (++polls >= 40 || root.classList.contains(CLASS)) clearInterval(poll); }, 1500);
+  // A short watch after load and after a sign-out, while a session may be
+  // restored without any further event. Stops once on, or after a minute.
+  let poll = 0;
+  const watch = () => {
+    clearInterval(poll);
+    if (!flagListsAnyone()) return;
+    let ticks = 0;
+    poll = setInterval(() => { recheck(); if (++ticks >= 40 || root.classList.contains(CLASS)) clearInterval(poll); }, 1500);
+  };
+  watch();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply);
   else apply();
 }());

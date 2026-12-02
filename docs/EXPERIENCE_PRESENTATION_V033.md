@@ -74,17 +74,20 @@ To diagnose, run `ExperiencePresentation.status()` in the console. It reports `o
   - "That's not what I meant" and turning Gemini off stay in view.
 - **Exploration before a project:**
   - on "Nothing here does this yet", the order is now: who could help, organizations, related projects and other approaches, then "Start it as a project" as the closing step;
-  - inviting, planning, adding to the proposal and what's still missing sit under one disclosure.
+  - the proposal picks ("what you tick below") stay in view right after "Start it as a project";
+  - inviting, planning and what's still missing sit under one disclosure.
 - **Fewer competing actions:**
   - one green action per screen;
   - actions on a result row are outlined choices;
   - other links are quiet;
   - no boxed panels where nothing is interactive.
 - **Progressive disclosure:**
-  - long lists show a few people (3), organizations (2) or results (4), then "Show N more";
+  - long lists of organizations (2) or results (4) show a few, then "Show N more". "Who could help" is never shortened, because Discover's "Invite" opens any member's row. #472's past projects are never shortened either, and stay right after the people;
   - each row shows its first reason, then "N more reasons".
 - **Palette:** black, charcoal, white and restrained green at every stage. No navy, cyan, yellow, purple or gradients. "Idea from Gemini" is a neutral outlined label.
 - **Home composer:** one rounded surface you write into, with "Discover ↗" inside it, sitting on the canvas without a panel.
+
+Focus stays where Discover puts it: if composing moves the focused element (after "Add" or Gemini's "Show more"), focus is put back on it. The heading Discover focuses on each screen is described by the member's words (`aria-describedby`). Promoted ways are exposed as level-2 headings.
 
 Turning the presentation off puts every moved element back, and Discover's markup is then identical to what it rendered; the suite checks this.
 

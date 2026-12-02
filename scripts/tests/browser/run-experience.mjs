@@ -714,6 +714,25 @@ try {
     check(legacyOff.length > 0, `${name}: (the colour audit does flag the legacy palette when off)`, JSON.stringify(legacyOff.slice(0, 3)));
     await setFlag([me]); await sleep(300);
     if (name === 'phone') await phoneShot(`xp-${name}-reflect-gemini`); else await shot(`xp-${name}-reflect-gemini`);
+    // Discover's own focus moves survive composition.
+    const focusKept = await callInPage(async function () {
+      const wait = ms => new Promise(r => setTimeout(r, ms));
+      const panel = () => document.querySelector('.dsc-overlay .dsc-panel');
+      panel().querySelector('details.xp-disclose-gemini').open = true;
+      panel().querySelector('[data-dsc-ai-more]')?.click();
+      await wait(500);
+      const afterMore = document.activeElement?.matches?.('[data-dsc-ai-more]') || false;
+      panel().querySelector('details.xp-disclose-refine').open = true;
+      const input = panel().querySelector('#dsc-word');
+      input.value = 'mentoring';
+      input.form.requestSubmit();
+      await wait(600);
+      return { afterMore, afterAdd: document.activeElement?.id || document.activeElement?.tagName, added: !!panel().querySelector('[data-dsc-term="mentoring"]'), refineOpen: panel().querySelector('details.xp-disclose-refine')?.open };
+    });
+    check(focusKept.afterMore && focusKept.afterAdd === 'dsc-word' && focusKept.added && focusKept.refineOpen,
+      `${name}: focus stays where Discover puts it (Gemini “Show more”, Add a word), and an open disclosure stays open`, JSON.stringify(focusKept));
+    const described = await callInPage(function () { const h = document.querySelector('.dsc-overlay #dsc-title'); const id = h.getAttribute('aria-describedby'); return id && document.getElementById(id)?.textContent; });
+    check(/Python for a design project/.test(described || ''), `${name}: the heading Discover focuses is described by the member’s words`, described);
 
     // Reframe with real possibilities.
     let ow = await toWays();
@@ -735,13 +754,23 @@ try {
     await setFlag([]);
     await discover('quantum chromodynamics lattice');
     await toWays(); await sleep(300);
+    // Where #472 places past projects (after Who could help), simulated here.
+    await callInPage(function () {
+      const team = document.querySelector('.dsc-overlay #dsc-team-title').closest('section');
+      const past = document.createElement('section');
+      past.className = 'dsc-section'; past.setAttribute('data-dsc-external', '');
+      past.innerHTML = '<h2 class="dsc-h2">From past CharlestonHacks projects</h2><ul class="dsc-orgs"><li class="dsc-org dsc-past"><strong>Example</strong></li><li class="dsc-org dsc-past"><strong>Example 2</strong></li><li class="dsc-org dsc-past"><strong>Example 3</strong></li></ul>';
+      team.after(past);
+      return true;
+    });
     const pristineStart = await panelHTML();
     const startControlsOff = await controls();
     await setFlag([me]); await sleep(400);
     check(JSON.stringify(await controls()) === JSON.stringify(startControlsOff) && !(await reachable()).length, `${name}: the start screen keeps every control, each reachable`);
-    const start = { help: await positionOf('#dsc-team-title'), alt: await positionOf('[data-dsc-way="alternative"]'), hero: await positionOf('.dsc-start'), project: await positionOf('[data-dsc-start-project]'), invite: await positionOf('[data-dsc-way="invite"]'), gaps: await positionOf('#dsc-gaps-title'), edit: await positionOf('[data-dsc-edit]') };
-    check(start.help.index < start.hero.index && (!start.alt || start.alt.index < start.hero.index) && start.project.visible && start.invite.inClosed && start.gaps.inClosed && start.edit.visible,
-      `${name}: people and other approaches come before “Start it as a project”; more ways in and gaps are one disclosure away`, JSON.stringify(start));
+    const start = { past: await positionOf('[data-dsc-external]'), picks: await positionOf('[data-dsc-way="proposal"]'), pastMore: await evaluate(`!!document.querySelector('.dsc-overlay [data-dsc-external] .xp-more')`), help: await positionOf('#dsc-team-title'), alt: await positionOf('[data-dsc-way="alternative"]'), hero: await positionOf('.dsc-start'), project: await positionOf('[data-dsc-start-project]'), invite: await positionOf('[data-dsc-way="invite"]'), gaps: await positionOf('#dsc-gaps-title'), edit: await positionOf('[data-dsc-edit]') };
+    check(start.help.index < start.past.index && start.past.index < start.hero.index && !start.pastMore && start.picks.visible && start.picks.index > start.hero.index
+      && start.help.index < start.hero.index && (!start.alt || start.alt.index < start.hero.index) && start.project.visible && start.invite.inClosed && start.gaps.inClosed && start.edit.visible,
+      `${name}: people, past projects (unshortened) and other approaches come before “Start it as a project”, its proposal picks stay in view; more ways in and gaps are one disclosure away`, JSON.stringify(start));
     check(JSON.stringify(await filledPrimaries()) === JSON.stringify(['Start it as a project']), `${name}: the start screen has one primary action`, JSON.stringify(await filledPrimaries()));
     legacy = await legacyColours();
     check(!legacy.length, `${name}: the start screen has no legacy colours`, JSON.stringify(legacy));
@@ -764,19 +793,28 @@ try {
   // a silent restore (the deduplicated event isn't fired again).
   await loadHome('established', XP_VIEWPORTS.desktop);
   const me2 = await evaluate('String(window.__fixtureProfile.id)');
+  // A restored session where profile-loaded has already gone (or is
+  // swallowed as a duplicate): the profile appears later, with no event.
+  const profile2 = await evaluate('JSON.stringify(window.currentUserProfile)');
   await callInPage(function (id) {
-    window.CHProfile = window.CHProfile || {}; window.CHProfile.state = { profile: window.currentUserProfile };
+    if (window.CHProfile) window.CHProfile.state = undefined;
     window.currentUserProfile = null;
     window.ExperiencePresentationV033 = { members: [id] };
-    document.documentElement.classList.remove('xp-v033');
+    window.ExperiencePresentation.apply();
     return true;
   }, me2);
+  check(!(await isOn()), 'lifecycle: off while no one is signed in');
+  await callInPage(function (json) { window.currentUserProfile = JSON.parse(json); return true; }, profile2);
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 5, y: 400, button: 'left', clickCount: 1 });
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 5, y: 400, button: 'left', clickCount: 1 });
   await sleep(300);
-  check(await isOn(), 'lifecycle: on for a listed member known only through CHProfile, without a profile-loaded event');
-  await evaluate(`window.dispatchEvent(new CustomEvent('user-logged-out')); true`);
+  check(await isOn(), 'lifecycle: on as soon as the profile is there, without a profile-loaded event');
+  // Sign-out clears the profile (auth.js); a later silent restore sets it again.
+  await callInPage(function () { window.currentUserProfile = null; window.dispatchEvent(new CustomEvent('user-logged-out')); return true; });
   check(!(await isOn()), 'lifecycle: off on sign-out');
+  await sleep(1700);
+  check(!(await isOn()), 'lifecycle: stays off while signed out (no stale profile turns it back on)');
+  await callInPage(function (json) { window.currentUserProfile = JSON.parse(json); return true; }, profile2);
   await sleep(1700);
   check(await isOn(), 'lifecycle: back on when the session is restored without a new profile-loaded event');
   const st = JSON.parse(await evaluate('JSON.stringify(window.ExperiencePresentation.status())'));
