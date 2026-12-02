@@ -26,12 +26,16 @@ Nothing is shown when nothing specific matches. The platform-named *Innovation E
 The file holds only authorized records and fields, plus the authorization's who, when and why. The export itself is never committed.
 
 **Monitoring:**
-- **On the pilot member's device**, `DiscoverExternalPilot.report()` in the browser console shows searches, what was shown and on what basis, abstentions, latency (median and maximum), and Useful / Not relevant feedback. It records 0 added Gemini requests. Nothing leaves the device, and `DiscoverExternalPilot.clear()` resets it.
+- **On the pilot member's device**, `DiscoverExternalPilot.report()` in the browser console shows searches, what was shown and on what basis, abstentions, latency (median and maximum), and Useful / Not relevant feedback. It records 0 added Gemini requests. Nothing leaves the device, and `DiscoverExternalPilot.clear()` resets it. The log keeps the last 100 searches, including their text, in this browser's storage, so clear it on a shared browser. `searches` counts each time the results screen is drawn (Back and "show Gemini ideas" redraw it), not distinct searches.
 - **Gemini quota on the server:** the existing `discover_reserve_ai` reservations and `discover-intelligence` function logs. The pilot doesn't change them.
 
 **Rollback** (either is enough; no data to clean up):
 - set `window.DiscoverExternalKnowledge = { members: [] }` in `index.html`, or delete that line;
 - or delete `data/external-knowledge.json`.
+
+Either takes effect after GitHub Pages redeploys. An open tab keeps a successfully read file for up to 5 minutes, so reload the page (or run `DiscoverExternalPilot.refresh()`) to confirm.
+
+**Public data:** once published, `data/external-knowledge.json` can be fetched by anyone, like the rest of the site. The flag decides who sees the section, not who can read the file. So publish only what you'd show publicly, and review the generated file before adding it.
 
 ## Goal
 
@@ -41,7 +45,7 @@ Make Charleston's past innovations and upcoming events useful when a member desc
 
 | Source | Kind | Status |
 |---|---|---|
-| CharlestonHacks Devpost gallery export (owner-provided CSV) | `historical-project` | Import implemented and checked on the official export (9 rows: 5 `Submitted (Gallery/Visible)` imported, 4 `Submitted (Hidden)` excluded). Any other status is excluded (fail closed). The export is never committed. |
+| CharlestonHacks Devpost gallery export (owner-provided CSV) | `historical-project` | Import implemented and checked on the official export (9 rows: 5 `Submitted (Gallery/Visible)` imported, 4 `Submitted (Hidden)` excluded). Hidden and blank statuses are excluded (fail closed). A status containing `(Gallery/Visible)`, or an explicit public value (`yes`, `true`, `public`, `gallery`) in a Visibility, Published or Gallery column, counts as visible. The export is never committed. |
 | Upcoming CharlestonHacks events | `upcoming-event` | Record shape and rules implemented. **No authorized source exists in this repository.** |
 | Nearify events | `upcoming-event` | Same as above. PR #437 covers event *presence*, not event listings. Nearify's tables here hold presence and peers, not events. |
 
@@ -50,7 +54,7 @@ Make Charleston's past innovations and upcoming events useful when a member desc
 A record is reused (shown, or used as context) or sent to Gemini **only** when an owner-signed authorization lists it for that purpose, with its allowed fields.
 
 **The signed file:**
-- **Signature:** `authorizedBy`, `authorizedAt`, `basis` and `scope` (`offline-evaluation` or `production`). An unsigned or invalid authorization authorizes nothing.
+- **Signature:** `authorizedBy`, `authorizedAt`, `basis` and `scope` (`offline-evaluation` or `production`). An unsigned or invalid authorization authorizes nothing. "Signed" means these fields are filled in by the owner; it is a record of the decision, not a cryptographic signature.
 - **Per record:** `reuse`, `aiProcessing` and `fields`, a subset of `title`, `summary` and `builtWith`. Optionally `recommend: false` with a `contextReason`.
 - **Default:** deny.
 
@@ -59,7 +63,7 @@ A record is reused (shown, or used as context) or sent to Gemini **only** when a
 ## Context only
 
 A record can be **context-only**. It's still found and attributed for HPE/HPOE context, never offered as a recommendation:
-- **Built in:** a past project with the platform's own name, *Innovation Engine*, is context-only. It's prior work worth knowing about, but not something to recommend against the native platform.
+- **Built in:** a past project with the platform's own name, *Innovation Engine*, is context-only. It's prior work worth knowing about, but not something to recommend against the native platform. The match is on that exact name; variants such as "Innovation Engine 2.0" need the owner's flag below.
 - **By the owner:** the authorization can mark any record context-only, with a reason.
 
 ### Where authorization is enforced
@@ -97,7 +101,7 @@ Each record holds:
 
 **Import safety:**
 - Only an allowlist of columns is ever read: title, URL, tagline, about, built with, project status and created-at. Names, emails, schools and team fields are ignored and never copied.
-- **"About the project" is free text, and can hold personal details even in an export described as without PII.** The official one includes a contact email and phone number in one visible project, and team members' names in another. Only its describing sections are used: what it does, overview, the problem, inspiration and impact. Without headings, only the first paragraph is used. Team, contact, build, deployment, cost and roadmap sections are never read. On the official export, none of its emails, phone number, team names, other people's names or colleges reach a record, and neither do any hidden project's details.
+- **"About the project" is free text, and can hold personal details even in an export described as without PII.** The official one includes a contact email and phone number in one visible project, and team members' names in another. Only its describing sections are used: what it does, overview, the problem, inspiration and impact. Without headings, only the first paragraph is used, which can still name people. Emails, phone numbers, bare links and @handles are removed everywhere, but names in prose are not, so **review the generated file before publishing it**. Team, contact, build, deployment, cost and roadmap sections are never read. On the official export, none of its emails, phone number, team names, other people's names or colleges reach a record, and neither do any hidden project's details.
 - Descriptions are untrusted text. Markup, markdown link targets, control characters, emails and phone numbers are stripped, and the text is bounded. Instructions inside them stay inert data.
 - Devpost URLs must be `devpost.com/software/<slug>` or `innovation-engine.devpost.com/submissions/<n>-<slug>`, from #469. They are lowercased, with query and hash dropped, and duplicates collapse to one record.
 - Events must be https, on a host the source may use, with a valid start and end. An event that has ended is never imported or offered.

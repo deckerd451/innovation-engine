@@ -43,7 +43,9 @@ function plain(value, max) {
 function scrubContacts(text) {
   return text
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[email removed]')
-    .replace(/(\+?\d[\d\s().-]{7,}\d)/g, '[number removed]');
+    .replace(/(\+?\d[\d\s().-]{7,}\d)/g, '[number removed]')
+    .replace(/\b(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|dev|app|me|co|edu|ly)\/\S*/gi, '[link removed]')
+    .replace(/(^|[\s(])@[A-Za-z0-9_]{2,}/g, '$1[handle removed]');
 }
 
 // ---------------------------------------------------------------- URLs

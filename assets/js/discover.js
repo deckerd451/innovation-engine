@@ -831,6 +831,7 @@
         const canonical = window.ExternalKnowledge.canonicalDevpostUrl;
         records = file?.schemaVersion === 1 && Array.isArray(file.records)
           ? file.records.filter(r => r && r.kind === 'historical-project' && r.rights?.reuse === true && typeof r.id === 'string' && typeof r.title === 'string' && r.title
+            && (r.summary == null || typeof r.summary === 'string') && (r.builtWith == null || Array.isArray(r.builtWith))
             && typeof r.source?.url === 'string' && canonical(r.source.url) === r.source.url)
           : [];
       }
@@ -872,6 +873,8 @@
     writePilot(rows);
   }
   window.DiscoverExternalPilot = Object.freeze({
+    // Forget the cached data file, so the next search re-reads it (e.g. after a rollback).
+    refresh() { externalCache = null; return true; },
     // Searches, what was shown and why, latency, and your feedback (this device only).
     report() {
       const rows = readPilot();

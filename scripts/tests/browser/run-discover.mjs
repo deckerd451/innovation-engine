@@ -670,9 +670,31 @@ try {
     check(rep.searches === 1 && rep.shown >= 1 && rep.useful === 1 && rep.geminiRequestsAdded === 0 && Number.isFinite(rep.medianLatencyMs) && rep.log[0].text === pilotQuery,
       `${name}: monitoring on this device: what was shown, latency and feedback`, report.slice(0, 300));
     await click('[data-dsc-close]');
+    // A crafted or malformed data file: nothing unsafe renders, only canonical Devpost links.
+    const good = externalFixture();
+    const tide = good.records.find(r => r.title === 'TideWatch');
+    const evil = (over) => ({ ...tide, id: 'evil-' + Math.random().toString(36).slice(2), ...over });
+    externalFile = { ...good, records: [
+      ...good.records.filter(r => r.title !== 'TideWatch'),
+      evil({ title: 'TideWatch <img src=x onerror="window.__pwned=1">', summary: 'Flood sensors <script>window.__pwned=2</script> on every street' }),
+      evil({ title: 'Flood sensors evil link', source: { ...tide.source, url: 'javascript:window.__pwned=3' } }),
+      evil({ title: 'Flood sensors other host', source: { ...tide.source, url: 'https://evil.example/software/tidewatch' } }),
+      evil({ title: 'Flood sensors no rights', rights: { recommend: true } }),
+      evil({ title: 'Flood sensors malformed', builtWith: 'not-an-array', summary: ['x'] }),
+    ] };
+    await evaluate('window.DiscoverExternalPilot.refresh(); window.__pwned = 0; window.__errors = []; true');
+    o = await discover(pilotQuery); o = await toWays();
+    const adv = await pastSection();
+    check(!!adv && (await evaluate('window.__pwned')) === 0 && (await evaluate("document.querySelectorAll('.dsc-overlay [data-dsc-external] img, .dsc-overlay [data-dsc-external] script').length")) === 0
+      && adv.titles.some(t => t.includes('<img')) && adv.links.every(([href]) => /^https:\/\/(devpost\.com\/software|innovation-engine\.devpost\.com\/submissions)\//.test(href))
+      && !/evil link|other host|no rights|malformed/.test(adv.text) && (await evaluate('window.__errors.length')) === 0,
+      `${name}: a crafted data file: text escaped, no script runs, only canonical Devpost links, unauthorized or malformed records dropped`, JSON.stringify(adv));
+    await click('[data-dsc-close]');
+    externalFile = good; await evaluate('window.DiscoverExternalPilot.refresh()');
     // Unrelated idea: abstains (no section), still logged.
+    const searchesBefore = JSON.parse(await evaluate('JSON.stringify(window.DiscoverExternalPilot.report())')).searches;
     o = await discover('Write a fantasy novel'); o = await toWays();
-    check(!(await pastSection()) && JSON.parse(await evaluate('JSON.stringify(window.DiscoverExternalPilot.report())')).searches === 2, `${name}: an unrelated idea shows no past projects`);
+    check(!(await pastSection()) && JSON.parse(await evaluate('JSON.stringify(window.DiscoverExternalPilot.report())')).searches === searchesBefore + 1, `${name}: an unrelated idea shows no past projects`);
     await click('[data-dsc-close]');
     await evaluate('window.DiscoverExternalKnowledge = undefined; true');
     // The app keeps the form's fields when it closes; clear them for the next run.

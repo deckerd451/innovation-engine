@@ -131,7 +131,7 @@ function retrieve(query, { records = [], queryConcepts = [], nativeProjects = []
     if (!reusable(record)) continue; // authorized for reuse, or never used
     if (record.kind === KINDS.EVENT && !(Date.parse(record.facts?.endsAt) > now)) continue;
     const titleStems = stems(record.title);
-    const bodyStems = new Set([...stems(record.summary), ...stems(record.detail), ...record.builtWith.flatMap(tool => [...stems(tool)])]);
+    const bodyStems = new Set([...stems(record.summary), ...stems(record.detail), ...(Array.isArray(record.builtWith) ? record.builtWith : []).flatMap(tool => [...stems(String(tool))])]);
     const allStems = new Set([...titleStems, ...bodyStems]);
     const recordConcepts = record.concepts?.terms || [];
     const conceptStems = new Set(recordConcepts.flatMap(term => [...stems(term)]));
