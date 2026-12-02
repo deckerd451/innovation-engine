@@ -330,7 +330,7 @@ const XP_VIEWPORTS = {
   desktop: { width: 1440, height: 900, mobile: false, top: 0, bottom: 0 },
 };
 const IDEA = 'I want to help people get enough food to eat';
-const setFlag = members => evaluate(`(() => { window.ExperiencePresentationV033 = { members: ${JSON.stringify(members)} }; return window.ExperiencePresentation.apply(); })()`);
+const setFlag = members => callInPage(function (value) { window.ExperiencePresentationV033 = { members: value }; return window.ExperiencePresentation.apply(); }, members);
 const isOn = () => evaluate(`document.documentElement.classList.contains('xp-v033')`);
 // What Discover shows and lets the member do, independent of presentation.
 const signature = () => callInPage(function () {
