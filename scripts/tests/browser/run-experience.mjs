@@ -335,14 +335,87 @@ const isOn = () => evaluate(`document.documentElement.classList.contains('xp-v03
 // What Discover shows and lets the member do, independent of presentation.
 const signature = () => callInPage(function () {
   const root = document.querySelector('.dsc-overlay');
-  // textContent: presentation (case, symbols) must not change the content.
-  const clean = el => { const c = el.cloneNode(true); c.querySelectorAll('.xp-symbol').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
+  // textContent, order-insensitive: the presentation may regroup and reorder
+  // Discover's elements, but never change, add or remove what they say or do.
+  const clean = el => { const c = el.cloneNode(true); c.querySelectorAll('[data-xp], .xp-symbol').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
+  const own = el => !el.closest('[data-xp]') || el.closest('summary') === null && !el.matches('[data-xp], [data-xp] > summary');
   return JSON.stringify({
     title: root.querySelector('#dsc-title')?.textContent.trim(),
-    cards: [...root.querySelectorAll('.dsc-card, .dsc-person, .dsc-org')].map(clean),
-    actions: [...root.querySelectorAll('.dsc-panel a, .dsc-panel button')].filter(el => !el.closest('.xp-context')).map(el => [el.textContent.trim(), el.getAttribute('href'), el.getAttribute('target'), el.getAttribute('rel')]),
+    cards: [...root.querySelectorAll('.dsc-card, .dsc-person, .dsc-org')].map(clean).sort(),
+    actions: [...root.querySelectorAll('.dsc-panel a, .dsc-panel button')].filter(el => !el.matches('[data-xp]')).map(el => JSON.stringify([el.textContent.trim(), el.getAttribute('href'), el.getAttribute('target'), el.getAttribute('rel')])).sort(),
   });
 });
+// Discover's own controls on this screen (not the presentation's), and
+// whether each can be reached once every presentation disclosure is opened.
+const controls = () => callInPage(function () {
+  const panel = document.querySelector('.dsc-overlay .dsc-panel');
+  const mine = [...panel.querySelectorAll('button, a[href], input, textarea, select, summary')].filter(el => !el.matches('[data-xp], [data-xp] > summary'));
+  return mine.map(el => el.tagName + ':' + [...el.attributes].filter(a => a.name.startsWith('data-dsc') || a.name === 'role').map(a => a.name + '=' + a.value).join(',') + ':' + el.textContent.trim().slice(0, 30)).sort();
+});
+const reachable = () => callInPage(function () {
+  const panel = document.querySelector('.dsc-overlay .dsc-panel');
+  panel.querySelectorAll('details.xp-disclose').forEach(d => { d.open = true; });
+  panel.querySelectorAll('.xp-more[aria-expanded="false"]').forEach(b => b.click());
+  const areas = [...panel.querySelectorAll('details.dsc-areas')].map(d => [d, d.open]);
+  areas.forEach(([d]) => { d.open = true; });
+  const hidden = [...panel.querySelectorAll('button, a[href], input, textarea, select')].filter(el => !el.matches('[data-xp]') && !el.hidden && !el.closest('[hidden]') && !el.getClientRects().length);
+  const out = hidden.map(el => el.textContent.trim().slice(0, 30) || el.tagName);
+  panel.querySelectorAll('details.xp-disclose').forEach(d => { d.open = false; });
+  panel.querySelectorAll('.xp-more[aria-expanded="true"]').forEach(b => b.click());
+  areas.forEach(([d, open]) => { d.open = open; });
+  return out;
+});
+const panelHTML = () => evaluate(`document.querySelector('.dsc-overlay .dsc-panel').innerHTML`);
+// Any visible navy, cyan, yellow or purple (or gradient) in Discover. Green
+// (the accent family) and the error text are the only colours allowed.
+const legacyColours = () => callInPage(function () {
+  const parse = v => { const m = /rgba?\(([^)]+)\)/.exec(v); if (!m) return null; const [r, g, b, a = 1] = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return { r, g, b, a }; };
+  const hsl = ({ r, g, b }) => { r /= 255; g /= 255; b /= 255; const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2; if (max === min) return { h: 0, s: 0, l }; const d = max - min; const s = l > .5 ? d / (2 - max - min) : d / (max + min); const h = max === r ? ((g - b) / d + (g < b ? 6 : 0)) : max === g ? (b - r) / d + 2 : (r - g) / d + 4; return { h: h * 60, s, l }; };
+  const bad = [];
+  const overlay = document.querySelector('.dsc-overlay');
+  for (const el of [overlay, ...overlay.querySelectorAll('*')]) {
+    if (!el.getClientRects().length) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === 'hidden') continue;
+    if (/gradient/.test(cs.backgroundImage)) bad.push(el.className + ' gradient');
+    for (const [prop, width] of [['color', null], ['backgroundColor', null], ['borderTopColor', 'borderTopWidth'], ['borderLeftColor', 'borderLeftWidth'], ['borderBottomColor', 'borderBottomWidth']]) {
+      if (width && parseFloat(cs[width]) === 0) continue;
+      const c = parse(cs[prop]);
+      if (!c || c.a < .2) continue;
+      const { h, s, l } = hsl(c);
+      const accent = h >= 120 && h <= 170;
+      const error = el.matches('.dsc-result') && (h < 15 || h > 345);
+      if (s > .3 && l > .1 && l < .93 && !accent && !error) bad.push(`${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]} ${prop} ${cs[prop]}`);
+    }
+  }
+  return [...new Set(bad)].slice(0, 8);
+});
+// Filled (green) primary buttons visible on the screen.
+const filledPrimaries = () => callInPage(function () {
+  return [...document.querySelectorAll('.dsc-overlay .dsc-panel button, .dsc-overlay .dsc-panel a')].filter(el => el.getClientRects().length && getComputedStyle(el).backgroundColor === 'rgb(128, 214, 163)').map(el => el.textContent.trim());
+});
+// Where a piece of text sits in reading order (document position), or -1.
+const positionOf = (selectorOrText) => callInPage(function (q) {
+  const panel = document.querySelector('.dsc-overlay .dsc-panel');
+  const all = [...panel.querySelectorAll('*')];
+  const el = q.startsWith('text:') ? all.find(x => [...x.childNodes].some(n => n.nodeType === 3 && n.textContent.includes(q.slice(5)))) : panel.querySelector(q);
+  if (!el) return null;
+  return { index: all.indexOf(el), visible: !!el.getClientRects().length, inClosed: !!el.closest('details:not([open])') };
+}, selectorOrText);
+const GEMINI_MOCK = `(() => {
+  window.DiscoverIntelligence = true; window.__aiCalls = [];
+  try { localStorage.setItem('discover-ai-consent:v1:' + window.__fixtureProfile.id, 'yes'); } catch (_) {}
+  window.supabase.functions = { invoke: async (name) => {
+    window.__aiCalls.push({ name });
+    return { data: { source: 'gemini', verified: false, suggestions: {
+      reflection: 'It sounds like you want to use what you know to help people nearby feel more connected.',
+      approaches: [
+        { title: 'Grow food together', why: 'Gardens turn neighbors into growers.', firstStep: 'List three spots that could host a raised bed.', searchTerms: ['gardening', 'soil testing'] },
+        { title: 'Cook and share meals', why: 'Shared cooking builds skills and connections.', firstStep: 'Ask two neighbors about a monthly potluck.', searchTerms: ['potluck planning'] },
+      ], searchTerms: ['nutrition', 'community engagement', 'social isolation', 'digital inclusion', 'human centered design', 'gerontology', 'volunteering'] } }, error: null };
+  } };
+  return true;
+})()`;
 async function discoverFromComposer(text) {
   await callInPage(function (root, value) {
     const input = document.querySelector(root + ' [data-home="goal"] #home-idea-input');
@@ -477,17 +550,14 @@ try {
     });
     check(reflectOn === off.reflect, `${name}: Reflect shows the same words, choices and actions`);
     check(look.bg === 'rgb(8, 8, 8)' && look.primary === 'rgb(128, 214, 163)' && look.onAccent === 'rgb(9, 36, 24)', `${name}: Discover uses the approved canvas and accent`, JSON.stringify(look));
-    check(!(await evaluate(`!!document.querySelector('.dsc-overlay .xp-context')`)), `${name}: no context disclosure on Reflect itself (the words are already there)`);
+    const turn = await callInPage(function () { const p = document.querySelector('.dsc-overlay .dsc-panel'); return { quotes: p.querySelectorAll('.dsc-quote, .xp-said').length, beforeTitle: p.querySelector('.dsc-quote')?.compareDocumentPosition(p.querySelector('#dsc-title')) & 4, thread: p.querySelector('.xp-thread')?.textContent }; });
+    check(turn.quotes === 1 && !!turn.beforeTitle && turn.thread === 'Innovation Engine', `${name}: Reflect starts with the member’s words once, then who replies`, JSON.stringify(turn));
     if (name === 'phone') await phoneShot(`xp-${name}-reflect`); else await shot(`xp-${name}-reflect`);
     const o = await toWays();
     const waysOn = await signature();
     check(waysOn === off.ways, `${name}: ways in are unchanged`, diffSig(off.ways, waysOn));
-    const ctx = await callInPage(function () {
-      const d = document.querySelector('.dsc-overlay .xp-context');
-      return d && { summary: d.querySelector('summary').textContent, words: d.querySelector('.xp-context-words').textContent, open: d.open, afterTitle: d.previousElementSibling?.id === 'dsc-title' };
-    });
-    check(!!ctx && ctx.summary === 'Your shared context' && ctx.words === `“${IDEA}”` && ctx.afterTitle && ctx.open === (name === 'desktop'),
-      `${name}: “Your shared context” disclosure with the member’s own words (open on wide screens)`, JSON.stringify(ctx));
+    const said = await callInPage(function () { const p = document.querySelector('.dsc-overlay .dsc-panel'); const b = p.querySelector(':scope > .xp-said'); return b && { text: b.textContent, beforeTitle: !!(b.compareDocumentPosition(p.querySelector('#dsc-title')) & 4), count: p.querySelectorAll('.xp-said').length }; });
+    check(!!said && said.text === `“${IDEA}”` && said.beforeTitle && said.count === 1, `${name}: later screens keep the member’s words at the top of the conversation`, JSON.stringify(said));
     await chooseWay(o.approaches[0]);
     await sleep(300);
     const cardsOn = await signature();
@@ -560,7 +630,7 @@ try {
 
     // Off again: everything restored.
     await discover(IDEA); await toWays();
-    check(!(await setFlag([])) && !(await isOn()) && !(await evaluate(`!!document.querySelector('.xp-context, [data-xp-symbol]')`)) && (await signature()) === off.ways,
+    check(!(await setFlag([])) && !(await isOn()) && !(await evaluate(`!!document.querySelector('[data-xp], [data-xp-symbol], .xp-symbol')`)) && (await signature()) === off.ways,
       `${name}: turning it off restores the original presentation at once`);
     await click('[data-dsc-close]');
     await setFlag([me]);
@@ -588,8 +658,8 @@ try {
     await toWays();
     await click('[data-dsc-back]'); await sleep(300);
     await click('[data-dsc-back]'); await sleep(300);
-    const listen = await callInPage(function () { return { listen: !!document.querySelector('.dsc-overlay .dsc-listen'), title: document.querySelector('#dsc-title')?.textContent, context: !!document.querySelector('.dsc-overlay .xp-context') }; });
-    check(!listen.context, `${name}: going back to the start shows no out-of-date shared context`, JSON.stringify(listen));
+    const listen = await callInPage(function () { return { listen: !!document.querySelector('.dsc-overlay .dsc-listen'), title: document.querySelector('#dsc-title')?.textContent, said: !!document.querySelector('.dsc-overlay .xp-said') }; });
+    check(listen.listen && !listen.said, `${name}: going back to the start shows no out-of-date words`, JSON.stringify(listen));
     await click('[data-dsc-close]'); await sleep(300);
 
     // Pinch-zoom is not a keyboard: the bottom bar and Discover keep their size.
@@ -604,10 +674,111 @@ try {
       check(z.scale > 1.5 && !z.kb && z.inset === '0px' && z.nav === 'visible', `${name}: pinch-zoom isn't mistaken for the keyboard`, zoom);
     }
 
+    // ---- Composition (Gemini mocked locally; nothing reaches a provider) ----
+    await callInPage(function () { document.querySelector('#app-nav .app-nav-btn[data-destination="home"]').click(); return true; });
+    await waitFor(`document.querySelector('${rootSel()} [data-home="goal"] #home-idea-input')?.getClientRects().length`, 'Home composer', 10000);
+    await evaluate(GEMINI_MOCK);
+    const aiBefore = await evaluate('window.__aiCalls.length');
+
+    // Reflect, first exactly as Discover renders it, then composed.
+    await setFlag([]);
+    await discover('I need people who know Python for a design project');
+    await waitFor(`document.querySelector('.dsc-overlay .dsc-ai-reflection')`, 'Gemini reading', 8000);
+    const pristineReflect = await panelHTML();
+    const reflectControlsOff = await controls();
+    await setFlag([me]); await sleep(400);
+    const reflectControlsOn = await controls();
+    check(JSON.stringify(reflectControlsOn) === JSON.stringify(reflectControlsOff), `${name}: Reflect keeps every one of Discover’s controls`, JSON.stringify(reflectControlsOn.filter(x => !reflectControlsOff.includes(x))));
+    const unreachable = await reachable();
+    check(!unreachable.length, `${name}: … each reachable (correction, Gemini and search controls behind one disclosure at most)`, JSON.stringify(unreachable));
+    const order = {
+      gemini: await positionOf('.dsc-ai-reflection'), take: await positionOf('[data-dsc-understanding]'), next: await positionOf('[data-dsc-next]'),
+      words: await positionOf('[data-dsc-term]'), geminiWords: await positionOf('[data-dsc-ai-term]'), areas: await positionOf('[data-dsc-add-theme]'), bring: await positionOf('[data-dsc-bring]'),
+      correct: await positionOf('[data-dsc-ai-dismiss]'), aiOff: await positionOf('[data-dsc-ai-stop]'),
+    };
+    check(order.gemini.visible && order.take.visible && order.next.visible && order.gemini.index < order.take.index && order.take.index < order.next.index
+      && [order.words, order.geminiWords, order.areas].every(x => x && x.inClosed && x.index > order.gemini.index),
+      `${name}: Reflect shows the understanding first, then the one action; keywords and search details are behind disclosures`, JSON.stringify(order));
+    check(order.correct?.visible && order.aiOff?.visible, `${name}: “That’s not what I meant” and turning Gemini off stay in view`, JSON.stringify([order.correct, order.aiOff]));
+    check(JSON.stringify(await filledPrimaries()) === JSON.stringify(['That’s right, show me what could happen']), `${name}: Reflect has one primary action`, JSON.stringify(await filledPrimaries()));
+    let legacy = await legacyColours();
+    check(!legacy.length, `${name}: Reflect (with Gemini) has no navy, cyan, yellow, purple or gradients`, JSON.stringify(legacy));
+    await setFlag([]);
+    const restoredReflect = await panelHTML();
+    const at = [...restoredReflect].findIndex((ch, i) => ch !== pristineReflect[i]);
+    check(restoredReflect === pristineReflect, `${name}: turning it off puts Reflect back exactly as Discover rendered it`, at < 0 ? '' : JSON.stringify([pristineReflect.slice(Math.max(0, at - 80), at + 120), restoredReflect.slice(Math.max(0, at - 80), at + 120)]));
+    const legacyOff = await legacyColours();
+    check(legacyOff.length > 0, `${name}: (the colour audit does flag the legacy palette when off)`, JSON.stringify(legacyOff.slice(0, 3)));
+    await setFlag([me]); await sleep(300);
+    if (name === 'phone') await phoneShot(`xp-${name}-reflect-gemini`); else await shot(`xp-${name}-reflect-gemini`);
+
+    // Reframe with real possibilities.
+    let ow = await toWays();
+    await sleep(300);
+    legacy = await legacyColours();
+    check(!legacy.length, `${name}: Reframe has no legacy colours`, JSON.stringify(legacy));
+    check((await filledPrimaries()).length <= 1, `${name}: Reframe has at most one primary action`, JSON.stringify(await filledPrimaries()));
+    const missing = await positionOf('.dsc-gaps');
+    check(!missing || missing.inClosed, `${name}: what’s still missing is one disclosure away, not in the way`, JSON.stringify(missing));
+    if (name === 'phone') await phoneShot(`xp-${name}-reframe`); else await shot(`xp-${name}-reframe`);
+    await chooseWay('Find people who could help'); await sleep(300);
+    legacy = await legacyColours();
+    check(!legacy.length, `${name}: results have no legacy colours`, JSON.stringify(legacy));
+    const people = await callInPage(function () { const list = document.querySelector('.dsc-overlay ul.dsc-cards'); const items = [...list.children]; return { total: items.length, shown: items.filter(li => li.getClientRects().length).length, more: document.querySelector('.dsc-overlay .xp-more')?.textContent }; });
+    check(people.total <= 5 || (people.shown === 4 && /Show \d+ more results/.test(people.more || '')), `${name}: long result lists show a few, then “Show more”`, JSON.stringify(people));
+    await click('[data-dsc-close]'); await sleep(300);
+
+    // Nothing here does this yet: exploration before starting a project.
+    await setFlag([]);
+    await discover('quantum chromodynamics lattice');
+    await toWays(); await sleep(300);
+    const pristineStart = await panelHTML();
+    const startControlsOff = await controls();
+    await setFlag([me]); await sleep(400);
+    check(JSON.stringify(await controls()) === JSON.stringify(startControlsOff) && !(await reachable()).length, `${name}: the start screen keeps every control, each reachable`);
+    const start = { help: await positionOf('#dsc-team-title'), alt: await positionOf('[data-dsc-way="alternative"]'), hero: await positionOf('.dsc-start'), project: await positionOf('[data-dsc-start-project]'), invite: await positionOf('[data-dsc-way="invite"]'), gaps: await positionOf('#dsc-gaps-title'), edit: await positionOf('[data-dsc-edit]') };
+    check(start.help.index < start.hero.index && (!start.alt || start.alt.index < start.hero.index) && start.project.visible && start.invite.inClosed && start.gaps.inClosed && start.edit.visible,
+      `${name}: people and other approaches come before “Start it as a project”; more ways in and gaps are one disclosure away`, JSON.stringify(start));
+    check(JSON.stringify(await filledPrimaries()) === JSON.stringify(['Start it as a project']), `${name}: the start screen has one primary action`, JSON.stringify(await filledPrimaries()));
+    legacy = await legacyColours();
+    check(!legacy.length, `${name}: the start screen has no legacy colours`, JSON.stringify(legacy));
+    const axeStart = await axeOverlay();
+    check(!axeStart.length, `${name}: axe WCAG 2.2 AA finds nothing on the composed start screen`, JSON.stringify(axeStart));
+    if (name === 'phone') await phoneShot(`xp-${name}-start`); else await shot(`xp-${name}-start`);
+    await setFlag([]);
+    check((await panelHTML()) === pristineStart, `${name}: turning it off puts the start screen back exactly`);
+    await setFlag([me]);
+    await click('[data-dsc-close]'); await sleep(300);
+    check((await evaluate('window.__aiCalls.length')) - aiBefore === 2, `${name}: composing adds no Gemini requests (one per idea, as before)`, String((await evaluate('window.__aiCalls.length')) - aiBefore));
+
     // Last: signing out removes it.
     await evaluate(`window.dispatchEvent(new CustomEvent('user-logged-out')); true`);
     check(!(await isOn()), `${name}: signing out removes it`);
   }
+
+  // Lifecycle: a restored session where profile-loaded never reaches the
+  // presentation (Discover's other profile source only), and sign-out then
+  // a silent restore (the deduplicated event isn't fired again).
+  await loadHome('established', XP_VIEWPORTS.desktop);
+  const me2 = await evaluate('String(window.__fixtureProfile.id)');
+  await callInPage(function (id) {
+    window.CHProfile = window.CHProfile || {}; window.CHProfile.state = { profile: window.currentUserProfile };
+    window.currentUserProfile = null;
+    window.ExperiencePresentationV033 = { members: [id] };
+    document.documentElement.classList.remove('xp-v033');
+    return true;
+  }, me2);
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 5, y: 400, button: 'left', clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 5, y: 400, button: 'left', clickCount: 1 });
+  await sleep(300);
+  check(await isOn(), 'lifecycle: on for a listed member known only through CHProfile, without a profile-loaded event');
+  await evaluate(`window.dispatchEvent(new CustomEvent('user-logged-out')); true`);
+  check(!(await isOn()), 'lifecycle: off on sign-out');
+  await sleep(1700);
+  check(await isOn(), 'lifecycle: back on when the session is restored without a new profile-loaded event');
+  const st = JSON.parse(await evaluate('JSON.stringify(window.ExperiencePresentation.status())'));
+  check(st.on && st.signedIn && st.listed && st.flagListsAnyone && st.stylesheetLoaded && /^0\.3\.3/.test(st.version) && !JSON.stringify(st).includes(me2),
+    'status() explains whether it is on, without revealing any identifier', JSON.stringify(st));
 
   // Pure helpers.
   const kb = await evaluate(`JSON.stringify([window.ExperiencePresentation.keyboardInset(844, { height: 844, offsetTop: 0 }), window.ExperiencePresentation.keyboardInset(844, { height: 500, offsetTop: 0 }), window.ExperiencePresentation.keyboardInset(844, { height: 790, offsetTop: 0 }), window.ExperiencePresentation.keyboardInset(844, null)])`);

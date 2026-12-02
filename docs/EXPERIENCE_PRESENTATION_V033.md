@@ -47,6 +47,47 @@ This is step 1 of the Experience Lab 0.3.3 handoff: the approved visual system o
 
 It adds no data paths, API or model calls, storage, telemetry or network requests, and no imagery.
 
+## Correction 2 (2026-12-03): Discover composed like the Experience Lab
+
+The first desktop test in production found two problems.
+
+**Discover kept its legacy look.** On that page load the presentation never switched on, for Home or for Discover. Your screenshot shows this: the Discover panel is exactly the legacy `#07111f`, and Home's button behind the overlay is the legacy pale mint. The flag, the stylesheet, CSS specificity and the cache were all correct. The cause was the activation lifecycle:
+- It switched on only when the one `profile-loaded` event arrived, and only if `window.currentUserProfile` was set by then.
+- That event is deduplicated for the whole page (`event-deduplication.js`).
+- It turned off on any `user-logged-out`.
+
+So a session restore that missed the moment left the presentation off for the whole page. Now:
+- it reads the profile from the same sources as Discover (`currentUserProfile`, then `CHProfile.state.profile`);
+- it re-checks on later page events (`pageshow`, the page becoming visible, the first interactions) and briefly polls after load;
+- it comes back after a sign-out and silent restore.
+
+To diagnose, run `ExperiencePresentation.status()` in the console. It reports `on`, `signedIn`, `listed`, `flagListsAnyone`, `stylesheetLoaded` and `version`, and never any identifier. The cache versions are now `?v=20261203-discover`.
+
+**Discover stayed dense and form-like.** Discover is now composed like the approved prototype. It's still presentation only: `discover.js` is unchanged, and the composition just moves, groups and reveals Discover's own elements, which keep their own listeners.
+- **Conversation:**
+  - the member's words open each screen as their turn, followed by "Innovation Engine" and the screen's heading as the reply;
+  - Gemini's reading is a labelled reply in prose.
+- **Understanding before search details:**
+  - Reflect shows Gemini's reading and "What it would take", then the one action;
+  - the keywords, related areas, what you'd like to do, what's in the way and what you bring sit together under "Refine what Discover looks for";
+  - Gemini's extra search words sit under "What Gemini will also look for";
+  - "That's not what I meant" and turning Gemini off stay in view.
+- **Exploration before a project:**
+  - on "Nothing here does this yet", the order is now: who could help, organizations, related projects and other approaches, then "Start it as a project" as the closing step;
+  - inviting, planning, adding to the proposal and what's still missing sit under one disclosure.
+- **Fewer competing actions:**
+  - one green action per screen;
+  - actions on a result row are outlined choices;
+  - other links are quiet;
+  - no boxed panels where nothing is interactive.
+- **Progressive disclosure:**
+  - long lists show a few people (3), organizations (2) or results (4), then "Show N more";
+  - each row shows its first reason, then "N more reasons".
+- **Palette:** black, charcoal, white and restrained green at every stage. No navy, cyan, yellow, purple or gradients. "Idea from Gemini" is a neutral outlined label.
+- **Home composer:** one rounded surface you write into, with "Discover ↗" inside it, sitting on the canvas without a panel.
+
+Turning the presentation off puts every moved element back, and Discover's markup is then identical to what it rendered; the suite checks this.
+
 ## Flag and rollback
 
 ```html
