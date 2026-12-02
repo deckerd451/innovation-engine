@@ -1,0 +1,307 @@
+/*
+ * Experience Presentation 0.3.3: the approved Experience Lab visual system
+ * for the existing Home composer, Explore and Discover. Every rule is scoped
+ * to html.xp-v033, which experience-v033.js sets only for signed-in members
+ * listed in window.ExperiencePresentationV033 (off by default). Sign-in and
+ * onboarding screens are never restyled. No serif, gradients or imagery.
+ */
+html.xp-v033 {
+  --xp-canvas: #080808;
+  --xp-surface: #1b1b1b;
+  --xp-surface-2: #171717;
+  --xp-line: #343434;
+  --xp-ink: #fafafa;
+  --xp-muted: #b7b7b7;
+  --xp-accent: #80d6a3;
+  --xp-on-accent: #092418;
+  --xp-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --xp-r12: 12px; --xp-r16: 16px; --xp-r18: 18px; --xp-r22: 22px;
+  --xp-kb: 0px; --xp-nav-h: 0px; --xp-dsc-header-h: 0px;
+  scroll-padding-bottom: calc(var(--xp-nav-h) + 16px);
+}
+
+/* ---------------------------------------------------------------- canvas */
+html.xp-v033 body.app-nav-visible,
+html.xp-v033 body.app-nav-visible #cd-home,
+html.xp-v033 body.app-nav-visible #mobile-you-content,
+html.xp-v033 body.app-nav-visible .home-view,
+html.xp-v033 body.app-nav-visible #mobile-you-screen,
+html.xp-v033 body.app-nav-visible #main-content,
+html.xp-v033 body.app-nav-visible #command-dashboard {
+  background-image: none !important;
+}
+html.xp-v033 body.app-nav-visible :is(#mobile-you-screen, #main-content, #command-dashboard),
+html.xp-v033 body.app-nav-visible .home-view {
+  background: var(--xp-canvas) !important;
+  color: var(--xp-ink);
+  font-family: var(--xp-font);
+}
+
+/* Focus: 2px accent, 3px offset, everywhere this presentation reaches. */
+html.xp-v033 .app-nav-btn:focus-visible,
+html.xp-v033 .home-view :is(button, a, input, textarea, select, summary):focus-visible,
+html.xp-v033 #cd-explore :is(button, a, input, select, [tabindex]):focus-visible,
+html.xp-v033 .dsc-overlay :is(button, a, input, textarea, select, summary):focus-visible {
+  outline: 2px solid var(--xp-accent) !important;
+  outline-offset: 3px !important;
+  box-shadow: none !important;
+}
+
+/* ---------------------------------------------------------------- navigation */
+html.xp-v033 #app-nav {
+  background: #111 !important;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  border-color: #222 !important;
+}
+html.xp-v033 .app-nav-btn {
+  color: var(--xp-muted);
+  font-family: var(--xp-font);
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: 0;
+  border-radius: var(--xp-r12);
+}
+html.xp-v033 .app-nav-btn[aria-current="page"] { color: var(--xp-accent); background: var(--xp-surface); }
+html.xp-v033 .app-nav-btn[aria-current="page"] i { filter: none; }
+@media (min-width: 1024px) {
+  html.xp-v033 .app-nav-btn { font-size: 13px; margin: 2px 6px; }
+}
+/* While the keyboard is open on a phone, the bottom bar steps aside. */
+@media (max-width: 1023px) {
+  html.xp-v033.xp-keyboard #app-nav { visibility: hidden; }
+}
+
+/* ---------------------------------------------------------------- Home composer */
+html.xp-v033 .home-idea {
+  background: var(--xp-surface) !important;
+  border: 1px solid var(--xp-line) !important;
+  border-radius: var(--xp-r22) !important;
+  box-shadow: none !important;
+}
+html.xp-v033 .home-idea .home-heading {
+  font-family: var(--xp-font);
+  font-weight: 730;
+  letter-spacing: -.035em;
+  line-height: 1.12;
+  color: var(--xp-ink);
+  font-size: clamp(29px, 3.8vw, 52px);
+}
+html.xp-v033 .home-idea .home-entry-description { color: var(--xp-muted); font-size: 16px; line-height: 1.5; }
+html.xp-v033 .home-idea-form input {
+  background: #111 !important;
+  border: 1px solid var(--xp-line) !important;
+  border-radius: var(--xp-r16) !important;
+  color: var(--xp-ink) !important;
+  font-family: var(--xp-font);
+  font-size: 17px !important;
+  min-height: 48px;
+}
+html.xp-v033 .home-idea-form button[type="submit"] {
+  background: var(--xp-accent) !important;
+  color: var(--xp-on-accent) !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  font-family: var(--xp-font);
+  font-weight: 700;
+  min-height: 48px;
+}
+html.xp-v033 .home-idea .home-link { color: var(--xp-accent); }
+html.xp-v033 .home-view .home-section:not(.home-idea) {
+  background: var(--xp-surface-2) !important;
+  border-color: var(--xp-line) !important;
+  border-radius: var(--xp-r18) !important;
+  box-shadow: none !important;
+}
+
+/* ---------------------------------------------------------------- Explore */
+/* The desktop top bar, search and contextual rail: surfaces, no gradients. */
+html.xp-v033 body.app-nav-visible #cd-identity { background: var(--xp-canvas) !important; border-color: #222 !important; }
+html.xp-v033 body.app-nav-visible #search-container { background: var(--xp-canvas) !important; }
+html.xp-v033 body.app-nav-visible #search-container input { background: #111 !important; border-color: var(--xp-line) !important; color: var(--xp-ink) !important; border-radius: var(--xp-r16) !important; }
+html.xp-v033 body.app-nav-visible #network-reflection,
+html.xp-v033 body.app-nav-visible .network-reflection-concierge {
+  background: var(--xp-surface-2) !important;
+  background-image: none !important;
+  border-color: #222 !important;
+}
+html.xp-v033 #cd-explore .udc-resource-tab {
+  background: transparent !important;
+  border: 1px solid var(--xp-line) !important;
+  border-radius: 999px !important;
+  color: var(--xp-ink) !important;
+  font-family: var(--xp-font);
+  font-weight: 550;
+  box-shadow: none !important;
+  min-height: 44px;
+}
+html.xp-v033 #cd-explore .udc-resource-tab[aria-selected="true"] {
+  border-color: var(--xp-accent) !important;
+  color: var(--xp-accent) !important;
+}
+html.xp-v033 #cd-explore .udc-resource-count { background: var(--xp-surface) !important; color: var(--xp-muted) !important; }
+html.xp-v033 #cd-explore .udc-resource-item {
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid #222 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+html.xp-v033 #cd-explore .udc-resource-name { color: var(--xp-ink) !important; font-weight: 650; overflow-wrap: anywhere; }
+html.xp-v033 #cd-explore :is(.udc-resource-meta, .udc-resource-context, .udc-resource-section-label) { color: var(--xp-muted) !important; overflow-wrap: anywhere; }
+html.xp-v033 #cd-explore :is(.udc-resource-show-btn, .udc-resource-join-btn) {
+  background: transparent !important;
+  border: 1px solid var(--xp-line) !important;
+  border-radius: 999px !important;
+  color: var(--xp-accent) !important;
+  min-height: 44px;
+}
+
+/* ---------------------------------------------------------------- Discover */
+html.xp-v033 .dsc-overlay { background: var(--xp-canvas); color: var(--xp-ink); font-family: var(--xp-font); }
+html.xp-v033 .dsc-panel {
+  background: var(--xp-canvas);
+  scroll-padding-top: calc(var(--xp-dsc-header-h) + 8px);
+  scroll-padding-bottom: 24px;
+}
+/* The sticky header carries the top safe area, so nothing scrolls into
+   view above it (under the status bar). */
+html.xp-v033 .dsc-panel { padding-top: 0; }
+html.xp-v033 .dsc-header { background: var(--xp-canvas); top: 0; padding-top: calc(.4rem + env(safe-area-inset-top)); }
+html.xp-v033 .dsc-back, html.xp-v033 .dsc-link { color: var(--xp-accent); }
+html.xp-v033 .dsc-close { color: var(--xp-ink); }
+html.xp-v033 .dsc-progress { color: #8a8a8a; font-size: 12px; flex-wrap: wrap; row-gap: 0; min-width: 0; }
+html.xp-v033 .dsc-header { min-width: 0; }
+html.xp-v033 .dsc-progress li[aria-current] { color: var(--xp-accent); }
+html.xp-v033 .dsc-progress li.dsc-done { color: var(--xp-muted); }
+html.xp-v033 .dsc-panel h1 { font-weight: 730; letter-spacing: -.035em; line-height: 1.18; font-size: clamp(29px, 4vw, 32px); }
+html.xp-v033 .dsc-h2 { color: var(--xp-ink); font-size: 21px; font-weight: 700; letter-spacing: -.02em; }
+html.xp-v033 .dsc-h3 { color: var(--xp-muted); font-size: 13px; }
+html.xp-v033 .dsc-lead { color: var(--xp-muted); font-size: 16px; line-height: 1.5; }
+html.xp-v033 :is(.dsc-note, .dsc-fine, .dsc-source) { color: var(--xp-muted); font-size: 13px; }
+html.xp-v033 .dsc-quote { background: var(--xp-surface); border-left: 2px solid var(--xp-accent); border-radius: var(--xp-r12); color: var(--xp-ink); font-style: normal; font-size: 18px; line-height: 1.55; }
+html.xp-v033 .dsc-tag { background: var(--xp-surface); color: var(--xp-muted); text-transform: none; letter-spacing: 0; font-size: 12px; }
+html.xp-v033 .dsc-kind { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 550; color: var(--xp-muted); }
+html.xp-v033 .dsc-optional { color: var(--xp-muted); }
+
+/* Composer */
+html.xp-v033 :is(.dsc-listen textarea, .dsc-composer textarea, .dsc-idea textarea, .dsc-add-word input) {
+  background: #111;
+  border: 1px solid var(--xp-line);
+  border-radius: var(--xp-r16);
+  color: var(--xp-ink);
+  font-size: 17px;
+}
+html.xp-v033 .dsc-listen textarea { min-height: 48px; resize: none; overflow-y: auto; }
+
+/* Actions: green is for actions and selected states only. */
+html.xp-v033 .dsc-primary {
+  background: var(--xp-accent); color: var(--xp-on-accent);
+  border-radius: 999px; font-weight: 700; min-height: 48px;
+}
+html.xp-v033 .dsc-secondary {
+  background: transparent; color: var(--xp-ink);
+  border: 1px solid var(--xp-line); border-radius: 999px; min-height: 44px;
+}
+html.xp-v033 .dsc-chip { background: transparent; border-color: var(--xp-line); color: var(--xp-ink); }
+html.xp-v033 :is(.dsc-chip[aria-checked="true"], .dsc-chip[aria-pressed="true"]) {
+  background: transparent; color: var(--xp-accent); border-color: var(--xp-accent);
+}
+html.xp-v033 .dsc-add select { background: #111; border-color: var(--xp-line); color: var(--xp-accent); }
+html.xp-v033 .dsc-areas summary { color: var(--xp-accent); }
+
+/* Ways in: plain rows, no decorative panels. */
+html.xp-v033 .dsc-approach {
+  background: var(--xp-surface); border: 1px solid var(--xp-line); border-radius: var(--xp-r18);
+}
+html.xp-v033 .dsc-approach span { color: var(--xp-muted); }
+html.xp-v033 .dsc-approach em { color: var(--xp-accent); }
+
+/* Recommendation rows: 60px typographic symbol + copy that always wraps. */
+html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past, .dsc-done-card) {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid #262626;
+  border-radius: 0;
+  padding: 14px 0 16px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol] {
+  position: relative;
+  padding-left: 72px;
+  min-height: 60px;
+}
+html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol]::before {
+  content: attr(data-xp-symbol);
+  content: attr(data-xp-symbol) / "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--xp-surface);
+  color: var(--xp-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 600 24px/1 var(--xp-font);
+}
+html.xp-v033 .dsc-card-title { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+@media (min-width: 761px) { html.xp-v033 .dsc-card-title { font-size: 19px; } }
+html.xp-v033 .dsc-why li { background: var(--xp-surface); color: var(--xp-ink); font-size: 13px; }
+html.xp-v033 .dsc-why li.dsc-ev-participation { background: #1d2a21; color: #cfeedd; }
+html.xp-v033 .dsc-why li.dsc-ev-endorsed { background: #262318; color: #eee3bd; }
+html.xp-v033 .dsc-state { color: var(--xp-accent); }
+html.xp-v033 .dsc-gives { color: var(--xp-muted); }
+html.xp-v033 .dsc-card .dsc-actions :is(.dsc-primary, .dsc-secondary),
+html.xp-v033 .dsc-person .dsc-actions :is(.dsc-primary, .dsc-secondary) { flex: 0 1 auto; min-width: 0; white-space: normal; }
+
+/* Hero, Gemini suggestion and gaps: surfaces, never gradients. */
+html.xp-v033 .dsc-hero { background: var(--xp-surface); border: 1px solid var(--xp-line); border-radius: var(--xp-r22); }
+html.xp-v033 .dsc-hero-kicker { color: var(--xp-muted); text-transform: none; letter-spacing: 0; font-size: 13px; }
+html.xp-v033 .dsc-hero-roles li, html.xp-v033 .dsc-missing li, html.xp-v033 .dsc-pick { background: var(--xp-surface-2); }
+html.xp-v033 .dsc-ai { background: var(--xp-surface-2); border-color: #4a4a4a; border-radius: var(--xp-r16); }
+html.xp-v033 .dsc-ai-tag { background: transparent; border-color: #4a4a4a; color: var(--xp-muted); text-transform: none; letter-spacing: 0; }
+html.xp-v033 .dsc-way { border-color: #262626; }
+
+/* Your shared context (added by experience-v033.js). */
+html.xp-v033 .xp-context {
+  background: var(--xp-surface-2);
+  border-radius: var(--xp-r16);
+  padding: 4px 16px;
+  margin: 8px 0 16px;
+}
+html.xp-v033 .xp-context summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--xp-ink);
+}
+html.xp-v033 .xp-context-words { margin: 0 0 6px; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+html.xp-v033 .xp-context-note { margin: 0 0 12px; font-size: 13px; color: var(--xp-muted); }
+
+/* Phones: full width, clear of the keyboard, wrapping actions. */
+@media (max-width: 1023px) {
+  html.xp-v033.xp-keyboard .dsc-overlay { bottom: var(--xp-kb); }
+}
+@media (max-width: 760px) {
+  html.xp-v033 .dsc-panel { padding-left: 16px; padding-right: 16px; }
+  html.xp-v033 :is(.dsc-card, .dsc-person) .dsc-actions { flex-wrap: wrap; }
+}
+@media (max-width: 350px) {
+  html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol] { padding-left: 56px; }
+  html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol]::before { width: 44px; height: 44px; font-size: 19px; }
+}
+@media (min-width: 1024px) {
+  html.xp-v033 .dsc-overlay { background: rgba(0, 0, 0, .82); }
+  html.xp-v033 .dsc-panel { border-color: #1f1f1f; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.xp-v033 .dsc-panel, html.xp-v033 { scroll-behavior: auto; }
+}
+@media (forced-colors: active) {
+  html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol]::before { border: 1px solid CanvasText; }
+}
