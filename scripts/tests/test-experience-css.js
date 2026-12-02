@@ -40,5 +40,12 @@ assert.match(js, /root\.classList\.toggle\(CLASS, on\)/);
 assert.ok(!/fetch\(|XMLHttpRequest|localStorage|sessionStorage|sendBeacon|supabase/.test(js), 'no requests or storage');
 const html = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8');
 assert.match(html, /window\.ExperiencePresentationV033 = \{ members: \[\"11484362-de0b-4774-8482-0f8d9581c8fc\"\] \};/, 'only the explicitly approved pilot member is allowlisted');
-assert.equal((html.match(/11484362-de0b-4774-8482-0f8d9581c8fc/g) || []).length, 1, 'pilot member appears exactly once');
+// The pilot member may also be listed in another owner-only pilot flag
+// (the external-knowledge pilot, #472), but nowhere else.
+const PILOT = '11484362-de0b-4774-8482-0f8d9581c8fc';
+const PILOT_FLAGS = /window\.(ExperiencePresentationV033|DiscoverExternalKnowledge) = \{ members: \[/;
+const pilotLines = html.split('\n').filter(line => line.includes(PILOT));
+assert.ok(pilotLines.length >= 1 && pilotLines.every(line => PILOT_FLAGS.test(line)), 'the pilot member appears only in owner-only pilot flags');
+assert.equal(pilotLines.filter(line => line.includes('ExperiencePresentationV033')).length, 1, 'the Experience Presentation lists the pilot member exactly once');
+assert.equal((pilotLines.join('\n').match(new RegExp(PILOT, 'g')) || []).length, pilotLines.length, 'once per pilot flag');
 console.log(`experience css: ${selectors.length} selectors, all scoped`);
