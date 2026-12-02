@@ -71,14 +71,22 @@ function applyAuthorization(records, manifest) {
 }
 
 // Exactly what may be sent to Gemini for each record: only records
-// authorized for AI processing, only their authorized fields.
+// authorized for AI processing, only their authorized fields. Each entry is
+// registered here, so a request can only be built from entries this
+// function issued (enrich.js buildRequest checks).
+const issued = new WeakSet();
 function aiPayload(authorizedRecords) {
-  return authorizedRecords.filter(r => r.rights?.aiProcessing).map(r => {
+  return (Array.isArray(authorizedRecords) ? authorizedRecords : []).filter(r => r?.rights?.reuse === true && r.rights.aiProcessing === true).map(r => {
     const entry = { id: r.id };
-    for (const field of r.rights.fields) entry[field] = field === 'builtWith' ? [...r.builtWith] : r[field];
+    for (const field of r.rights.fields) entry[field] = field === 'builtWith' ? Object.freeze([...r.builtWith]) : r[field];
+    Object.freeze(entry);
+    issued.add(entry);
     return entry;
   });
 }
+const isAuthorizedPayload = (entry) => !!entry && typeof entry === 'object' && issued.has(entry);
+// Reuse: a record carrying granted reuse rights (from applyAuthorization).
+const reusable = (record) => record?.rights?.reuse === true;
 
 // A draft for the owner to review and sign: every imported record, all
 // rights off until set, nothing authorized by default.
@@ -100,4 +108,4 @@ function draftAuthorization(records, { source = 'CharlestonHacks Devpost', scope
   };
 }
 
-module.exports = { FIELDS, validateAuthorization, applyAuthorization, aiPayload, draftAuthorization };
+module.exports = { FIELDS, validateAuthorization, applyAuthorization, aiPayload, isAuthorizedPayload, reusable, draftAuthorization };
