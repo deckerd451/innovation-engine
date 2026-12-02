@@ -159,6 +159,9 @@
 
   function enhanceDiscover() {
     frame = 0;
+    // A queued observer callback may outlive the presentation. Never mutate
+    // Discover after the member is no longer enabled for this experience.
+    if (!root.classList.contains(CLASS) || !observer) return;
     const panel = document.querySelector('.dsc-overlay .dsc-panel');
     if (!panel) {
       words = '';
@@ -229,7 +232,8 @@
   }
 
   function schedule() {
-    if (!frame) frame = requestAnimationFrame(enhanceDiscover);
+    if (!root.classList.contains(CLASS) || !observer || frame) return;
+    frame = requestAnimationFrame(enhanceDiscover);
   }
 
   // ---------------------------------------------------------------- on / off
@@ -255,6 +259,10 @@
   }
 
   function stop() {
+    // Disconnecting the observer does not cancel a callback it already queued.
+    // Cancel it and clear the handle before removing the presentation markup.
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
     if (!observer) return;
     observer.disconnect();
     observer = null;
