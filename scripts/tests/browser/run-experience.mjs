@@ -550,12 +550,15 @@ try {
     });
     check(reflectOn === off.reflect, `${name}: Reflect shows the same words, choices and actions`);
     check(look.bg === 'rgb(8, 8, 8)' && look.primary === 'rgb(128, 214, 163)' && look.onAccent === 'rgb(9, 36, 24)', `${name}: Discover uses the approved canvas and accent`, JSON.stringify(look));
+    // Composition runs on the next animation frame; wait for it (slower CI).
+    await waitFor(`(() => { const p = document.querySelector('.dsc-overlay .dsc-panel'); const q = p?.querySelector('.dsc-quote'); return !!q && !!(q.compareDocumentPosition(p.querySelector('#dsc-title')) & 4); })()`, 'composed Reflect', 4000).catch(() => {});
     const turn = await callInPage(function () { const p = document.querySelector('.dsc-overlay .dsc-panel'); return { quotes: p.querySelectorAll('.dsc-quote, .xp-said').length, beforeTitle: p.querySelector('.dsc-quote')?.compareDocumentPosition(p.querySelector('#dsc-title')) & 4, thread: p.querySelector('.xp-thread')?.textContent }; });
     check(turn.quotes === 1 && !!turn.beforeTitle && turn.thread === 'Innovation Engine', `${name}: Reflect starts with the member’s words once, then who replies`, JSON.stringify(turn));
     if (name === 'phone') await phoneShot(`xp-${name}-reflect`); else await shot(`xp-${name}-reflect`);
     const o = await toWays();
     const waysOn = await signature();
     check(waysOn === off.ways, `${name}: ways in are unchanged`, diffSig(off.ways, waysOn));
+    await waitFor(`!!document.querySelector('.dsc-overlay .dsc-panel > .xp-said')`, 'member’s words', 4000).catch(() => {});
     const said = await callInPage(function () { const p = document.querySelector('.dsc-overlay .dsc-panel'); const b = p.querySelector(':scope > .xp-said'); return b && { text: b.textContent, beforeTitle: !!(b.compareDocumentPosition(p.querySelector('#dsc-title')) & 4), count: p.querySelectorAll('.xp-said').length }; });
     check(!!said && said.text === `“${IDEA}”` && said.beforeTitle && said.count === 1, `${name}: later screens keep the member’s words at the top of the conversation`, JSON.stringify(said));
     await chooseWay(o.approaches[0]);
