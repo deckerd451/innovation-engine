@@ -39,6 +39,7 @@ function validateAuthorization(manifest) {
   for (const [id, entry] of Object.entries(manifest.records || {})) {
     if (!entry || typeof entry !== 'object') { problems.push(`${id}: not an object`); continue; }
     if (!Array.isArray(entry.fields) || entry.fields.some(f => !FIELDS.includes(f))) problems.push(`${id}: fields must be a subset of ${FIELDS.join(', ')}`);
+    else if (entry.reuse === true && !entry.fields.includes('title')) problems.push(`${id}: reuse needs at least the title field`);
     if (entry.recommend === false && (typeof entry.contextReason !== 'string' || !entry.contextReason.trim())) problems.push(`${id}: contextReason is required when recommend is false`);
   }
   return { ok: problems.length === 0, problems };
@@ -53,8 +54,17 @@ function applyAuthorization(records, manifest) {
   for (const record of Array.isArray(records) ? records : []) {
     const entry = manifest.records[record.id];
     if (!entry || entry.reuse !== true) continue;
+    // Field-level rights apply to reuse too: unauthorized text is removed
+    // before anything can match on it or show it, and AI-generated concepts
+    // are kept only where AI processing is authorized.
+    const allowed = new Set(entry.fields);
     out.push(Object.freeze({
       ...record,
+      title: allowed.has('title') ? record.title : '',
+      summary: allowed.has('summary') ? record.summary : '',
+      detail: allowed.has('detail') ? record.detail : '',
+      builtWith: Object.freeze(allowed.has('builtWith') ? [...(record.builtWith || [])] : []),
+      concepts: entry.aiProcessing === true ? record.concepts || null : null,
       rights: Object.freeze({
         reuse: true,
         aiProcessing: entry.aiProcessing === true,

@@ -95,7 +95,7 @@ function evaluate({ records, nativeProjects = [], queries, queryConcepts = {}, n
         m.contextExpected++;
         if (context.some(item => item.id === id)) m.contextFound++;
       }
-      m.contextRecommended += items.filter(item => records.find(r => r.id === item.id)?.recommend === false).length;
+      m.contextRecommended += items.filter(item => { const r = records.find(x => x.id === item.id); return r && (r.recommend === false || r.rights?.recommend === false); }).length;
       const ids = items.map(item => item.id);
       m.returned += ids.length;
       const hits = ids.filter(id => gold.has(id)).length;

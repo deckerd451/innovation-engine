@@ -65,13 +65,17 @@ function externalFixture() {
   const records = [...F.UNAUTHORIZED_RECORDS.filter(r => r.kind === 'historical-project'), platform];
   return publish({ records, authorization: { ...F.SYNTHETIC_AUTHORIZATION, scope: 'production', records: Object.fromEntries(records.map(r => [r.id, { reuse: true, aiProcessing: true, fields: ['title', 'summary', 'builtWith'] }])) } });
 }
-let externalFile = null, externalHits = 0;
+let externalFile = null, externalHits = 0, externalDelayMs = 0;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/data/external-knowledge.json') {
     externalHits++;
-    if (!externalFile) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(externalFile));
+    const send = () => {
+      if (!externalFile) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(externalFile));
+    };
+    if (externalDelayMs) { setTimeout(send, externalDelayMs); return; }
+    return send();
   }
   if (url.pathname.endsWith('/supabaseClient.js')) { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(stubClient); }
   if (url.pathname === '/sw.js') { res.writeHead(404); return res.end(); }
@@ -626,6 +630,16 @@ try {
     await evaluate(`window.DiscoverExternalKnowledge = { members: ['${me}'] }; window.__errors = []; true`);
     o = await discover(pilotQuery); o = await toWays();
     check(!(await pastSection()) && externalHits === 1 && (await evaluate('window.__errors.length')) === 0, `${name}: pilot on without a published file: nothing shown, no errors`);
+    await click('[data-dsc-close]');
+    // A stalled file never holds up native results for long.
+    externalFile = externalFixture(); externalDelayMs = 10000;
+    o = await discover(pilotQuery);
+    const stalledAt = Date.now();
+    await click('[data-dsc-next]');
+    await waitFor(`/Who could help|Already happening|Start it as a project/i.test(document.querySelector('.dsc-overlay .dsc-body')?.innerText || '') && !/Looking across the community/.test(document.querySelector('.dsc-overlay .dsc-body')?.innerText || '')`, 'native results despite a stalled file', 8000);
+    const stalledMs = Date.now() - stalledAt;
+    check(stalledMs < 6000 && !(await pastSection()), `${name}: a stalled data file doesn't hold up native results (shown in ${stalledMs} ms)`);
+    externalDelayMs = 0;
     await click('[data-dsc-close]');
     // Flag off: no file request, no section.
     externalFile = externalFixture(); externalHits = 0;

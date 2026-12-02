@@ -817,11 +817,15 @@
     return !!(flag && Array.isArray(flag.members) && me && flag.members.map(String).includes(String(me)) && typeof window.ExternalKnowledge?.retrieve === 'function');
   }
   let externalCache = null;
+  const EXTERNAL_TIMEOUT_MS = 2500;
   async function loadExternal() {
     if (externalCache && Date.now() - externalCache.at < 300000) return externalCache.records;
     let records = [];
     try {
-      const response = await fetch('./data/external-knowledge.json', { credentials: 'omit', cache: 'no-store' });
+      // Optional data: never allowed to hold up Discover for long.
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), EXTERNAL_TIMEOUT_MS) : null;
+      const response = await fetch('./data/external-knowledge.json', { credentials: 'omit', cache: 'no-store', signal: controller?.signal }).finally(() => clearTimeout(timer));
       if (response.ok) {
         const file = await response.json();
         const canonical = window.ExternalKnowledge.canonicalDevpostUrl;
@@ -925,7 +929,11 @@
     if (!root || session?.token !== token) return;
     session.found = found;
     // Pilot: past projects, after native results and from the same search.
-    session.external = await findExternal().catch(() => null);
+    // Bounded: at most EXTERNAL_TIMEOUT_MS more, and never an error.
+    session.external = await Promise.race([
+      findExternal().catch(() => null),
+      new Promise(resolve => setTimeout(() => resolve(null), EXTERNAL_TIMEOUT_MS + 500)),
+    ]);
     if (!root || session?.token !== token) return;
     const list = approaches(session.reflection, found);
     session.approaches = list;

@@ -218,6 +218,20 @@ assert.ok(fp.viaFlaggedConcept >= 1, 'and to the flagged (drifting) concept behi
 const fixtureFp = Au.attributeFalsePositives({ records: F.RECORDS, queries: F.QUERIES, queryConcepts: F.QUERY_CONCEPTS, now });
 assert.equal(fixtureFp.total, fixtureFp.viaOwnWords + fixtureFp.viaConceptOnly);
 
+// Field-level rights apply to reuse, not only to Gemini and publication (review on #472).
+const tideRaw = F.UNAUTHORIZED_RECORDS.find(r => r.title === 'TideWatch');
+const titleOnlyKb = createKnowledge({ records: [tideRaw], authorization: { ...F.SYNTHETIC_AUTHORIZATION, records: { [tideRaw.id]: { reuse: true, aiProcessing: false, fields: ['title'] } } }, now: F.NOW });
+const titleHit = titleOnlyKb.recommend('TideWatch flood sensors');
+assert.ok(titleHit.results.length === 1 && titleHit.results[0].summary === '', 'an unauthorized summary is never returned');
+assert.equal(titleOnlyKb.recommend('water level sensors that text neighbors').results.length, 0, 'nor matched on');
+assert.equal(titleOnlyKb.context('flood monitoring', { queryConcepts: ['flood monitoring'] }).length, 0, 'concepts are dropped without AI-processing rights');
+assert.match(A.validateAuthorization({ ...F.SYNTHETIC_AUTHORIZATION, records: { [tideRaw.id]: { reuse: true, fields: ['summary'] } } }).problems.join(), /needs at least the title/);
+// Owner-imposed context-only is counted by the evaluation (review on #472).
+const ownerCtx = A.applyAuthorization(F.UNAUTHORIZED_RECORDS, { ...F.SYNTHETIC_AUTHORIZATION, records: { ...F.SYNTHETIC_AUTHORIZATION.records, [tideRaw.id]: { reuse: true, aiProcessing: true, fields: ['title', 'summary', 'builtWith'], recommend: false, contextReason: 'Owner: context only' } } });
+const ctxEval = evaluate({ records: ownerCtx, queries: [{ id: 'c1', text: 'TideWatch flood sensors', relevant: [] }], now: F.NOW });
+assert.ok(ctxEval['lexical-469'].contextRecommended >= 1, 'the baseline recommending an owner-restricted record is counted');
+assert.equal(ctxEval.lexical.contextRecommended, 0, 'retrieval never does');
+
 // ---------------------------------------------------------------- publish (pilot file)
 const { publish } = require('../external-knowledge/publish.js');
 const pubRecords = [...F.UNAUTHORIZED_RECORDS.slice(0, 3), platformRow];
