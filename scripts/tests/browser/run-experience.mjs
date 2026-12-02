@@ -722,7 +722,9 @@ try {
       panel().querySelector('[data-dsc-ai-more]')?.click();
       await wait(500);
       const afterMore = document.activeElement?.matches?.('[data-dsc-ai-more]') || false;
-      panel().querySelector('details.xp-disclose-refine').open = true;
+      // Open it as a member would (click), and let the toggle register first.
+      panel().querySelector('details.xp-disclose-refine > summary').click();
+      await wait(150);
       const input = panel().querySelector('#dsc-word');
       input.value = 'mentoring';
       input.form.requestSubmit();
