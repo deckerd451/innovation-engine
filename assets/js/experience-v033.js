@@ -10,16 +10,26 @@
  *
  * Roll back: set members to [] (or delete the flag line in index.html).
  *
- * What it does when on (all of it reversible by removing the class):
+ * What it does when on (all of it undone when it turns off):
  *  - sets html.xp-v033, which scopes every rule in experience-v033.css;
- *  - gives Discover result cards a typographic symbol (no imagery is
- *    authorized yet), an element hidden from assistive technology;
- *  - adds a "Your shared context" disclosure to later Discover screens, with
- *    the member's own words from the Reflect screen (on this screen only);
+ *  - composes Discover like the Experience Lab: the member's words as the
+ *    start of a conversation, the system's understanding before any search
+ *    details, exploration before project creation, and keywords, secondary
+ *    people and organizations, supporting evidence and further ways in
+ *    behind disclosures. It only moves, groups and reveals Discover's own
+ *    elements (with their own listeners), and puts each one back when it
+ *    turns off. Every control, label, source and consent stays reachable.
+ *  - gives result rows a typographic symbol (no imagery is authorized yet),
+ *    an element hidden from assistive technology;
  *  - keeps the focused control clear of the bottom navigation, the sticky
  *    Discover header and the on-screen keyboard (measured heights, the
- *    visual viewport and safe-area insets), and grows the Discover text box
- *    with its text.
+ *    visual viewport and safe-area insets), and grows Discover's text boxes
+ *    with their text.
+ *
+ * It turns on whenever a listed member is signed in, however the session
+ * was restored: it doesn't rely on a single profile-loaded event (that event
+ * is deduplicated page-wide) and re-checks on later events and interactions.
+ * ExperiencePresentation.status() reports why it is or isn't on.
  */
 (function () {
   'use strict';
@@ -33,10 +43,12 @@
   let closeAsked = false;   // the member closed Discover (× or Escape)
   let overlayOpen = false;
 
+  // The same sources Discover itself reads the signed-in profile from.
   const profileId = () => {
-    const p = window.currentUserProfile;
+    const p = window.currentUserProfile || window.CHProfile?.state?.profile || null;
     return p && p.id != null ? String(p.id) : '';
   };
+  const flagListsAnyone = () => Array.isArray(window.ExperiencePresentationV033?.members) && window.ExperiencePresentationV033.members.length > 0;
 
   // Pure, for tests: is the presentation on for this member?
   function isEnabledFor(flag, id) {
@@ -208,27 +220,251 @@
     const quote = panel.querySelector('.dsc-quote');
     if (quote) words = quote.textContent.trim().replace(/^[“"]|[”"]$/g, '');
 
-    const listen = panel.querySelector('.dsc-listen textarea');
-    if (listen && !listen.dataset.xpGrow) { listen.dataset.xpGrow = '1'; grow(listen); }
+    panel.querySelectorAll('.dsc-listen textarea, textarea[data-dsc-idea]').forEach(area => {
+      if (!area.dataset.xpGrow) { area.dataset.xpGrow = '1'; grow(area); }
+    });
 
-    const existing = panel.querySelector('.xp-context');
-    const title = panel.querySelector('#dsc-title');
-    if (!words || quote || !title) { existing?.remove(); return; }
-    if (existing && existing.querySelector('.xp-context-words')?.textContent === `“${words}”`) return;
-    existing?.remove();
-    const details = document.createElement('details');
-    details.className = 'xp-context';
+    compose(panel);
+  }
+
+  // ---------------------------------------------------------------- composition
+  //
+  // Moves are recorded with a placeholder left where the element was, so
+  // undo() can put everything back exactly. Discover re-renders whole
+  // screens or slots; records for elements it has replaced are dropped.
+
+  let moves = [];
+  const openState = new Map(); // disclosure open/closed, by name, this session
+
+  function place(node, parent, before = null) {
+    if (!node || !parent) return;
+    if (node.parentNode === parent && (before === null || node.nextSibling === before)) return;
+    if (!moves.some(m => m.node === node)) {
+      const anchor = document.createComment('xp-v033');
+      node.before(anchor);
+      moves.push({ node, anchor });
+    }
+    parent.insertBefore(node, before);
+  }
+
+  function undoMoves() {
+    for (const { node, anchor } of moves.reverse()) if (anchor.isConnected) anchor.replaceWith(node);
+    moves = [];
+  }
+
+  function created(tag, className, attrs = {}) {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.setAttribute('data-xp', '');
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+  }
+
+  // A disclosure owned by the presentation, remembering whether it's open.
+  function disclosure(name, label, hint) {
+    const details = created('details', `xp-disclose xp-disclose-${name}`);
+    details.dataset.xpName = name;
     const summary = document.createElement('summary');
-    summary.textContent = 'Your shared context';
-    const said = document.createElement('p');
-    said.className = 'xp-context-words';
-    said.textContent = `“${words}”`;
-    const note = document.createElement('p');
-    note.className = 'xp-context-note';
-    note.textContent = 'What you told Discover on this screen. Only you see it, and it isn’t saved to your profile. Use Back to change it.';
-    details.append(summary, said, note);
-    if (window.matchMedia?.('(min-width: 1100px)').matches) details.open = true;
-    title.insertAdjacentElement('afterend', details);
+    summary.textContent = label;
+    details.append(summary);
+    if (hint) { const p = document.createElement('p'); p.className = 'xp-disclose-hint'; p.textContent = hint; details.append(p); }
+    details.open = !!openState.get(name);
+    details.addEventListener('toggle', () => openState.set(name, details.open));
+    return details;
+  }
+
+  // Put nodes in this order at the end of parent, only if they aren't
+  // already (so it settles: no changes on the next pass).
+  function arrange(parent, nodes) {
+    const want = nodes.filter(Boolean);
+    const have = [...parent.children].filter(child => want.includes(child));
+    const tail = [...parent.children].slice(-want.length);
+    if (have.length === want.length && want.every((node, i) => tail[i] === node)) return;
+    for (const node of want) {
+      if (node.parentNode !== parent && node.dataset?.xpName) { parent.append(node); continue; }
+      if (!moves.some(m => m.node === node) && node.parentNode) {
+        const anchor = document.createComment('xp-v033');
+        node.before(anchor);
+        moves.push({ node, anchor });
+      }
+      parent.append(node);
+    }
+  }
+
+  function within(body, selector) {
+    return [...body.children].find(child => child.matches(selector)) || null;
+  }
+
+  // Show the first few items; the rest behind one button.
+  function limitList(list, keep, noun) {
+    if (!list || list.dataset.xpLimited) return;
+    const items = [...list.children].filter(li => li.tagName === 'LI');
+    if (items.length <= keep + 1) return;
+    list.dataset.xpLimited = String(keep);
+    list.classList.add('xp-limited');
+    const button = created('button', 'xp-more', { type: 'button', 'aria-expanded': 'false' });
+    const hidden = items.length - keep;
+    const name = `list:${noun}`;
+    const label = open => open ? `Show fewer ${noun}` : `Show ${hidden} more ${noun}`;
+    const set = open => { list.classList.toggle('xp-open', open); button.setAttribute('aria-expanded', String(open)); button.textContent = label(open); openState.set(name, open); };
+    button.addEventListener('click', () => set(button.getAttribute('aria-expanded') !== 'true'));
+    list.after(button);
+    set(!!openState.get(name));
+  }
+
+  // Supporting evidence: the first reason shows, the rest on request.
+  function limitWhy(ul) {
+    if (!ul || ul.dataset.xpLimited) return;
+    const items = [...ul.children];
+    if (items.length < 3) return;
+    ul.dataset.xpLimited = '1';
+    ul.classList.add('xp-limited');
+    const button = created('button', 'xp-more xp-more-why', { type: 'button', 'aria-expanded': 'false' });
+    const label = open => open ? 'Fewer reasons' : `${items.length - 1} more reasons`;
+    button.textContent = label(false);
+    button.addEventListener('click', () => {
+      const open = button.getAttribute('aria-expanded') !== 'true';
+      ul.classList.toggle('xp-open', open);
+      button.setAttribute('aria-expanded', String(open));
+      button.textContent = label(open);
+    });
+    ul.after(button);
+  }
+
+  // The start of the conversation: the member's words, then who is replying.
+  // Settles: once the nodes sit in order right before the heading, nothing
+  // moves again.
+  function turnHeader(panel, title) {
+    const listen = !!panel.querySelector('.dsc-listen');
+    const quote = panel.querySelector('.dsc-quote');
+    let said = panel.querySelector(':scope > .xp-said');
+    let caption = null;
+    if (quote) {
+      said?.remove(); said = null;
+      caption = [...panel.querySelectorAll('p.dsc-note')].find(p => /your words/i.test(p.textContent) && (p.parentNode === panel || p.parentNode?.matches('.dsc-body'))) || null;
+    } else if (words && !listen) {
+      if (!said || said.textContent !== `“${words}”`) {
+        said?.remove();
+        said = created('p', 'xp-said');
+        said.textContent = `“${words}”`;
+      }
+    } else { said?.remove(); said = null; }
+    let thread = panel.querySelector(':scope > .xp-thread');
+    if (listen) { thread?.remove(); thread = null; }
+    else if (!thread) { thread = created('p', 'xp-thread'); thread.textContent = 'Innovation Engine'; }
+    const want = [quote || said, caption, thread].filter(Boolean);
+    let at = title;
+    const settled = [...want].reverse().every(node => (at = at.previousElementSibling) === node);
+    if (settled) return;
+    for (const node of want) {
+      if (node.hasAttribute('data-xp')) panel.insertBefore(node, title);
+      else place(node, panel, title);
+    }
+  }
+
+  function composeReflect(body) {
+    const ai = within(body, '[data-dsc-ai]');
+    const understanding = within(body, '[data-dsc-understanding]');
+    const next = within(body, '[data-dsc-next]');
+    if (!next) return;
+    let refine = within(body, '.xp-disclose-refine');
+    if (!refine) refine = disclosure('refine', 'Refine what Discover looks for', 'The words it searches for, related areas, what you’d like to do, what’s in the way and what you bring.');
+    // Understanding first, then the one action, then the search details.
+    const order = [ai, understanding, next, refine].filter(Boolean);
+    const rest = [...body.children].filter(child => !order.includes(child));
+    arrange(body, order);
+    rest.forEach(node => place(node, refine, null));
+
+    // Gemini's extra search words: behind their own disclosure.
+    const section = ai?.querySelector('.dsc-ai:not(.dsc-ai-ask)');
+    const chips = section?.querySelector('#dsc-ai-concepts');
+    if (section && chips && !section.querySelector('.xp-disclose-gemini')) {
+      const box = disclosure('gemini', 'What Gemini will also look for');
+      const note = chips.previousElementSibling?.matches('p.dsc-note') ? chips.previousElementSibling : null;
+      (note || chips).before(box);
+      if (note) place(note, box, null);
+      place(chips, box, null);
+    }
+  }
+
+  function composeStart(body) {
+    const hero = within(body, '.dsc-start');
+    const sectionOf = id => [...body.children].find(child => child.matches('section') && child.querySelector(`#${id}`)) || null;
+    const team = sectionOf('dsc-team-title');
+    const gaps = sectionOf('dsc-gaps-title');
+    const ways = sectionOf('dsc-ways-title');
+    const row = within(body, '.dsc-row');
+    if (!hero || !ways) return;
+    const way = key => (ways.querySelector(`[data-dsc-way="${key}"]`) || body.querySelector(`[data-dsc-way="${key}"]`));
+    // Real things to explore come up, next to the people.
+    const explore = [way('organizations'), way('projects'), way('alternative')]
+      .filter(node => node && node.querySelector('.dsc-orgs, .dsc-approaches, .dsc-cards'));
+    let more = within(body, '.xp-disclose-more');
+    if (!more) more = disclosure('more', 'More ways in, and what’s still missing', 'Invite someone found, plan it step by step, and what Innovation Engine couldn’t find.');
+    explore.forEach(node => node.classList.add('xp-way-promoted'));
+    // Past projects (when present) stay right after the people, as Discover
+    // orders them; the project proposal picks stay with "Start it as a
+    // project", which refers to "what you tick below".
+    const past = within(body, '[data-dsc-external]');
+    const proposal = way('proposal');
+    if (proposal) proposal.classList.add('xp-way-promoted');
+    arrange(body, [team, past, ...explore, hero, proposal, more, row]);
+    if (gaps) place(gaps, more, null);
+    if (ways) place(ways, more, null);
+    // Keep "what's missing" before the other ways in.
+    if (gaps && ways && gaps.nextElementSibling !== ways) more.insertBefore(gaps, ways);
+  }
+
+  function composeReframe(body) {
+    const gapsList = body.querySelector('ul.dsc-gaps');
+    const gaps = gapsList?.closest('section');
+    if (gaps && gaps.parentNode === body) {
+      let more = within(body, '.xp-disclose-missing');
+      if (!more) {
+        more = disclosure('missing', 'What’s still missing');
+        gaps.before(more);
+      }
+      place(gaps, more, null);
+    }
+  }
+
+  function compose(panel) {
+    // Moving a focused element blurs it: keep focus where Discover put it.
+    const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+    try { composeScreen(panel); } finally {
+      if (focused && focused.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
+    }
+  }
+
+  function promoteHeadings(body) {
+    body.querySelectorAll(':scope > .xp-way-promoted > .dsc-h3').forEach(h => { if (!h.hasAttribute('aria-level')) { h.setAttribute('aria-level', '2'); h.dataset.xpLevel = ''; } });
+  }
+
+  // The member's words, read with the heading Discover focuses.
+  function describeTitle(panel, title) {
+    const words = panel.querySelector(':scope > .dsc-quote, :scope > .xp-said');
+    if (!words) return;
+    if (!words.id) { words.id = 'xp-said-words'; words.dataset.xpId = ''; }
+    if (title.getAttribute('aria-describedby') !== words.id) { title.setAttribute('aria-describedby', words.id); title.dataset.xpDescribed = ''; }
+  }
+
+  function composeScreen(panel) {
+    const title = panel.querySelector('#dsc-title');
+    const body = panel.querySelector('.dsc-body');
+    if (!title) return;
+    turnHeader(panel, title);
+    describeTitle(panel, title);
+    if (!body) return;
+    if (panel.querySelector('.dsc-quote') && within(body, '[data-dsc-next]')) composeReflect(body);
+    else if (body.querySelector('.dsc-start')) composeStart(body);
+    else if (body.querySelector('.dsc-approaches, .dsc-hero')) composeReframe(body);
+    // Secondary people, organizations and results: a few, then the rest.
+    // Who could help stays whole: Discover's "Invite" opens any member's row.
+    body.querySelectorAll('ul.dsc-orgs').forEach(list => { if (!list.querySelector('.dsc-past')) limitList(list, 2, 'organizations'); });
+    body.querySelectorAll('section:not(.dsc-hero) > div > ul.dsc-cards, section:not(.dsc-hero) > ul.dsc-cards').forEach(list => limitList(list, 4, 'results'));
+    body.querySelectorAll('ul.dsc-why').forEach(limitWhy);
+    promoteHeadings(body);
+    moves = moves.filter(m => m.anchor.isConnected || m.node.isConnected);
   }
 
   function schedule() {
@@ -274,10 +510,18 @@
     window.visualViewport?.removeEventListener('resize', onViewport);
     window.visualViewport?.removeEventListener('scroll', onViewport);
     root.classList.remove('xp-keyboard');
-    document.querySelectorAll('.xp-context').forEach(el => el.remove());
+    undoMoves();
+    document.querySelectorAll('[data-xp]').forEach(el => el.remove());
+    document.querySelectorAll('[data-xp-limited]').forEach(el => { el.classList.remove('xp-limited', 'xp-open'); delete el.dataset.xpLimited; });
+    document.querySelectorAll('.xp-way-promoted').forEach(el => el.classList.remove('xp-way-promoted'));
+    document.querySelectorAll('[data-xp-level]').forEach(el => { el.removeAttribute('aria-level'); delete el.dataset.xpLevel; });
+    document.querySelectorAll('[data-xp-described]').forEach(el => { el.removeAttribute('aria-describedby'); delete el.dataset.xpDescribed; });
+    document.querySelectorAll('[data-xp-id]').forEach(el => { el.removeAttribute('id'); delete el.dataset.xpId; });
+    openState.clear();
     document.querySelectorAll('.xp-symbol').forEach(el => el.remove());
     document.querySelectorAll('[data-xp-symbol]').forEach(el => el.removeAttribute('data-xp-symbol'));
-    document.querySelectorAll('textarea[data-xp-grow]').forEach(el => { el.style.height = ''; delete el.dataset.xpGrow; });
+    document.querySelectorAll('textarea[data-xp-grow]').forEach(el => { el.style.height = ''; if (!el.getAttribute('style')) el.removeAttribute('style'); delete el.dataset.xpGrow; });
+    document.querySelectorAll('.xp-said, .xp-thread').forEach(el => el.remove());
     words = '';
     lastOutside = null;
     overlayOpen = false;
@@ -286,15 +530,53 @@
 
   function apply() {
     const on = isEnabledFor(window.ExperiencePresentationV033, profileId());
+    const was = root.classList.contains(CLASS);
     root.classList.toggle(CLASS, on);
-    if (on) start(); else stop();
+    if (on) start(); else if (was || observer) stop();
     return on;
   }
 
-  window.ExperiencePresentation = Object.freeze({ apply, isEnabledFor, keyboardInset, symbolFor, version: '0.3.3' });
+  // Why it is or isn't on, without revealing any identifier.
+  function status() {
+    const sheet = [...document.styleSheets].some(sheet => /experience-v033\.css/.test(sheet.href || ''));
+    return {
+      version: VERSION,
+      on: root.classList.contains(CLASS),
+      signedIn: !!profileId(),
+      listed: isEnabledFor(window.ExperiencePresentationV033, profileId()),
+      flagListsAnyone: flagListsAnyone(),
+      stylesheetLoaded: sheet,
+    };
+  }
 
+  const VERSION = '0.3.3-2';
+  window.ExperiencePresentation = Object.freeze({ apply, status, isEnabledFor, keyboardInset, symbolFor, version: VERSION });
+
+  // Re-check whenever the signed-in state may have changed. Cheap: a flag
+  // lookup. Nothing runs at all while the flag lists no one.
+  const recheck = () => {
+    if (!flagListsAnyone() && !root.classList.contains(CLASS)) return;
+    if (root.classList.contains(CLASS) !== isEnabledFor(window.ExperiencePresentationV033, profileId())) apply();
+  };
   window.addEventListener('profile-loaded', () => setTimeout(apply, 0));
-  window.addEventListener('user-logged-out', () => { root.classList.remove(CLASS); stop(); });
+  window.addEventListener('user-logged-out', () => { root.classList.remove(CLASS); stop(); watch(); });
+  window.addEventListener('pageshow', recheck);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recheck(); });
+  // Before Discover or any other screen opens, and while a restored session
+  // finishes loading (profile-loaded may already have fired, or be swallowed).
+  document.addEventListener('pointerdown', recheck, true);
+  document.addEventListener('keydown', recheck, true);
+  document.addEventListener('focusin', recheck, true);
+  // A short watch after load and after a sign-out, while a session may be
+  // restored without any further event. Stops once on, or after a minute.
+  let poll = 0;
+  const watch = () => {
+    clearInterval(poll);
+    if (!flagListsAnyone()) return;
+    let ticks = 0;
+    poll = setInterval(() => { recheck(); if (++ticks >= 40 || root.classList.contains(CLASS)) clearInterval(poll); }, 1500);
+  };
+  watch();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply);
   else apply();
 }());
