@@ -396,9 +396,10 @@ try {
     await loadHome('established', XP_VIEWPORTS[name]);
     const me = await evaluate('String(window.__fixtureProfile.id)');
 
-    // Off by default: no class, no enhancement, the shipped flag lists no one.
-    check(!(await isOn()) && (await evaluate('JSON.stringify(window.ExperiencePresentationV033)')) === '{"members":[]}' && !!(await evaluate('window.ExperiencePresentation?.version')),
-      `${name}: off by default (the shipped flag lists no one)`);
+    // Limited pilot: the shipped flag lists exactly one real member; this synthetic
+    // account is not that member, so it remains on the original presentation.
+    check(!(await isOn()) && (await evaluate(`(() => { const members = window.ExperiencePresentationV033?.members; return Array.isArray(members) && members.length === 1 && !members.includes('${me}'); })()`)) && !!(await evaluate('window.ExperiencePresentation?.version')),
+      `${name}: off for unlisted members (one-member pilot only)`);
     const navOff = await evaluate(`JSON.stringify([...document.querySelectorAll('#app-nav .app-nav-btn')].map(b => [b.dataset.destination, b.textContent.trim()]))`);
     await evaluate('window.__aiCalls = window.__aiCalls || []; true');
     const callsBefore = await evaluate('window.__aiCalls.length');

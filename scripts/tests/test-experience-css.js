@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Experience Presentation 0.3.3 is off by default: every rule in its
-// stylesheet must be scoped to html.xp-v033 (inside @media too), so nothing
-// changes for anyone the flag doesn't list.
+// Experience Presentation 0.3.3 is allowlisted to one pilot member: every rule
+// in its stylesheet must be scoped to html.xp-v033 (inside @media too), so
+// nothing changes for anyone the flag doesn't list.
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -39,5 +39,6 @@ const js = fs.readFileSync(path.join(__dirname, '../../assets/js/experience-v033
 assert.match(js, /root\.classList\.toggle\(CLASS, on\)/);
 assert.ok(!/fetch\(|XMLHttpRequest|localStorage|sessionStorage|sendBeacon|supabase/.test(js), 'no requests or storage');
 const html = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8');
-assert.match(html, /window\.ExperiencePresentationV033 = \{ members: \[\] \};/, 'ships off');
+assert.match(html, /window\.ExperiencePresentationV033 = \{ members: \[\"11484362-de0b-4774-8482-0f8d9581c8fc\"\] \};/, 'only the explicitly approved pilot member is allowlisted');
+assert.equal((html.match(/11484362-de0b-4774-8482-0f8d9581c8fc/g) || []).length, 1, 'pilot member appears exactly once');
 console.log(`experience css: ${selectors.length} selectors, all scoped`);

@@ -1,6 +1,6 @@
 # Experience Presentation 0.3.3
 
-**Status:** implementation for review. Presentation only, **off by default**. Merge, deployment and turning it on for anyone need the repository's required review and a separate owner release authorization.
+**Status:** limited one-member pilot. Presentation only; the allowlist contains one explicitly approved community profile ID. All other members remain off. Broader activation requires separate owner authorization.
 
 This is step 1 of the Experience Lab 0.3.3 handoff: the approved visual system on the existing Home composer, Explore and Discover. It uses the existing flows, intelligence, data and actions unchanged. The design reference is `experience-lab-v033-final.html`, used for its visual system only, not as source code.
 
@@ -50,10 +50,10 @@ It adds no data paths, API or model calls, storage, telemetry or network request
 ## Flag and rollback
 
 ```html
-<script>window.ExperiencePresentationV033 = { members: [] };</script>
+<script>window.ExperiencePresentationV033 = { members: ["11484362-de0b-4774-8482-0f8d9581c8fc"] };</script>
 ```
 
-- **On:** only for signed-in members whose community id is listed. An empty list, a missing flag, `enabled: true`, or no signed-in profile all mean off.
+- **On:** only for signed-in members whose community id is listed. The current pilot lists one community profile ID; all other members remain off. A missing flag, `enabled: true`, or no signed-in profile all mean off.
 - **Rollback:**
   - set `members: []` or delete the flag line, then redeploy and reload;
   - or remove the two `experience-v033` tags from `index.html`.
@@ -69,7 +69,7 @@ It adds no data paths, API or model calls, storage, telemetry or network request
 
 ## Automated evidence
 
-`scripts/tests/test-experience-css.js` runs as part of `npm test`. It checks that every one of the stylesheet's selectors, inside `@media` too, is scoped to `html.xp-v033`. It also checks that the script makes no requests and uses no storage, and that the flag ships off.
+`scripts/tests/test-experience-css.js` runs as part of `npm test`. It checks that every one of the stylesheet's selectors, inside `@media` too, is scoped to `html.xp-v033`. It also checks that the script makes no requests and uses no storage, and that the production allowlist contains only the single approved pilot member.
 
 `node scripts/tests/browser/run-experience.mjs` runs 93 checks at 390, 320 and 1440px in headless Chrome, against the synthetic community. Screenshots are saved to `$TMPDIR/ie-experience`. The checks cover:
 
