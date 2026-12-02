@@ -27,7 +27,7 @@ This is step 1 of the Experience Lab 0.3.3 handoff: the approved visual system o
 - **Explore:** the tabs, rows and actions, the desktop top bar, the search field and the contextual rail use the new surfaces. Same data and actions.
 - **Discover:**
   - Every screen is restyled.
-  - Each result row has a 60px **typographic symbol** (44px at 350px and below), because no photography is authorized. It is CSS content hidden from assistive technology (`content: attr() / ""`).
+  - Each result row has a 60px **typographic symbol** (44px at 350px and below), because no photography is authorized. It is a real `aria-hidden` element, so it isn't read aloud in any browser.
   - Titles and descriptions always wrap; nothing is truncated.
   - The step labels wrap on narrow screens.
 - **Your shared context:**
@@ -38,11 +38,12 @@ This is step 1 of the Experience Lab 0.3.3 handoff: the approved visual system o
   - Measured bottom-bar and Discover-header heights, the keyboard inset from `visualViewport`, and safe-area insets.
   - `scroll-padding` on the page and the Discover panel.
   - A focused control is scrolled just clear of the bottom bar, the sticky header or the keyboard.
-  - While the keyboard is open on a phone, Discover ends above it and the bottom bar steps aside.
+  - While the keyboard is open on a phone, Discover ends above it and the bottom bar steps aside. This counts only when a text field has focus and the page isn't pinch-zoomed: zooming and panning never hide the bar, resize Discover or pull the page back.
   - The Discover text box grows with its text, up to 168px.
   - The sticky Discover header now carries the top safe area, so scrolled results never show under the status bar. This fixes a production issue.
   - Focus is a 2px accent ring with a 3px offset. Reduced motion is respected.
-- **Focus restoration:** when Discover closes and focus would fall to the page, it returns to the control the member was on, such as the Home composer. With the presentation off, production loses focus to `<body>` there. That's a WCAG 2.4.3 issue; this PR fixes it when the presentation is on. A `discover.js` fix can follow #472.
+  - Field and chip boundaries use `#6E6E6E`, which is at least 3:1 against the canvas, the surfaces and the field background (WCAG 1.4.11). Selected chips also get an accent tint and bold text, so the state isn't shown by colour alone.
+- **Focus restoration:** when the member closes Discover themselves (× or Escape) and focus would fall to the page, it returns to the control they were on, such as the Home composer. On touch screens it goes to that form's button rather than the text field, so the keyboard doesn't open. When a Discover action opens a profile or panel instead, focus is left there, never sent behind it. With the presentation off, production loses focus to `<body>` there. That's a WCAG 2.4.3 issue; this PR fixes it when the presentation is on. A `discover.js` fix can follow #472.
 
 It adds no data paths, API or model calls, storage, telemetry or network requests, and no imagery.
 
@@ -68,7 +69,9 @@ It adds no data paths, API or model calls, storage, telemetry or network request
 
 ## Automated evidence
 
-`node scripts/tests/browser/run-experience.mjs` runs 85 checks at 390, 320 and 1440px in headless Chrome, against the synthetic community. Screenshots are saved to `$TMPDIR/ie-experience`. The checks cover:
+`scripts/tests/test-experience-css.js` runs as part of `npm test`. It checks that every one of the stylesheet's selectors, inside `@media` too, is scoped to `html.xp-v033`. It also checks that the script makes no requests and uses no storage, and that the flag ships off.
+
+`node scripts/tests/browser/run-experience.mjs` runs 93 checks at 390, 320 and 1440px in headless Chrome, against the synthetic community. Screenshots are saved to `$TMPDIR/ie-experience`. The checks cover:
 
 - **Flag behaviour:**
   - off by default and for unlisted members;
@@ -89,7 +92,10 @@ It adds no data paths, API or model calls, storage, telemetry or network request
   - keyboard focus is a 2px accent ring with a 3px offset;
   - a focused control is brought clear of the bottom bar and the sticky header;
   - results never show above the sticky header;
-  - closing Discover returns focus to the composer.
+  - closing Discover returns focus to the composer;
+  - opening a profile from Discover doesn't send focus behind it;
+  - pinch-zoom isn't mistaken for the keyboard;
+  - going back to the start shows no out-of-date shared context.
 - **Axe:** WCAG 2.2 AA on the results screen finds nothing new and no contrast failures.
 - **Helpers:** the keyboard-inset and symbol helpers.
 

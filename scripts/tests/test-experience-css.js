@@ -1,0 +1,43 @@
+#!/usr/bin/env node
+// Experience Presentation 0.3.3 is off by default: every rule in its
+// stylesheet must be scoped to html.xp-v033 (inside @media too), so nothing
+// changes for anyone the flag doesn't list.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const css = fs.readFileSync(path.join(__dirname, '../../assets/css/experience-v033.css'), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, '');
+
+// Collect every style rule's selector list, descending into at-rules.
+const selectors = [];
+(function walk(text) {
+  let i = 0;
+  while (i < text.length) {
+    const open = text.indexOf('{', i);
+    if (open < 0) break;
+    const head = text.slice(i, open).trim();
+    let depth = 1, j = open + 1;
+    while (j < text.length && depth) { if (text[j] === '{') depth++; else if (text[j] === '}') depth--; j++; }
+    const body = text.slice(open + 1, j - 1);
+    if (head.startsWith('@')) {
+      if (/^@(media|supports|layer|container)\b/.test(head)) walk(body);
+      else assert.fail(`unexpected at-rule: ${head}`);
+    } else {
+      selectors.push(...head.split(/,(?![^(]*\))/).map(s => s.trim()).filter(Boolean));
+    }
+    i = j;
+  }
+}(css));
+
+assert.ok(selectors.length > 50, `found ${selectors.length} selectors`);
+const unscoped = selectors.filter(s => !/^html\.xp-v033(?![\w-])/.test(s));
+assert.deepEqual(unscoped, [], 'every selector starts with html.xp-v033');
+// The page script only ever sets the class for listed, signed-in members.
+const js = fs.readFileSync(path.join(__dirname, '../../assets/js/experience-v033.js'), 'utf8');
+assert.match(js, /root\.classList\.toggle\(CLASS, on\)/);
+assert.ok(!/fetch\(|XMLHttpRequest|localStorage|sessionStorage|sendBeacon|supabase/.test(js), 'no requests or storage');
+const html = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8');
+assert.match(html, /window\.ExperiencePresentationV033 = \{ members: \[\] \};/, 'ships off');
+console.log(`experience css: ${selectors.length} selectors, all scoped`);

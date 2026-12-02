@@ -10,6 +10,7 @@ html.xp-v033 {
   --xp-surface: #1b1b1b;
   --xp-surface-2: #171717;
   --xp-line: #343434;
+  --xp-field: #6e6e6e;   /* field and control boundaries: 3:1 on canvas and surfaces */
   --xp-ink: #fafafa;
   --xp-muted: #b7b7b7;
   --xp-accent: #80d6a3;
@@ -89,7 +90,7 @@ html.xp-v033 .home-idea .home-heading {
 html.xp-v033 .home-idea .home-entry-description { color: var(--xp-muted); font-size: 16px; line-height: 1.5; }
 html.xp-v033 .home-idea-form input {
   background: #111 !important;
-  border: 1px solid var(--xp-line) !important;
+  border: 1px solid var(--xp-field) !important;
   border-radius: var(--xp-r16) !important;
   color: var(--xp-ink) !important;
   font-family: var(--xp-font);
@@ -117,7 +118,7 @@ html.xp-v033 .home-view .home-section:not(.home-idea) {
 /* The desktop top bar, search and contextual rail: surfaces, no gradients. */
 html.xp-v033 body.app-nav-visible #cd-identity { background: var(--xp-canvas) !important; border-color: #222 !important; }
 html.xp-v033 body.app-nav-visible #search-container { background: var(--xp-canvas) !important; }
-html.xp-v033 body.app-nav-visible #search-container input { background: #111 !important; border-color: var(--xp-line) !important; color: var(--xp-ink) !important; border-radius: var(--xp-r16) !important; }
+html.xp-v033 body.app-nav-visible #search-container input { background: #111 !important; border-color: var(--xp-field) !important; color: var(--xp-ink) !important; border-radius: var(--xp-r16) !important; }
 html.xp-v033 body.app-nav-visible #network-reflection,
 html.xp-v033 body.app-nav-visible .network-reflection-concierge {
   background: var(--xp-surface-2) !important;
@@ -186,7 +187,7 @@ html.xp-v033 .dsc-optional { color: var(--xp-muted); }
 /* Composer */
 html.xp-v033 :is(.dsc-listen textarea, .dsc-composer textarea, .dsc-idea textarea, .dsc-add-word input) {
   background: #111;
-  border: 1px solid var(--xp-line);
+  border: 1px solid var(--xp-field);
   border-radius: var(--xp-r16);
   color: var(--xp-ink);
   font-size: 17px;
@@ -202,11 +203,12 @@ html.xp-v033 .dsc-secondary {
   background: transparent; color: var(--xp-ink);
   border: 1px solid var(--xp-line); border-radius: 999px; min-height: 44px;
 }
-html.xp-v033 .dsc-chip { background: transparent; border-color: var(--xp-line); color: var(--xp-ink); }
+html.xp-v033 .dsc-chip { background: transparent; border-color: var(--xp-field); color: var(--xp-ink); }
+/* Selected: accent border, tint and weight (and aria-checked), not colour alone. */
 html.xp-v033 :is(.dsc-chip[aria-checked="true"], .dsc-chip[aria-pressed="true"]) {
-  background: transparent; color: var(--xp-accent); border-color: var(--xp-accent);
+  background: rgba(128, 214, 163, .14); color: var(--xp-accent); border-color: var(--xp-accent); font-weight: 700;
 }
-html.xp-v033 .dsc-add select { background: #111; border-color: var(--xp-line); color: var(--xp-accent); }
+html.xp-v033 .dsc-add select { background: #111; border-color: var(--xp-field); color: var(--xp-accent); }
 html.xp-v033 .dsc-areas summary { color: var(--xp-accent); }
 
 /* Ways in: plain rows, no decorative panels. */
@@ -231,9 +233,7 @@ html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol] {
   padding-left: 72px;
   min-height: 60px;
 }
-html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol]::before {
-  content: attr(data-xp-symbol);
-  content: attr(data-xp-symbol) / "";
+html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol] > .xp-symbol {
   position: absolute;
   left: 0;
   top: 14px;
@@ -246,6 +246,7 @@ html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol]::b
   align-items: center;
   justify-content: center;
   font: 600 24px/1 var(--xp-font);
+  pointer-events: none;
 }
 html.xp-v033 .dsc-card-title { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
 @media (min-width: 761px) { html.xp-v033 .dsc-card-title { font-size: 19px; } }
@@ -293,7 +294,7 @@ html.xp-v033 .xp-context-note { margin: 0 0 12px; font-size: 13px; color: var(--
 }
 @media (max-width: 350px) {
   html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol] { padding-left: 56px; }
-  html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol]::before { width: 44px; height: 44px; font-size: 19px; }
+  html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol] > .xp-symbol { width: 44px; height: 44px; font-size: 19px; }
 }
 @media (min-width: 1024px) {
   html.xp-v033 .dsc-overlay { background: rgba(0, 0, 0, .82); }
@@ -303,5 +304,5 @@ html.xp-v033 .xp-context-note { margin: 0 0 12px; font-size: 13px; color: var(--
   html.xp-v033 .dsc-panel, html.xp-v033 { scroll-behavior: auto; }
 }
 @media (forced-colors: active) {
-  html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol]::before { border: 1px solid CanvasText; }
+  html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol] > .xp-symbol { border: 1px solid CanvasText; }
 }

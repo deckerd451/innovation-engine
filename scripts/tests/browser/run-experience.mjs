@@ -336,7 +336,7 @@ const isOn = () => evaluate(`document.documentElement.classList.contains('xp-v03
 const signature = () => callInPage(function () {
   const root = document.querySelector('.dsc-overlay');
   // textContent: presentation (case, symbols) must not change the content.
-  const clean = el => el.textContent.replace(/\s+/g, ' ').trim();
+  const clean = el => { const c = el.cloneNode(true); c.querySelectorAll('.xp-symbol').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
   return JSON.stringify({
     title: root.querySelector('#dsc-title')?.textContent.trim(),
     cards: [...root.querySelectorAll('.dsc-card, .dsc-person, .dsc-org')].map(clean),
@@ -493,12 +493,11 @@ try {
     check(cardsOn === off.cards, `${name}: results, sources, links and actions are unchanged`, diffSig(off.cards, cardsOn));
     const cards = await callInPage(function () {
       return [...document.querySelectorAll('.dsc-overlay .dsc-card, .dsc-overlay .dsc-person, .dsc-overlay .dsc-org')].map(card => {
-        const before = getComputedStyle(card, '::before');
-        const title = card.querySelector('.dsc-card-title, strong');
-        return { symbol: card.dataset.xpSymbol, content: before.content, w: before.width, copy: card.clientWidth - parseFloat(getComputedStyle(card).paddingLeft), titleWraps: getComputedStyle(title).overflowWrap, text: card.innerText.slice(0, 1) };
+        const mark = card.querySelector(':scope > .xp-symbol');
+        return { symbol: card.dataset.xpSymbol, mark: mark?.textContent, hidden: mark?.getAttribute('aria-hidden'), w: mark && getComputedStyle(mark).width, copy: card.clientWidth - parseFloat(getComputedStyle(card).paddingLeft) };
       });
     });
-    check(cards.length > 0 && cards.every(c => /^[\p{L}\p{N}•]$/u.test(c.symbol) && /^"."\s*\/\s*""$/.test(c.content.trim()) && (name === 'narrow' ? c.w === '44px' : c.w === '60px')),
+    check(cards.length > 0 && cards.every(c => /^[\p{L}\p{N}•]$/u.test(c.symbol) && c.mark === c.symbol && c.hidden === 'true' && (name === 'narrow' ? c.w === '44px' : c.w === '60px')),
       `${name}: every result has a typographic symbol, hidden from assistive technology`, JSON.stringify(cards.slice(0, 2)));
     check(cards.every(c => c.copy >= 130), `${name}: result copy keeps at least 130px`, JSON.stringify(cards.map(c => c.copy)));
     const ov = await overflow();
@@ -564,6 +563,47 @@ try {
       `${name}: turning it off restores the original presentation at once`);
     await click('[data-dsc-close]');
     await setFlag([me]);
+
+    // An action that opens a profile or panel keeps focus there: closing
+    // Discover that way never sends focus back behind it.
+    await discoverFromComposer(IDEA);
+    await toWays();
+    const opened = await callInPage(async function () {
+      const btn = [...document.querySelectorAll('.dsc-overlay .dsc-person button, .dsc-overlay .dsc-person a')].find(el => /View profile/.test(el.textContent));
+      if (!btn) return { skipped: true };
+      btn.click();
+      await new Promise(r => setTimeout(r, 900));
+      const a = document.activeElement;
+      return { overlay: !!document.querySelector('.dsc-overlay'), behind: !!a?.closest?.('.home-idea'), active: a?.tagName + '.' + String(a?.className || '').slice(0, 30) };
+    });
+    check(!opened.skipped && !opened.overlay && !opened.behind, `${name}: opening a profile from Discover doesn't move focus behind it`, JSON.stringify(opened));
+    await callInPage(function () { document.querySelectorAll('.node-panel-close, [data-close], .modal-close, #close-profile-modal').forEach(b => b.click?.()); document.body.classList.remove('node-panel-open'); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; });
+    await sleep(500);
+    await callInPage(function () { document.querySelector('#app-nav .app-nav-btn[data-destination="home"]').click(); return true; });
+    await waitFor(`document.querySelector('${rootSel()} [data-home="goal"] #home-idea-input')?.getClientRects().length`, 'Home composer again', 10000);
+
+    // Back to Listen: no shared-context box with old words.
+    await discoverFromComposer(IDEA);
+    await toWays();
+    await click('[data-dsc-back]'); await sleep(300);
+    await click('[data-dsc-back]'); await sleep(300);
+    const listen = await callInPage(function () { return { listen: !!document.querySelector('.dsc-overlay .dsc-listen'), title: document.querySelector('#dsc-title')?.textContent, context: !!document.querySelector('.dsc-overlay .xp-context') }; });
+    check(!listen.context, `${name}: going back to the start shows no out-of-date shared context`, JSON.stringify(listen));
+    await click('[data-dsc-close]'); await sleep(300);
+
+    // Pinch-zoom is not a keyboard: the bottom bar and Discover keep their size.
+    if (name !== 'desktop') {
+      await send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+      await callInPage(function (sel) { document.querySelector(sel + ' #home-idea-input').focus(); window.dispatchEvent(new Event('resize')); return true; }, rootSel());
+      await sleep(400);
+      const zoom = await evaluate(`JSON.stringify({ kb: document.documentElement.classList.contains('xp-keyboard'), inset: getComputedStyle(document.documentElement).getPropertyValue('--xp-kb').trim(), nav: getComputedStyle(document.getElementById('app-nav')).visibility, scale: window.visualViewport.scale })`);
+      await send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+      await evaluate(`document.activeElement.blur(); window.dispatchEvent(new Event('resize')); true`);
+      const z = JSON.parse(zoom);
+      check(z.scale > 1.5 && !z.kb && z.inset === '0px' && z.nav === 'visible', `${name}: pinch-zoom isn't mistaken for the keyboard`, zoom);
+    }
+
+    // Last: signing out removes it.
     await evaluate(`window.dispatchEvent(new CustomEvent('user-logged-out')); true`);
     check(!(await isOn()), `${name}: signing out removes it`);
   }
