@@ -157,14 +157,14 @@ function describingText(about) {
 
 function fromDevpostRow(row, { gallery = 'CharlestonHacks Devpost' } = {}) {
   if (!row || typeof row !== 'object' || !devpostVisible(row)) return null;
-  const title = plain(pick(row, DEVPOST_COLUMNS.title), 120);
+  const title = scrubContacts(plain(pick(row, DEVPOST_COLUMNS.title), 120));
   const url = canonicalDevpostUrl(pick(row, DEVPOST_COLUMNS.url));
   const tagline = scrubContacts(plain(pick(row, DEVPOST_COLUMNS.tagline), 200));
   const about = scrubContacts(plain(describingText(pick(row, DEVPOST_COLUMNS.about)), 700));
   const summary = tagline || plain(about, 320);
   if (!title || !url || !summary) return null;
   const builtWith = [...new Set(String(pick(row, DEVPOST_COLUMNS.builtWith) || '').split(/[,;\n]/)
-    .map(item => plain(item, 40).toLowerCase()).filter(item => item && /^[a-z0-9][a-z0-9 .+#/-]*$/.test(item)))].slice(0, 12);
+    .map(item => plain(item, 40).toLowerCase()).filter(item => item && /^[a-z0-9][a-z0-9 .+#/-]*$/.test(item) && scrubContacts(item) === item && !item.includes('/')))].slice(0, 12);
   const submitted = Date.parse(String(pick(row, DEVPOST_COLUMNS.submittedAt) || ''));
   return makeRecord({
     kind: KINDS.HISTORICAL,

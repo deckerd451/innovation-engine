@@ -235,6 +235,9 @@ assert.equal(ctxEval.lexical.contextRecommended, 0, 'retrieval never does');
 // Bare links and handles are removed from imported text (validation on #472).
 const linky = R.importDevpostCsv('Project Title,Submission Url,Project Status,About The Project\n"Linky","https://devpost.com/software/linky","Submitted (Gallery/Visible)","## What it does\n\nFlood alerts. Follow @janedoe or linkedin.com/in/jane and https://example.com/x."').records[0];
 assert.ok(!/janedoe|linkedin|example\.com/.test(linky.summary + linky.detail), linky.summary);
+const tools = R.importDevpostCsv('Project Title,Submission Url,Project Status,About The Project,Built With\n"Tools by @jane","https://devpost.com/software/tools","Submitted (Gallery/Visible)","## What it does\n\nFlood alerts.","node.js, socket.io, github.com/janedoe, 843-555-1212"').records[0];
+assert.deepEqual([...tools.builtWith], ['node.js', 'socket.io'], 'links and numbers never pass as tools');
+assert.ok(!/@jane/.test(tools.title), 'titles are scrubbed too');
 // A record without builtWith never breaks retrieval.
 assert.doesNotThrow(() => retrieve('flood', { records: [{ ...F.RECORDS[0], builtWith: undefined }], now: F.NOW }));
 

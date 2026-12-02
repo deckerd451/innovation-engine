@@ -825,9 +825,10 @@
       // Optional data: never allowed to hold up Discover for long.
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
       const timer = controller ? setTimeout(() => controller.abort(), EXTERNAL_TIMEOUT_MS) : null;
-      const response = await fetch('./data/external-knowledge.json', { credentials: 'omit', cache: 'no-store', signal: controller?.signal }).finally(() => clearTimeout(timer));
+      const response = await fetch('./data/external-knowledge.json', { credentials: 'omit', cache: 'no-store', signal: controller?.signal });
       if (response.ok) {
-        const file = await response.json();
+        // The time limit covers the body too, so a late answer is never logged.
+        const file = await response.json().finally(() => clearTimeout(timer));
         const canonical = window.ExternalKnowledge.canonicalDevpostUrl;
         records = file?.schemaVersion === 1 && Array.isArray(file.records)
           ? file.records.filter(r => r && r.kind === 'historical-project' && r.rights?.reuse === true && typeof r.id === 'string' && typeof r.title === 'string' && r.title
@@ -835,6 +836,7 @@
             && typeof r.source?.url === 'string' && canonical(r.source.url) === r.source.url)
           : [];
       }
+      else clearTimeout(timer);
       // Only a successful read is cached: a missing file is retried next search.
       if (response.ok) externalCache = { at: Date.now(), records };
     } catch (_) { records = []; }
