@@ -488,7 +488,7 @@ try {
     await sleep(400);
     await sleep(400);
     await snap(name, 'before', 'explore');
-    const offExplore = await evaluate(`JSON.stringify({ xp: document.querySelectorAll('[data-xp], .xp-avatar, [data-xp-kind], .xp-rel').length })`);
+    const offExplore = await evaluate(`JSON.stringify({ xp: document.querySelectorAll('[data-xp], .xp-avatar, [data-xp-kind], .xp-rel, .udc-person-actions, .udc-resource-why').length })`);
     check(offExplore === '{"xp":0}', `${name}: flag off: Explore has no presentation elements`, offExplore);
     const axeOff = {};
     axeOff.explore = await axe('#main-content');
@@ -589,6 +589,55 @@ try {
     check(ex.rows >= 5 && ex.faces === ex.rows && ex.kind === 'people', `${name}: Explore people each have a face (photo or initials, hidden from assistive technology)`, JSON.stringify(ex));
     check(ex.samPhoto && !ex.rileyPhoto && /^R/.test(ex.rileyInitials || ''), `${name}: photos only where the member consented (Sam); initials otherwise (Riley)`, JSON.stringify(ex));
     check(ex.dana === 'connected' && ex.jordan === 'pending', `${name}: relationships marked with words and a mark (connected, pending)`, JSON.stringify(ex));
+    // The direct path to people (hybrid decision): contact from the row.
+    const dp = await callInPage(function () {
+      const rows = [...document.querySelectorAll('#udc-resource-list .udc-resource-item')];
+      const row = n => rows.find(r => r.querySelector('.udc-resource-name')?.textContent.startsWith(n));
+      const acts = r => [...(r?.querySelectorAll('.udc-person-actions > *') || [])].map(e => e.textContent.trim());
+      return { dana: acts(row('Dana')), sam: acts(row('Sam')), jordan: acts(row('Jordan')), riley: acts(row('Riley')), rileyWhy: row('Riley')?.querySelector('.udc-resource-meta')?.textContent,
+        profileLabel: row('Riley')?.querySelector('.udc-person-profile')?.getAttribute('aria-label') };
+    });
+    check(JSON.stringify(dp.dana) === '["Message","Profile"]' && JSON.stringify(dp.sam) === '["Message","Profile"]' && JSON.stringify(dp.jordan) === '["Profile"]' && JSON.stringify(dp.riley) === '["Connect","Profile"]',
+      `${name}: each person can be contacted from the row: Message if connected, Connect if not; a pending request only says so once`, JSON.stringify(dp));
+    check(/^Lists public speaking$/.test(dp.rileyWhy || '') && /^View profile of R/.test(dp.profileLabel || ''), `${name}: why this person, in declared terms; Profile stays available`, JSON.stringify(dp));
+    const tinyPeople = await small('#udc-resource-list :is(.udc-person-message, .udc-person-connect)');
+    check(!tinyPeople.length, `${name}: Message and Connect are at least 44px`, JSON.stringify(tinyPeople));
+    // Connect: nothing is sent until "Send request".
+    const insertsBefore = await evaluate(`(window.supabase.__log || []).filter(e => e.table === 'connections' && e.mode === 'insert').length`);
+    await callInPage(function () { [...document.querySelectorAll('#udc-resource-list .udc-resource-item')].find(r => /^Riley/.test(r.querySelector('.udc-resource-name')?.textContent)).querySelector('.udc-person-connect').click(); return true; });
+    await sleep(200);
+    const confirmShown = await callInPage(function () {
+      const form = document.querySelector('#udc-resource-list .udc-person-note');
+      return { shown: !!form, text: form?.querySelector('.udc-person-note-hint')?.textContent || '', focus: document.activeElement?.textContent?.trim(), expanded: document.querySelector('.udc-person-connect[aria-expanded="true"]') != null };
+    });
+    const afterOpen = await evaluate(`(window.supabase.__log || []).filter(e => e.table === 'connections' && e.mode === 'insert').length`);
+    check(confirmShown.shown && /can accept or decline/.test(confirmShown.text) && confirmShown.focus === 'Send request' && confirmShown.expanded && afterOpen === insertsBefore,
+      `${name}: Connect shows what will happen and sends nothing yet`, JSON.stringify({ ...confirmShown, insertsBefore, afterOpen }));
+    await callInPage(function () { document.querySelector('#udc-resource-list .udc-person-note button[type="submit"]').click(); return true; });
+    await waitFor(`[...document.querySelectorAll('#udc-resource-list .udc-resource-item')].find(r => /^Riley/.test(r.querySelector('.udc-resource-name')?.textContent))?.querySelector('.udc-resource-meta')?.textContent === 'Connection request'`, 'pending after send', 4000).catch(() => {});
+    const sent = await callInPage(function () {
+      const r = [...document.querySelectorAll('#udc-resource-list .udc-resource-item')].find(x => /^Riley/.test(x.querySelector('.udc-resource-name')?.textContent));
+      const ins = (window.supabase.__log || []).filter(e => e.table === 'connections' && e.mode === 'insert');
+      const last = ins[ins.length - 1]?.payload || {};
+      return { status: r?.querySelector('.udc-resource-meta')?.textContent, connectGone: !r?.querySelector('.udc-person-connect'), inserts: ins.length, payload: { status: last.status, type: last.type, hasContext: 'context_type' in last }, focus: document.activeElement?.getAttribute('aria-label') };
+    });
+    check(sent.status === 'Connection request' && sent.connectGone && sent.inserts === insertsBefore + 1 && sent.payload.status === 'pending' && sent.payload.type === 'generic' && !sent.payload.hasContext && /^View profile of R/.test(sent.focus || ''),
+      `${name}: Send request creates one plain pending request; the row shows it and keeps focus nearby`, JSON.stringify(sent));
+    // Connected meanwhile (another tab): Connect → Send request shows Message, not a request.
+    const morgan = await callInPage(async function () {
+      const row = [...document.querySelectorAll('#udc-resource-list .udc-resource-item')].find(r => r.querySelector('.udc-person-connect'));
+      if (!row) return { skipped: true };
+      const id = row.dataset.id;
+      window.supabase.__db.connections.push({ from_user_id: id, to_user_id: String(window.__fixtureProfile.id), status: 'accepted' });
+      row.querySelector('.udc-person-connect').click();
+      await new Promise(r => setTimeout(r, 100));
+      row.querySelector('.udc-person-note button[type="submit"]').click();
+      await new Promise(r => setTimeout(r, 600));
+      const now = document.querySelector(`#udc-resource-list .udc-resource-item[data-id="${CSS.escape(id)}"]`);
+      return { message: !!now?.querySelector('.udc-person-message'), meta: now?.querySelector('.udc-resource-meta')?.textContent, focus: document.activeElement?.textContent?.trim() };
+    });
+    check(morgan.skipped || (morgan.message && morgan.meta === 'Connected' && morgan.focus === 'Message'), `${name}: someone connected meanwhile shows Message, not a request`, JSON.stringify(morgan));
+
     if (name === 'desktop') check(ex.cols >= 2, `${name}: people fill the width as cards`, String(ex.cols));
     bad = await legacy('#main-content, #network-reflection');
     check(!bad.length, `${name}: Explore has no legacy palette`, JSON.stringify(bad));

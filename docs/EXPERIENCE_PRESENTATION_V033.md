@@ -162,6 +162,20 @@ Same flag, same pilot member. This brings the Experience Lab's photography, larg
 - The photos are ~800–1100px web copies. Re-export them from the originals before a wider release.
 - The Explore rail ("Next steps") is unchanged in this increment.
 
+## Explore: the direct way to people (hybrid decision, 2026-12-03)
+
+The owner's hybrid decision (see the architecture doc): Home stays idea-first, and Explore becomes the direct way to people. For pilot members with the presentation, **Explore → People** changes in four ways:
+
+- **Why this person:** each row says why the person matters to you, in declared terms only. For someone you're not connected to, it's "You both list design and Python" or "Lists public speaking", from their limited profile (first three skills). For a connection, it adds "You both list …".
+- **Order:** people who share something with you come first, then the rest, alphabetically.
+- **Contact from the row:**
+  - **Message** for connections opens the conversation in Inbox, through the existing `openMessageForUser`.
+  - **Connect** for others shows, in place, what will happen ("They see your profile and can accept or decline"). Only **Send request** sends anything: a plain pending request (`type: 'generic'`), checked first for an existing request or connection. Requests carry no note, because the `connections` table only stores notes for collaboration invitations.
+  - A pending request says "Connection request" once, with no second label.
+- **Profile** stays on every row, as before.
+
+**Unchanged:** consent (a first message still follows an accepted connection), data reads, and everyone without the flag. Turning the presentation off re-renders the old rows. The `experience-presentation-change` event tells Explore to redraw.
+
 ## Flag and rollback
 
 ```html

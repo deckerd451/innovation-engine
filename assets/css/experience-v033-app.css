@@ -399,3 +399,28 @@ html.xp-v033 #messages-area :is(.message-timestamp, .msg-date-separator, .msg-da
 @media (prefers-reduced-motion: reduce) {
   html.xp-v033 :is(.conversation-item, .udc-resource-item, #node-side-panel) { transition: none !important; }
 }
+
+/* ================================================================ Explore: direct path to people (hybrid, 2026-12-03) */
+
+html.xp-v033 #udc-resource-list .udc-person-actions { display: flex; align-items: center; gap: 8px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+html.xp-v033 #udc-resource-list :is(.udc-person-message, .udc-person-connect) {
+  min-height: 44px; padding: 8px 16px; border-radius: 999px; font: inherit; font-weight: 650; cursor: pointer;
+  background: transparent; color: var(--xp-accent); border: 1px solid var(--xp-accent);
+}
+html.xp-v033 #udc-resource-list :is(.udc-person-message, .udc-person-connect):hover { background: rgba(128, 214, 163, .1); }
+html.xp-v033 #udc-resource-list .udc-person-connect[aria-expanded="true"] { background: rgba(128, 214, 163, .12); }
+html.xp-v033 #udc-resource-list .udc-resource-why { display: block; font-size: 14px; color: var(--xp-muted); }
+html.xp-v033 #udc-resource-list .udc-person-note {
+  flex-basis: 100%; margin: 4px 0 6px; padding: 14px 16px; border: 1px solid var(--xp-line); border-radius: 16px; background: #151916;
+}
+html.xp-v033 #udc-resource-list .udc-person-note-hint { margin: 0 0 10px; color: var(--xp-ink); }
+html.xp-v033 #udc-resource-list .udc-person-note-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+html.xp-v033 #udc-resource-list .udc-person-note-actions button {
+  min-height: 44px; padding: 8px 18px; border-radius: 999px; font: inherit; cursor: pointer;
+  background: transparent; color: var(--xp-ink); border: 1px solid var(--xp-field);
+}
+html.xp-v033 #udc-resource-list .udc-person-note-actions button[type="submit"] { background: var(--xp-accent); color: #0b1a10; border-color: var(--xp-accent); font-weight: 700; }
+html.xp-v033 #udc-resource-list .udc-person-note-status:empty { display: none; }
+html.xp-v033 #udc-resource-list .udc-person-note-status { margin: 8px 0 0; color: var(--xp-danger); }
+html.xp-v033 #udc-resource-list .udc-resource-item:has(> .udc-person-note) { flex-wrap: wrap !important; }
+html.xp-v033 #udc-resource-list :is(.udc-person-message, .udc-person-connect, .udc-person-note button):focus-visible { outline: 2px solid var(--xp-accent); outline-offset: 3px; }
