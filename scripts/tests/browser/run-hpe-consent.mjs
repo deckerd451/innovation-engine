@@ -78,11 +78,10 @@ try {
     assert.ok(await run(`${pilot}.querySelector('summary').getBoundingClientRect().height >= 24`),
       'pilot invitation meets the minimum target height');
     await run(`${pilot}.querySelector('summary').click();${pilot}.querySelector('input').click();${join}.focus();${join}.click();true`);
-    await app.wait(`${leave} && ${suggestion}`, 'consent and suggestion');
+    await app.wait(`${leave}`, 'consent recorded');
+    // Reviewed Charleston opportunities live in Discover now; Home adds no card.
+    assert.equal(await run(`!!${suggestion}`), false);
     assert.equal(await run(`document.activeElement === ${leave}`), true);
-    assert.equal(await run(`${suggestion}.rel === 'noopener noreferrer' && ${suggestion}.target === '_blank'`), true);
-    await run(`document.querySelector('[data-external-skip]').click();true`);
-    await app.wait(`document.querySelector('[data-home=join] strong')?.textContent==='Fixture two'`, 'independent pathway dismissal');
     assert.equal(await run('document.documentElement.scrollWidth <= innerWidth'), true);
     await run(readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8') + ';true');
     assert.deepEqual(await run(`axe.run(${pilot}, {runOnly:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}).then(result => result.violations.map(v=>v.id))`), []);

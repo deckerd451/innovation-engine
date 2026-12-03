@@ -147,7 +147,8 @@
       ${interpretation}
       ${decision.outcome ? `<p class="mta-outcome-line"><span>Success looks like (suggested):</span> ${esc(decision.outcome.text)}</p>` : ''}
       ${last ? `<p class="mta-last"><span>Last update${last.date ? ` · ${esc(last.date)}` : ''}:</span> ${esc(last.kind)}${last.note ? ` — ${esc(last.note)}` : ''}</p>` : ''}
-      ${session.restoredDraft ? '<p class="mta-note">Restored unsaved edits from this device.</p>' : ''}`;
+      ${session.restoredDraft ? '<p class="mta-note">Restored unsaved edits from this device.</p>' : ''}
+      ${session.suggestedPlan && !session.restoredDraft ? '<p class="mta-note">Gemini filled in a first draft from what you wrote. It’s only a starting point: change anything, and nothing is saved until you choose to.</p>' : ''}`;
   }
 
   function statusLabel(status) { return status === 'done' ? 'Completed' : status === 'in_progress' ? 'In progress' : 'Not started'; }
@@ -366,17 +367,32 @@
     }
   }
 
-  function openObjective(objective) {
+  // A plan (from Discover's Gemini ideas, already on the device) prefills
+  // the "where to start" worksheet: what done looks like, the open question
+  // and 3-5 steps, all editable. Nothing is saved anywhere until the member
+  // chooses to; a draft of the member's own edits wins over a new plan.
+  function planState(plan) {
+    const steps = Array.isArray(plan?.steps) ? plan.steps.filter(step => typeof step === 'string' && step.trim()).slice(0, 5) : [];
+    if (!plan || steps.length < 3) return null;
+    const values = {};
+    if (typeof plan.success === 'string' && plan.success.trim()) values['shape.done'] = plan.success.trim();
+    if (typeof plan.question === 'string' && plan.question.trim()) values['shape.unknown'] = plan.question.trim();
+    steps.forEach((step, index) => { values[`plan.s${index + 1}`] = step.trim(); });
+    return { step: 0, values, obstacle: 'start', plan: { steps } };
+  }
+
+  function openObjective(objective, options = {}) {
     const text = String(objective || '').trim();
     if (!text || !engine()) return;
     const root = mountRoot();
     const draftKey = 'objective';
     const draft = readDraft(draftKey);
     const sameDraft = draft && draft.objective === text;
+    const fromPlan = sameDraft ? null : planState(options.plan);
     const session = {
       task: null, project: null, memberId: window.currentUserProfile?.id || null, canWork: false, draftKey,
-      objective: text, purpose: '', progress: [],
-      state: sameDraft ? draft.state : { step: 0, values: {} },
+      objective: text, purpose: '', progress: [], suggestedPlan: Boolean(fromPlan),
+      state: sameDraft ? draft.state : (fromPlan || { step: 0, values: {} }),
       restoredDraft: Boolean(sameDraft && Object.keys(draft.state?.values || {}).length),
       dirty: false,
     };

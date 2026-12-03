@@ -78,6 +78,7 @@
         eq(column, value) { filters.push(row => row[column] === value); return api; },
         neq(column, value) { filters.push(row => row[column] !== value); return api; },
         is(column, value) { filters.push(row => (value === null ? row[column] == null : row[column] === value)); return api; },
+        not(column, op, value) { filters.push(row => (op === 'is' && value === null ? row[column] != null : row[column] !== value)); return api; },
         gt(column, value) { filters.push(row => row[column] != null && String(row[column]) > String(value)); return api; },
         gte(column, value) { filters.push(row => row[column] != null && String(row[column]) >= String(value)); return api; },
         in(column, values) { filters.push(row => values.includes(row[column])); return api; },
