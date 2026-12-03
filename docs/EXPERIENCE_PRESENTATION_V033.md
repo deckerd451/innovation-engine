@@ -133,6 +133,34 @@ The decisions are cached for 55 minutes, cleared when the presentation stops (th
 - **Home:** the hierarchy changes are the 0.3.3 ones plus the shared components; no new structure.
 - **Fixture names** like "Dana (fixture)" give odd initials in screenshots ("D("); real names don't.
 
+## Editorial layer (0.3.4, 2026-12-03): the Experience Lab's visual character
+
+Same flag, same pilot member. This brings the Experience Lab's photography, large type, space and image-led cards to production screens, without its simulated intelligence, fictional records or session-only state.
+
+**Lab vs production (what changed):**
+
+| Lab | Production before | Now |
+|---|---|---|
+| Hero: eyebrow, 78px headline, photograph beside it | 52px headline, no image | Eyebrow, up to 66px headline (the question is longer), a hero photograph beside it on desktop and below the composer on phones |
+| "Possibility begins here" with image tiles | Nothing between the composer and "Already working on something?" | Three image-led ways in, each a real action: start (focuses the composer), Explore projects, Explore people |
+| Image-led possibility cards | Text rows | Explore projects, organizations and opportunities are image cards; past CharlestonHacks projects in Discover are image cards (the photo replaces the letter mark) |
+| 24/32px radii, #151916 surfaces, hairlines | Mixed | Lab radii, surface and line colours |
+| Large page titles | 20px "Explore" | Explore title at display size |
+
+**Photography** (`assets/js/editorial-photos.js`, `assets/img/editorial/`):
+- Five Unsplash-licensed photos, served from this site, never hotlinked: the Ravenel Bridge, people planting together, a working session, a community garden, seedlings.
+- Every photo carries a visible label, "Illustrative photo · Photographer / Unsplash", and is decorative to assistive technology (`alt=""`).
+- Member photos are never replaced: Explore people keep their own photo (with consent) or initials.
+- The same record always gets the same photo, and neighbouring cards differ.
+- To use community or Devpost photography, replace a file and set `kind: 'community'` with an approval record. The README in `assets/img/editorial/` explains this, and the guard test refuses a community photo with no approval.
+- Devpost project images aren't used. Reuse of the project text was authorized; reuse of the images was not.
+
+**Not changed:** navigation (Home, Explore, Inbox, You), production behaviour, Gemini, data, permissions.
+
+**Limits:**
+- The photos are ~800–1100px web copies. Re-export them from the originals before a wider release.
+- The Explore rail ("Next steps") is unchanged in this increment.
+
 ## Flag and rollback
 
 ```html

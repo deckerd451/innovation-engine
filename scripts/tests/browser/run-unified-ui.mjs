@@ -420,6 +420,7 @@ const legacy = (roots) => callInPage(function (q) {
       const r = el.getBoundingClientRect();
       if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
       if (el.closest('svg')) continue; // the map's relationship colours are data
+      if (el.closest('.xp-art')) continue; // photographs (and their placeholder) are imagery
       if (/gradient/.test(cs.backgroundImage)) bad.add(`${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}#${el.id} gradient`);
       for (const [prop, width] of [['color', null], ['backgroundColor', null], ['borderTopColor', 'borderTopWidth'], ['borderLeftColor', 'borderLeftWidth']]) {
         if (width && parseFloat(cs[width]) === 0) continue;
@@ -516,6 +517,41 @@ try {
     let bad = await legacy('#main-content, #app-nav');
     check(!bad.length, `${name}: Home has no legacy palette`, JSON.stringify(bad));
 
+    // Editorial Home (0.3.4): a labelled photograph and three image-led ways in.
+    await waitFor(`document.querySelectorAll('.xp-ways .xp-tile img').length === 3`, 'ways in', 4000).catch(() => {});
+    await sleep(500);
+    const ed = await callInPage(function () {
+      const hero = document.querySelector('.home-idea .xp-hero-art');
+      const img = hero?.querySelector('img');
+      const tiles = [...document.querySelectorAll('.xp-ways .xp-tile')];
+      const label = el => el?.querySelector('figcaption')?.textContent || '';
+      return {
+        hero: !!hero, alt: img?.getAttribute('alt'), loaded: !!img && img.complete && img.naturalWidth > 0, local: !!img && new URL(img.src).origin === location.origin,
+        heroLabel: label(hero), eyebrow: !!document.querySelector('.home-idea > .xp-eyebrow'),
+        tiles: tiles.length, tileLabels: tiles.every(t => /^Illustrative photo/.test(label(t))), tileButtons: tiles.map(t => t.querySelector('button')?.textContent.trim()),
+        tilesLoaded: tiles.every(t => { const i = t.querySelector('img'); return i && i.getAttribute('alt') === '' && (i.complete ? i.naturalWidth > 0 : true); }),
+        heroWide: innerWidth >= 1024 ? hero.getBoundingClientRect().left > document.getElementById('home-idea-title').getBoundingClientRect().right : true,
+        headingPx: parseFloat(getComputedStyle(document.getElementById('home-idea-title')).fontSize),
+      };
+    });
+    check(ed.hero && ed.alt === '' && ed.loaded && ed.local && /^Illustrative photo · .+ \/ Unsplash$/.test(ed.heroLabel) && ed.eyebrow,
+      `${name}: Home leads with a local photograph, decorative to assistive technology and labelled "Illustrative photo" with its credit`, JSON.stringify(ed));
+    check(ed.heroWide && ed.headingPx >= 38, `${name}: large type, photograph beside it on desktop`, JSON.stringify({ heroWide: ed.heroWide, px: ed.headingPx }));
+    check(ed.tiles === 3 && ed.tileLabels && ed.tilesLoaded, `${name}: three image-led ways in, each photo labelled illustrative`, JSON.stringify(ed));
+    await callInPage(function () { document.querySelector('.xp-ways')?.scrollIntoView({ block: 'start' }); return true; });
+    await sleep(500);
+    await snap(name, 'after', 'home-ways');
+    const tinyWays = await small('.xp-ways .xp-tile-action');
+    check(!tinyWays.length, `${name}: ways-in actions are at least 44px`, JSON.stringify(tinyWays));
+    await callInPage(function () { [...document.querySelectorAll('.xp-ways .xp-tile-action')].find(b => /Explore projects/.test(b.textContent))?.click(); return true; });
+    await waitFor(`document.querySelector('#udc-resource-tabs [data-resource="projects"]')?.classList.contains('active') || document.querySelector('#udc-resource-tabs [data-resource="projects"]')?.getAttribute('aria-selected') === 'true'`, 'projects tab', 5000).catch(() => {});
+    const landed = await evaluate(`(() => { const t = document.querySelector('#udc-resource-tabs [data-resource="projects"]'); return !!t && (t.classList.contains('active') || t.getAttribute('aria-selected') === 'true') && !!document.getElementById('udc-resource-list')?.getClientRects().length; })()`);
+    check(landed, `${name}: "Explore projects" opens Explore on Projects`);
+    await evaluate(`document.querySelector('#udc-resource-tabs [data-resource="people"]')?.click(); true`);
+    await sleep(300);
+    await go('home');
+    await sleep(300);
+
     // Explore
     await go('explore');
     await waitFor(`document.querySelectorAll('#udc-resource-list .udc-resource-item .xp-avatar').length >= 5`, 'faces', 6000).catch(() => {});
@@ -544,6 +580,18 @@ try {
       await sleep(500);
       bad = await legacy('#main-content');
       check(!bad.length && (await overflow()) <= 0, `${name}: Explore ${tab}: no legacy palette, no overflow`, JSON.stringify(bad));
+      if (tab !== 'skills') {
+        const cards = await callInPage(function (t) {
+          const rows = [...document.querySelectorAll('#udc-resource-list .udc-resource-item[data-id]')];
+          return { kind: document.getElementById('udc-resource-list').dataset.xpKind, rows: rows.length, art: rows.filter(r => /^Illustrative photo/.test(r.querySelector(':scope > .xp-art figcaption')?.textContent || '') && r.querySelector(':scope > .xp-art img')?.getAttribute('alt') === '').length };
+        }, tab);
+        check(cards.kind === tab && cards.rows > 0 && cards.art === cards.rows, `${name}: Explore ${tab} are image-led cards, each photo labelled illustrative`, JSON.stringify(cards));
+        await snap(name, 'after', `explore-${tab}`);
+      } else if (await evaluate(`document.querySelector('#udc-resource-tabs .udc-resource-tab.active')?.dataset.resource === 'skills'`)) {
+        await waitFor(`!document.querySelector('#udc-resource-list .xp-art')`, 'skills list', 3000).catch(() => {});
+        const none = await evaluate(`document.querySelectorAll('#udc-resource-list .xp-art').length`);
+        check(none === 0, `${name}: skills stay a compact list (no photographs)`, String(none));
+      }
     }
     await evaluate(`document.querySelector('#udc-resource-tabs [data-resource="people"]')?.click(); true`);
     await sleep(500);

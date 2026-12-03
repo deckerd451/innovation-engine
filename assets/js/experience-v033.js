@@ -560,10 +560,11 @@
     const list = document.getElementById('udc-resource-list');
     if (!list) return;
     const activeTab = document.querySelector('#udc-resource-tabs .udc-resource-tab.active, #udc-resource-tabs [aria-selected="true"]');
-    const people = !activeTab || /people/i.test(activeTab.id || activeTab.dataset.resource || activeTab.textContent);
-    const kind = people && list.querySelector('.udc-resource-show-btn[aria-label^="View profile"]') ? 'people' : 'other';
+    const tab = activeTab?.dataset.resource || (/people/i.test(activeTab?.id || '') ? 'people' : '');
+    const people = !activeTab || tab === 'people' || /people/i.test(activeTab.id || activeTab.textContent);
+    const kind = people && list.querySelector('.udc-resource-show-btn[aria-label^="View profile"]') ? 'people' : (ART_TABS[tab] ? tab : 'other');
     if (list.dataset.xpKind !== kind) list.dataset.xpKind = kind;
-    if (kind !== 'people') return;
+    if (kind !== 'people') { enhanceExploreArt(list, tab); return; }
     const ids = [];
     const shown = !!list.getClientRects().length;
     list.querySelectorAll('.udc-resource-item[data-id]').forEach(row => {
@@ -602,6 +603,112 @@
     arrange(top, [header, edit, rightNow, cards, ...others, network, label, apps, actions]);
   }
 
+  // ---------------------------------------------------------------- editorial (0.3.4)
+  // Image-led presentation after the Experience Lab: a hero photograph on
+  // Home, three ways in, and photographs on project, organization,
+  // opportunity and past-project cards. Every photo is illustrative stock
+  // photography from window.EditorialPhotos and is labelled as such; member
+  // photos (Explore people) stay the members' own, under their consent.
+  function artFor(photo, className = 'xp-art', { eager = false } = {}) {
+    const figure = created('figure', className);
+    figure.dataset.xpPhoto = photo.id;
+    const img = document.createElement('img');
+    img.alt = '';
+    img.decoding = 'async';
+    img.loading = eager ? 'eager' : 'lazy';
+    img.src = window.EditorialPhotos.url(photo);
+    img.addEventListener('error', () => { img.remove(); figure.classList.add('xp-art-missing'); });
+    const caption = document.createElement('figcaption');
+    caption.className = 'xp-art-label';
+    caption.textContent = window.EditorialPhotos.label(photo);
+    const credit = document.createElement('span');
+    credit.className = 'xp-art-credit';
+    credit.textContent = ` · ${window.EditorialPhotos.credit(photo)}`;
+    caption.append(credit);
+    figure.append(img, caption);
+    return figure;
+  }
+
+  function openExplore(tab) {
+    window.AppNav?.go?.('explore');
+    let tries = 0;
+    const pickTab = () => {
+      const button = document.querySelector(`#udc-resource-tabs [data-resource="${tab}"]`);
+      if (button) { if (!button.classList.contains('active') && button.getAttribute('aria-selected') !== 'true') button.click(); return; }
+      if (++tries < 20) setTimeout(pickTab, 100);
+    };
+    pickTab();
+  }
+
+  const WAYS = [
+    { photo: 'planting-together', title: 'Start with an idea', text: 'Say what you’d like to change. Discover turns it into a first step and the people who could help.', action: 'Start here', run: () => { const input = document.getElementById('home-idea-input'); input?.scrollIntoView({ block: 'center' }); input?.focus(); } },
+    { photo: 'workshop-laptops', title: 'Build on what came before', text: 'Projects members are working on now, and what earlier CharlestonHacks teams built.', action: 'Explore projects', run: () => openExplore('projects') },
+    { photo: 'garden-gathering', title: 'Meet people who care too', text: 'People in the community: what they bring, and what they’re looking for.', action: 'Explore people', run: () => openExplore('people') },
+  ];
+
+  function enhanceHome() {
+    const goal = document.querySelector('.home-view [data-home="goal"]');
+    if (!goal || !goal.querySelector('#home-idea-title') || !window.EditorialPhotos) return;
+    if (!goal.querySelector(':scope > .xp-eyebrow')) {
+      const eyebrow = created('p', 'xp-eyebrow');
+      eyebrow.textContent = 'CharlestonHacks · Innovation Engine';
+      goal.prepend(eyebrow);
+    }
+    if (!goal.querySelector(':scope > .xp-hero-art')) {
+      const example = goal.querySelector(':scope > .home-idea-example');
+      const art = artFor(window.EditorialPhotos.pick('home'), 'xp-art xp-hero-art', { eager: true });
+      if (example) example.after(art); else goal.append(art);
+    }
+    goal.classList.add('xp-hero');
+    if (!goal.parentElement.querySelector(':scope > .xp-ways')) {
+      const section = created('section', 'xp-ways', { 'aria-labelledby': 'xp-ways-title' });
+      const heading = document.createElement('h2');
+      heading.id = 'xp-ways-title';
+      heading.className = 'xp-ways-title';
+      heading.textContent = 'Possibility begins here.';
+      const grid = document.createElement('div');
+      grid.className = 'xp-ways-grid';
+      for (const way of WAYS) {
+        const photo = window.EditorialPhotos.PHOTOS.find(p => p.id === way.photo) || window.EditorialPhotos.pick('start');
+        const tile = document.createElement('article');
+        tile.className = 'xp-tile';
+        const copy = document.createElement('div');
+        copy.className = 'xp-tile-copy';
+        const h3 = document.createElement('h3'); h3.textContent = way.title;
+        const p = document.createElement('p'); p.textContent = way.text;
+        const button = document.createElement('button'); button.type = 'button'; button.className = 'xp-tile-action'; button.textContent = `${way.action} ↗`;
+        button.addEventListener('click', way.run);
+        copy.append(h3, p, button);
+        tile.append(artFor(photo), copy);
+        grid.append(tile);
+      }
+      section.append(heading, grid);
+      goal.after(section);
+    }
+  }
+
+  const ART_TABS = { projects: 'projects', organizations: 'organizations', opportunities: 'opportunities' };
+  function enhanceExploreArt(list, tab) {
+    const topic = ART_TABS[tab];
+    // A list the app reuses for another tab keeps no photographs from before.
+    if (!topic) { list.querySelectorAll('.udc-resource-item > .xp-art').forEach(el => el.remove()); return; }
+    if (!window.EditorialPhotos) return;
+    list.querySelectorAll('.udc-resource-item[data-id]').forEach((row, index) => {
+      if (row.querySelector(':scope > .xp-art')) return;
+      row.prepend(artFor(window.EditorialPhotos.pick(topic, row.dataset.id, index)));
+    });
+  }
+
+  function enhancePastProjects() {
+    if (!window.EditorialPhotos) return;
+    document.querySelectorAll('.dsc-overlay .dsc-past').forEach((item, index) => {
+      if (item.querySelector(':scope > .xp-art')) return;
+      const title = item.querySelector('strong')?.textContent || '';
+      item.prepend(artFor(window.EditorialPhotos.pick('history', title, index)));
+      item.closest('.dsc-orgs')?.classList.add('xp-past-grid');
+    });
+  }
+
   let navShown = null;
   function enhanceApp() {
     moves = moves.filter(m => m.anchor.isConnected || m.node.isConnected);
@@ -611,6 +718,8 @@
     if (shown !== navShown) { navShown = shown; measureNav(); }
     enhanceExplore();
     enhanceYou();
+    enhanceHome();
+    enhancePastProjects();
   }
 
   function measureNav() {
@@ -686,6 +795,8 @@
     document.querySelectorAll('[data-xp-symbol]').forEach(el => el.removeAttribute('data-xp-symbol'));
     document.querySelectorAll('textarea[data-xp-grow]').forEach(el => { el.style.height = ''; if (!el.getAttribute('style')) el.removeAttribute('style'); delete el.dataset.xpGrow; });
     document.querySelectorAll('.xp-said, .xp-thread').forEach(el => el.remove());
+    document.querySelectorAll('.xp-hero').forEach(el => el.classList.remove('xp-hero'));
+    document.querySelectorAll('.xp-past-grid').forEach(el => el.classList.remove('xp-past-grid'));
     words = '';
     lastOutside = null;
     overlayOpen = false;

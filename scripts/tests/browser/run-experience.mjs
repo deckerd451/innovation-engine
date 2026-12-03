@@ -377,6 +377,7 @@ const legacyColours = () => callInPage(function () {
     if (!el.getClientRects().length) continue;
     const cs = getComputedStyle(el);
     if (cs.visibility === 'hidden') continue;
+    if (el.closest('.xp-art')) continue; // labelled photographs are imagery
     if (/gradient/.test(cs.backgroundImage)) bad.push(el.className + ' gradient');
     for (const [prop, width] of [['color', null], ['backgroundColor', null], ['borderTopColor', 'borderTopWidth'], ['borderLeftColor', 'borderLeftWidth'], ['borderBottomColor', 'borderBottomWidth']]) {
       if (width && parseFloat(cs[width]) === 0) continue;
