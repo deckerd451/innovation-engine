@@ -1,0 +1,395 @@
+/*
+ * Experience Presentation 0.3.3: the rest of the app (Explore, Network and
+ * its map, Inbox, You, the person/project/organization panel, Settings,
+ * dialogs and states), in the same system as Home and Discover.
+ *
+ * Every rule is scoped to html.xp-v033 (set only for listed, signed-in
+ * members; off by default), so the legacy interface is unchanged when the
+ * flag is off. Tokens come from experience-v033.css. Semantic status colours
+ * (unread, pending, destructive, errors, presence) are kept, quieter.
+ *
+ * Layout decisions (see docs/EXPERIENCE_PRESENTATION_V033.md):
+ *  - screens sit on the canvas; panels only where something is interactive;
+ *  - one filled (green) action per context, other actions outlined or quiet;
+ *  - people come with a face: photo where the member has consented, else
+ *    initials, never a decorative ring or glow;
+ *  - Inbox fills the screen as a split pane on desktop and a single pane on
+ *    phones; You leads with the person, account settings last.
+ */
+
+html.xp-v033 {
+  --xp-danger: #f2b8b5;
+  --xp-warn: #e8c77d;
+  --xp-unread: #80d6a3;
+  --xp-radius-panel: 22px;
+}
+
+/* ================================================================ shared components */
+
+/* Panels and dialogs: charcoal, a hairline, no glow. */
+html.xp-v033 :is(#messages-modal, #profile-modal, #projects-modal, #project-details-modal, .modal) > .modal-content,
+html.xp-v033 #settings-modal,
+html.xp-v033 #ds-confirm-modal .ds-confirm-dialog,
+html.xp-v033 #ds-confirm-modal > div,
+html.xp-v033 .new-message-modal-content {
+  background: var(--xp-canvas) !important;
+  background-image: none !important;
+  border: 1px solid #262626 !important;
+  border-radius: var(--xp-radius-panel) !important;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, .6) !important;
+  color: var(--xp-ink) !important;
+  font-family: var(--xp-font);
+}
+html.xp-v033 :is(.modal, #settings-modal-overlay, #ds-confirm-modal) { background: rgba(0, 0, 0, .78) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+
+/* Close buttons: a quiet round control. */
+html.xp-v033 :is(.modal-close, #settings-close-btn, #node-side-panel .node-panel-body > button:first-child) {
+  width: 44px !important; height: 44px !important; min-width: 44px;
+  border-radius: 50% !important;
+  background: var(--xp-surface) !important;
+  border: 1px solid var(--xp-line) !important;
+  color: var(--xp-ink) !important;
+  box-shadow: none !important;
+}
+
+/* Buttons. Filled green = the one action; outlined = choices; quiet = links. */
+html.xp-v033 :is(.btn-primary, .new-message-btn, .send-button),
+html.xp-v033 #settings-save-btn {
+  background: var(--xp-accent) !important;
+  background-image: none !important;
+  color: var(--xp-on-accent) !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  font-weight: 700 !important;
+  box-shadow: none !important;
+  min-height: 44px;
+}
+html.xp-v033 :is(.btn, .ch-btn-secondary, .udc-resource-show-btn, .udc-resource-join-btn, .udc-resource-retry, .ch-your-network-map, #network-reflection-download):not(.btn-primary) {
+  background: transparent !important;
+  background-image: none !important;
+  color: var(--xp-ink) !important;
+  border: 1px solid var(--xp-field) !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+  min-height: 44px;
+  font-weight: 600 !important;
+}
+html.xp-v033 #udc-resource-list :is(.udc-resource-show-btn, .udc-resource-join-btn) { color: var(--xp-accent) !important; border-color: transparent !important; background: transparent !important; text-decoration: underline; text-underline-offset: 3px; padding-inline: 8px !important; }
+
+/* Inputs and search fields. */
+html.xp-v033 :is(#conv-search-input, .search-input, .message-input, #settings-modal input[type="text"], #settings-modal textarea, #settings-modal select, .cd-search input, #global-search, #search-input) {
+  background: var(--xp-surface) !important;
+  border: 1px solid var(--xp-field) !important;
+  border-radius: var(--xp-r16) !important;
+  color: var(--xp-ink) !important;
+  box-shadow: none !important;
+  font-family: var(--xp-font);
+}
+html.xp-v033 :is(#settings-modal, #profile-modal) input[type="checkbox"] { accent-color: var(--xp-accent); }
+
+/* Avatars: a face or initials on charcoal; no gradient rings or glow. */
+html.xp-v033 :is(.conversation-avatar, .chat-header-avatar, .message-avatar, .ch-profile-avatar-placeholder, .xp-avatar) {
+  background: var(--xp-surface) !important;
+  background-image: none !important;
+  color: var(--xp-ink) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  font-weight: 650 !important;
+}
+html.xp-v033 .xp-avatar {
+  width: 48px; height: 48px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: 0 0 auto; overflow: hidden; font-size: 16px;
+}
+html.xp-v033 .xp-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* Relationship indicators: text plus a small mark, never colour alone. */
+html.xp-v033 .xp-rel { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--xp-muted); }
+html.xp-v033 .xp-rel::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 1px solid currentColor; flex: none; }
+html.xp-v033 .xp-rel[data-rel="connected"],
+html.xp-v033 #udc-resource-list .udc-resource-meta.xp-rel[data-rel="connected"] { color: var(--xp-accent) !important; }
+html.xp-v033 #udc-resource-list .udc-resource-meta.xp-rel[data-rel="pending"] { color: var(--xp-warn) !important; }
+html.xp-v033 .xp-rel[data-rel="connected"]::before { background: currentColor; }
+html.xp-v033 .xp-rel[data-rel="pending"] { color: var(--xp-warn); }
+html.xp-v033 .xp-rel[data-rel="pending"]::before { border-style: dashed; }
+
+/* Focus: the same ring everywhere. */
+html.xp-v033 :is(#messages-modal, #profile-modal, #settings-modal, #node-side-panel, #cd-explore, #network-reflection, #main-content, .modal) :is(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--xp-accent) !important;
+  outline-offset: 3px !important;
+  box-shadow: none !important;
+}
+
+/* Loading, empty and error states: calm text, no emoji art. */
+html.xp-v033 :is(.udc-resource-empty, .empty-chat, .empty-state, .messages-error, .ch-nearify-events-panel .error) {
+  color: var(--xp-muted) !important;
+  background: transparent !important;
+  border: 0 !important;
+  font-family: var(--xp-font);
+}
+html.xp-v033 :is(.empty-chat-icon) { display: none !important; }
+html.xp-v033 .empty-chat h3 { color: var(--xp-ink) !important; font-size: 19px !important; font-weight: 650 !important; }
+
+/* ================================================================ Explore */
+
+html.xp-v033 #cd-explore { background: transparent !important; border: 0 !important; }
+html.xp-v033 #cd-explore .cd-section-toggle { text-transform: none !important; color: var(--xp-ink) !important; font-size: clamp(26px, 3vw, 34px) !important; font-weight: 720 !important; letter-spacing: -.03em; background: transparent !important; }
+html.xp-v033 #cd-explore .udc-resource-tabs { gap: 4px !important; border-bottom: 1px solid #222; padding-bottom: 0 !important; flex-wrap: wrap; }
+html.xp-v033 #cd-explore .udc-resource-tab {
+  border: 0 !important; border-bottom: 2px solid transparent !important; border-radius: 0 !important;
+  background: transparent !important; color: var(--xp-muted) !important; padding: 0 12px !important; margin-bottom: -1px;
+}
+html.xp-v033 #cd-explore .udc-resource-tab:is(.active, [aria-selected="true"]) { color: var(--xp-ink) !important; border-bottom-color: var(--xp-accent) !important; }
+html.xp-v033 #cd-explore .udc-resource-count { background: transparent !important; color: #8a8a8a !important; font-weight: 500; }
+html.xp-v033 #cd-explore .udc-resource-section-label { color: var(--xp-muted) !important; font-size: 13px !important; letter-spacing: 0 !important; text-transform: none !important; margin: 20px 0 8px !important; }
+
+/* Rows become cards with a face on wider screens. */
+html.xp-v033 #udc-resource-list { display: grid; grid-template-columns: 1fr; gap: 0; }
+html.xp-v033 #udc-resource-list > .udc-resource-section-label { grid-column: 1 / -1; }
+html.xp-v033 #udc-resource-list .udc-resource-item {
+  display: flex !important; align-items: center; gap: 14px;
+  padding: 14px 4px !important; min-height: 72px;
+  background: transparent !important; border: 0 !important; border-bottom: 1px solid #1f1f1f !important; border-radius: 0 !important;
+}
+html.xp-v033 #udc-resource-list .udc-resource-info { flex: 1 1 auto; min-width: 0; }
+html.xp-v033 #udc-resource-list .udc-resource-name { font-size: 16px !important; font-weight: 650 !important; color: var(--xp-ink) !important; overflow-wrap: anywhere; white-space: normal !important; }
+html.xp-v033 #udc-resource-list .udc-resource-meta { font-size: 14px !important; color: var(--xp-muted) !important; white-space: normal !important; }
+html.xp-v033 #udc-resource-list .udc-resource-item.pending .udc-resource-meta { color: var(--xp-warn) !important; }
+@media (min-width: 1024px) {
+  html.xp-v033 #udc-resource-list[data-xp-kind="people"] { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  html.xp-v033 #udc-resource-list[data-xp-kind="people"] .udc-resource-item {
+    flex-direction: column; align-items: flex-start; gap: 10px;
+    background: var(--xp-surface-2) !important; border: 1px solid #222 !important; border-radius: var(--xp-r18) !important;
+    padding: 18px !important; min-height: 0;
+  }
+  html.xp-v033 #udc-resource-list[data-xp-kind="people"] .udc-resource-item .xp-avatar { width: 56px; height: 56px; font-size: 18px; }
+  html.xp-v033 #udc-resource-list[data-xp-kind="people"] .udc-resource-show-btn { padding-inline: 0 !important; margin-top: auto; }
+}
+
+/* Search: one quiet field; the go button is a small accent control. */
+html.xp-v033 .cd-search, html.xp-v033 #centered-search-container { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+html.xp-v033 .cd-search button,
+html.xp-v033 #centered-search-container button {
+  background: var(--xp-accent) !important; background-image: none !important; color: var(--xp-on-accent) !important;
+  border: 0 !important; border-radius: 999px !important; box-shadow: none !important;
+}
+
+/* Next steps rail: open sections, calm status. */
+html.xp-v033 #network-reflection,
+html.xp-v033 #network-reflection .network-reflection-header {
+  background: var(--xp-canvas) !important; background-image: none !important; border-color: #1f1f1f !important; box-shadow: none !important;
+}
+html.xp-v033 #network-reflection :is(h2, h3, .network-reflection-section-title) { color: var(--xp-ink) !important; text-transform: none !important; letter-spacing: 0 !important; font-size: 15px !important; font-weight: 650 !important; }
+html.xp-v033 #network-reflection :is(.network-reflection-concierge, .network-reflection-card, article, li[class*="card"], div[class*="card"]) {
+  background: var(--xp-surface-2) !important; background-image: none !important; border: 1px solid #222 !important; border-radius: var(--xp-r16) !important; box-shadow: none !important;
+}
+html.xp-v033 #network-reflection :is(button, a) { box-shadow: none !important; }
+html.xp-v033 .network-reflection-privacy-note { color: #8a8a8a !important; }
+
+/* ================================================================ Network and map */
+
+html.xp-v033 #synapse-main-view,
+html.xp-v033 .synapse-workspace,
+html.xp-v033 #synapse-svg,
+html.xp-v033 #synapse-main-view svg { background: var(--xp-canvas) !important; background-image: none !important; }
+/* Decorative glow off; the graph keeps its relationship colours and shapes. */
+html.xp-v033 #synapse-main-view :is(.node-glow) { display: none !important; }
+html.xp-v033 #synapse-main-view :is(.node, .node-circle, .node-image, .link) { filter: none !important; }
+html.xp-v033 #synapse-main-view .node-circle { stroke: #3a3a3a; stroke-width: 1.5px; }
+html.xp-v033 #synapse-main-view .node.is-current-user .node-circle { stroke: var(--xp-accent); stroke-width: 2.5px; }
+html.xp-v033 #synapse-main-view .node.is-recommended .node-circle { stroke: var(--xp-ink); stroke-dasharray: 3 3; }
+html.xp-v033 #synapse-main-view .node.is-focused .node-circle { stroke: var(--xp-accent); stroke-width: 3px; }
+html.xp-v033 #synapse-main-view .node-initials { fill: var(--xp-ink); font-family: var(--xp-font); }
+html.xp-v033 #synapse-filter-bar { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+html.xp-v033 .synapse-filter-chip {
+  background: transparent !important; color: var(--xp-ink) !important; border: 1px solid var(--xp-field) !important;
+  border-radius: 999px !important; box-shadow: none !important; min-height: 36px;
+}
+html.xp-v033 .synapse-filter-chip:is(.active, [aria-pressed="true"]) { border-color: var(--xp-accent) !important; color: var(--xp-accent) !important; background: rgba(128, 214, 163, .12) !important; }
+html.xp-v033 :is(.synapse-workspace-title, #synapse-filter-header) { color: var(--xp-muted) !important; text-transform: none !important; letter-spacing: 0 !important; }
+
+/* People you met: a section, not an alarm. Status words keep their meaning. */
+html.xp-v033 .ch-nearify-events-panel { background: transparent !important; border: 0 !important; border-top: 1px solid #222 !important; border-radius: 0 !important; box-shadow: none !important; }
+html.xp-v033 .ch-nearify-events-panel :is(h2, h3, [class*="title"], [class*="header"]) { color: var(--xp-ink) !important; text-transform: none !important; letter-spacing: 0 !important; background: transparent !important; border-color: #222 !important; }
+html.xp-v033 .ch-nearify-events-panel :is([class*="peer"], [class*="card"], li) { background: transparent !important; border: 0 !important; border-bottom: 1px solid #1f1f1f !important; border-radius: 0 !important; }
+
+/* ================================================================ Inbox */
+
+/* Desktop: the inbox fills the space beside the navigation, as one split pane. */
+@media (min-width: 1024px) {
+  html.xp-v033 #messages-modal > .modal-content {
+    position: fixed !important; inset: 0 0 0 var(--xp-desktop-nav-w, 76px) !important;
+    width: auto !important; max-width: none !important; height: auto !important; max-height: none !important;
+    margin: 0 !important; border-radius: 0 !important; border: 0 !important; border-left: 1px solid #1a1a1a !important;
+    transform: none !important; padding: 0 !important;
+  }
+  html.xp-v033 #messages-modal > .modal-content > .modal-close { top: 16px !important; right: 20px !important; }
+}
+html.xp-v033 #messages-container, html.xp-v033 #messages-container > .messages-container { background: transparent !important; gap: 0 !important; height: 100% !important; max-height: 100% !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; }
+html.xp-v033 #msg-sidebar, html.xp-v033 #chat-panel { background: transparent !important; background-image: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; max-height: 100% !important; }
+html.xp-v033 #msg-sidebar { border-right: 1px solid #1f1f1f !important; }
+html.xp-v033 .message .msg-delete-btn {
+  width: 22px !important; height: 22px !important; min-width: 0 !important; min-height: 0 !important; padding: 0 !important;
+  font-size: 13px !important; line-height: 1 !important; border-radius: 50% !important;
+  background: var(--xp-surface) !important; color: var(--xp-muted) !important; border: 1px solid var(--xp-line) !important; box-shadow: none !important;
+}
+html.xp-v033 .conversations-sidebar,
+html.xp-v033 .chat-panel { background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+html.xp-v033 .conversations-sidebar { border-right: 1px solid #1f1f1f !important; }
+html.xp-v033 .conversations-header { background: transparent !important; border: 0 !important; padding: 20px 20px 8px !important; }
+html.xp-v033 .conversations-header h3 { font-size: 26px !important; font-weight: 720 !important; letter-spacing: -.03em; color: var(--xp-ink) !important; }
+html.xp-v033 .conv-search-bar { border: 0 !important; padding: 8px 20px 12px !important; background: transparent !important; }
+html.xp-v033 .conversation-item {
+  background: transparent !important; border: 0 !important; border-radius: var(--xp-r16) !important;
+  margin: 2px 8px !important; padding: 12px !important; box-shadow: none !important;
+}
+html.xp-v033 .conversation-item:hover { background: var(--xp-surface-2) !important; }
+html.xp-v033 .conversation-item.active { background: var(--xp-surface) !important; outline: 0 !important; }
+html.xp-v033 .conversation-item :is(.conversation-name, strong, h4) { color: var(--xp-ink) !important; }
+html.xp-v033 .conversation-item :is(.conversation-preview, .conversation-time, p, small, time) { color: var(--xp-muted) !important; }
+html.xp-v033 .conversation-item.unread :is(.conversation-name, .conversation-preview, strong) { font-weight: 700 !important; color: var(--xp-ink) !important; }
+html.xp-v033 :is(.conv-unread-badge, .unread-badge) { background: var(--xp-unread) !important; color: var(--xp-on-accent) !important; border-radius: 999px !important; font-weight: 700 !important; box-shadow: none !important; }
+html.xp-v033 .msg-sidebar-tab { background: var(--xp-surface) !important; border: 1px solid var(--xp-line) !important; color: var(--xp-ink) !important; box-shadow: none !important; }
+
+html.xp-v033 #chat-panel .chat-header { background: transparent !important; background-image: none !important; border: 0 !important; border-bottom: 1px solid #1f1f1f !important; padding: 16px 72px 16px 24px !important; }
+html.xp-v033 .chat-header :is(h3, h4, .chat-header-name, strong) { color: var(--xp-ink) !important; font-size: 18px !important; font-weight: 680 !important; }
+html.xp-v033 .messages-area { background: transparent !important; padding: 20px 24px !important; }
+/* Bubbles: theirs charcoal on the left, yours light on the right. */
+html.xp-v033 .message .message-bubble {
+  background: var(--xp-surface) !important; color: var(--xp-ink) !important; border: 0 !important;
+  border-radius: 20px 20px 20px 6px !important; padding: 10px 14px !important; box-shadow: none !important;
+  font-size: 16px; line-height: 1.45; overflow-wrap: anywhere;
+}
+html.xp-v033 .message.sent .message-bubble { background: #e9ece9 !important; color: #0d0d0d !important; border-radius: 20px 20px 6px 20px !important; }
+html.xp-v033 .message.continued .message-bubble { border-radius: 20px !important; }
+html.xp-v033 .message-timestamp { color: #8a8a8a !important; font-size: 12px !important; }
+html.xp-v033 .message.unread .message-bubble { box-shadow: inset 3px 0 0 var(--xp-unread) !important; }
+/* Composer: one surface with the send action inside; stays above the keyboard. */
+html.xp-v033 .message-input-container { background: var(--xp-canvas) !important; border: 0 !important; border-top: 1px solid #1f1f1f !important; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)) !important; gap: 8px !important; align-items: flex-end !important; }
+html.xp-v033 .message-input-wrapper { flex: 1 1 auto; }
+html.xp-v033 .message-input { border-radius: var(--xp-r22) !important; padding: 12px 16px !important; font-size: 16px !important; min-height: 48px; resize: none; }
+html.xp-v033 .send-button { min-width: 72px; }
+html.xp-v033.xp-keyboard #messages-modal > .modal-content { bottom: var(--xp-kb) !important; }
+@media (max-width: 1023px) {
+  html.xp-v033 #messages-modal > .modal-content { border: 0 !important; border-radius: 0 !important; }
+}
+
+/* ================================================================ You */
+
+/* The person first: face, name, what they bring and are looking for; the
+   account (settings, connected apps, sign out) last and quieter. */
+html.xp-v033 #profile-modal .ch-profile-top { display: flex !important; flex-direction: column; gap: 24px !important; }
+html.xp-v033 #profile-modal .ch-profile-header { gap: 20px !important; align-items: center; }
+html.xp-v033 #profile-modal :is(.ch-profile-avatar-placeholder, .ch-profile-avatar, .ch-profile-header img) {
+  width: 88px !important; height: 88px !important; border-radius: 50% !important; border: 0 !important; box-shadow: none !important;
+  font-size: 28px !important; object-fit: cover;
+}
+html.xp-v033 #profile-modal .ch-profile-header-text :is(h1, h2, h3, .ch-profile-name) { font-size: clamp(26px, 3vw, 34px) !important; font-weight: 720 !important; letter-spacing: -.03em; color: var(--xp-ink) !important; }
+html.xp-v033 #profile-modal .ch-profile-header-text :is(p, span, .ch-profile-email) { color: var(--xp-muted) !important; }
+html.xp-v033 #profile-modal #btn-open-profile-editor.ch-profile-edit-action { align-self: flex-start; background: transparent !important; color: var(--xp-ink) !important; border: 1px solid var(--xp-field) !important; font-weight: 600 !important; }
+html.xp-v033 #profile-modal :is(.ch-profile-card, .ch-right-now-card, .ch-network-experiences-card) {
+  background: transparent !important; background-image: none !important; border: 0 !important; border-top: 1px solid #222 !important;
+  border-radius: 0 !important; padding: 20px 0 0 !important; box-shadow: none !important;
+}
+html.xp-v033 #profile-modal :is(.ch-profile-card-title, .ch-profile-card h3, .ch-profile-card strong:first-child, .ch-right-now-heading, .ch-network-experiences-label) {
+  color: var(--xp-ink) !important; font-size: 19px !important; font-weight: 680 !important; text-transform: none !important; letter-spacing: -.01em !important;
+}
+html.xp-v033 #profile-modal .ch-right-now-card button { background: transparent !important; color: var(--xp-ink) !important; border: 1px solid var(--xp-field) !important; border-radius: 999px !important; min-height: 44px; }
+html.xp-v033 #profile-modal .ch-your-network { display: flex !important; flex-direction: row !important; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+html.xp-v033 #profile-modal #btn-open-your-network.ch-your-network-open { min-height: 64px !important; height: auto !important; max-height: none !important; aspect-ratio: auto !important; padding: 14px 18px !important; display: flex !important; flex-direction: column; justify-content: center;
+  flex: 1 1 auto; min-width: min(100%, 240px); background: var(--xp-surface-2) !important; border: 1px solid #222 !important; border-radius: var(--xp-r18) !important; color: var(--xp-ink) !important; box-shadow: none !important; text-align: left;
+}
+html.xp-v033 #profile-modal .ch-profile-actions { border-top: 1px solid #222; padding-top: 16px; gap: 8px !important; }
+html.xp-v033 #profile-modal .ch-profile-actions button { color: var(--xp-muted) !important; }
+html.xp-v033 #profile-modal .xp-account-label { margin: 8px 0 0; font-size: 13px; color: #8a8a8a; }
+@media (min-width: 1024px) {
+  html.xp-v033 #profile-modal > .modal-content { width: min(760px, 92vw) !important; max-width: 760px !important; padding: 40px 48px !important; }
+}
+
+/* ================================================================ person / project / organization panel */
+
+html.xp-v033 #node-side-panel {
+  background: var(--xp-canvas) !important; background-image: none !important;
+  border: 0 !important; border-left: 1px solid #1f1f1f !important; box-shadow: -24px 0 80px rgba(0, 0, 0, .6) !important;
+  color: var(--xp-ink) !important; font-family: var(--xp-font);
+}
+html.xp-v033 #node-side-panel :is(h1, h2, h3) { color: var(--xp-ink) !important; text-shadow: none !important; font-family: var(--xp-font) !important; }
+html.xp-v033 #node-side-panel h2 { font-size: 26px !important; font-weight: 720 !important; letter-spacing: -.02em; }
+html.xp-v033 #node-side-panel img { border: 0 !important; box-shadow: none !important; }
+html.xp-v033 #node-side-panel .node-panel-body > div:nth-child(2) > div:first-child > :is(img, div:first-child) { border: 0 !important; box-shadow: none !important; }
+html.xp-v033 #node-side-panel .panel-section { background: transparent !important; border: 0 !important; border-top: 1px solid #1f1f1f !important; }
+html.xp-v033 #node-side-panel .panel-section-header { background: transparent !important; }
+html.xp-v033 #node-side-panel :is(.panel-section-title, .relationship-evidence-section .panel-section-inner > div:first-child) {
+  color: var(--xp-muted) !important; text-transform: none !important; letter-spacing: 0 !important; font-size: 13px !important; font-weight: 600 !important;
+}
+html.xp-v033 #node-side-panel .panel-section-content span {
+  background: transparent !important; border: 1px solid var(--xp-line) !important; color: var(--xp-ink) !important; border-radius: 999px !important;
+}
+html.xp-v033 #node-side-panel .node-panel-actions { background: var(--xp-canvas) !important; border-top: 1px solid #1f1f1f !important; box-shadow: none !important; }
+html.xp-v033 #node-side-panel .node-panel-actions button {
+  background: transparent !important; background-image: none !important; color: var(--xp-ink) !important;
+  border: 1px solid var(--xp-field) !important; border-radius: 999px !important; box-shadow: none !important; min-height: 44px; font-weight: 600 !important;
+}
+/* The first action (Message, Connect, Join…) is the one filled action. */
+html.xp-v033 #node-side-panel .node-panel-actions > div:first-child > button:first-child {
+  background: var(--xp-accent) !important; color: var(--xp-on-accent) !important; border-color: var(--xp-accent) !important; font-weight: 700 !important;
+}
+/* Destructive stays recognisable, without shouting. */
+html.xp-v033 #node-side-panel .node-panel-actions button:is([onclick*="isconnect"], [data-action*="isconnect"], [aria-label*="isconnect"]) { color: var(--xp-danger) !important; border-color: #5a3a3a !important; }
+
+/* ================================================================ Settings and confirm dialogs */
+
+html.xp-v033 #settings-modal :is(h2, h3) { color: var(--xp-ink) !important; }
+html.xp-v033 #settings-modal [class*="section-title"],
+html.xp-v033 #settings-modal h3 { color: var(--xp-muted) !important; text-transform: none !important; letter-spacing: 0 !important; font-size: 13px !important; }
+html.xp-v033 #settings-modal :is(label, .settings-row, [class*="setting-item"]) { background: transparent !important; border-color: #222 !important; box-shadow: none !important; }
+/* Settings styles itself inline: match those values. */
+html.xp-v033 #settings-modal div[aria-hidden="true"][style*="border-radius: 9px"] { display: none !important; } /* decorative icon tile */
+html.xp-v033 #settings-modal [style*="color: #00e0ff"] { color: var(--xp-muted) !important; letter-spacing: 0 !important; text-transform: none !important; font-size: 13px !important; }
+html.xp-v033 #settings-modal [style*="rgba(0,224,255"] { border-color: #262626 !important; }
+html.xp-v033 #settings-modal input[type="checkbox"] { accent-color: var(--xp-accent) !important; }
+html.xp-v033 #ds-confirm-modal :is(button) { border-radius: 999px !important; min-height: 44px; box-shadow: none !important; }
+
+/* ================================================================ identity and back controls */
+
+html.xp-v033 :is(#cd-avatar, .cd-identity-avatar, .home-avatar, .ch-profile-avatar-placeholder) {
+  background: var(--xp-surface) !important; background-image: none !important; border: 0 !important; box-shadow: none !important; color: var(--xp-ink) !important;
+}
+html.xp-v033 :is(#cd-avatar, .home-avatar, .ch-profile-avatar-placeholder) * { color: var(--xp-ink) !important; }
+html.xp-v033 .ch-profile-avatar-initials { color: var(--xp-ink) !important; }
+html.xp-v033 .home-mine-icon { background: var(--xp-surface) !important; color: var(--xp-ink) !important; border: 0 !important; }
+html.xp-v033 :is(#cd-network-back, #cd-mobile-view-map, .mobile-back-btn, #network-reflection-toggle, #network-map-back) {
+  background: transparent !important; background-image: none !important; color: var(--xp-ink) !important;
+  border: 1px solid var(--xp-field) !important; border-radius: 999px !important; box-shadow: none !important; min-height: 44px;
+}
+html.xp-v033 :is(#cd-network-back, #cd-mobile-view-map, .mobile-back-btn, #network-map-back) * { color: inherit !important; }
+html.xp-v033 #messages-container #message-input-container:is(.message-input-container, .keyboard-open) { background: var(--xp-canvas) !important; backdrop-filter: none !important; box-shadow: none !important; border-top: 1px solid #1f1f1f !important; }
+html.xp-v033 #message-input-container { border-top-color: #1f1f1f !important; background: var(--xp-canvas) !important; background-image: none !important; }
+html.xp-v033 .modal#profile-modal, html.xp-v033 .modal#messages-modal { background-image: none !important; }
+html.xp-v033 .home-attention [class*="unread"], html.xp-v033 .home-view [class*="unread"] { color: var(--xp-ink) !important; }
+
+/* ================================================================ remaining surfaces */
+
+html.xp-v033 .home-view .home-action {
+  background: transparent !important; background-image: none !important; color: var(--xp-ink) !important;
+  border: 1px solid var(--xp-field) !important; border-radius: 999px !important; box-shadow: none !important;
+}
+html.xp-v033 #synapse-filter-header { background: transparent !important; border: 0 !important; }
+html.xp-v033 #msg-sidebar :is(.conversations-header, .conv-search-bar) { background: transparent !important; background-image: none !important; }
+html.xp-v033 #node-side-panel div { border-color: #222 !important; }
+
+html.xp-v033 .network-reflection-stat :is(span, small, div) { color: var(--xp-muted) !important; }
+html.xp-v033 #udc-resource-list :is(.udc-resource-show-btn, .udc-resource-join-btn):focus-visible { outline: 2px solid var(--xp-accent) !important; outline-offset: 3px !important; }
+/* Times and day separators: readable (4.5:1), not faded. */
+html.xp-v033 #messages-area :is(.message-timestamp, .msg-date-separator, .msg-date-separator > span) { color: var(--xp-muted) !important; opacity: 1 !important; background: transparent !important; }
+
+/* ================================================================ phones */
+@media (max-width: 760px) {
+  html.xp-v033 :is(#profile-modal) > .modal-content { padding: 24px 16px !important; border-radius: 0 !important; border: 0 !important; }
+  html.xp-v033 #node-side-panel { border-left: 0 !important; border-top: 1px solid #1f1f1f !important; border-radius: 22px 22px 0 0 !important; }
+  html.xp-v033 .chat-header { padding: 12px 60px 12px 16px !important; }
+  html.xp-v033 .messages-area { padding: 16px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.xp-v033 :is(.conversation-item, .udc-resource-item, #node-side-panel) { transition: none !important; }
+}

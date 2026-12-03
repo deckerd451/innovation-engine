@@ -91,6 +91,37 @@ Focus stays where Discover puts it: if composing moves the focused element (afte
 
 Turning the presentation off puts every moved element back, and Discover's markup is then identical to what it rendered; the suite checks this.
 
+## Unified UI (2026-12-03): the whole app, same flag
+
+The presentation now covers every screen, not only Home and Discover. It is still one flag, one pilot member, and still CSS plus reversible composition in `experience-v033.js`; nothing in the legacy screens' code, data, permissions or backend changed.
+
+### Shared system (`assets/css/experience-v033-app.css`)
+
+- **Tokens:** the 0.3.3 canvas, ink, muted text, field and hairline, one accent (green), plus semantic `--xp-danger`, `--xp-warn` and `--xp-unread`. Red and amber stay where they mean something (Disconnect, delete, pending).
+- **Components:** panels and dialogs on the canvas with a hairline and no glow; 44px round close buttons; one filled button per surface (the accent) and outlined secondary buttons; inputs; round avatars (`.xp-avatar`); empty states; a 2px accent focus ring with a 3px offset.
+- **Relationship marks (`.xp-rel`):** a word plus a mark, never colour alone: *Connected* (accent, filled dot) and *Pending* (amber, dashed ring).
+
+### Screen decisions
+
+- **Discover:** tighter vertical rhythm; requirement chips are smaller and muted so the conversation leads. The two "Start it as a project" buttons are consolidated into one inside the start section, next to the proposal picks, so the selected requirements are what the single button starts with. The duplicate is hidden (`data-xp-duplicate`), not removed, so rollback restores it.
+- **Explore:** underline tabs; each person has a face, the consented photo where the member allowed it, initials otherwise; relationship marks; on desktop (≥1024px) people become a card grid that uses the width; "View profile" is a quiet link, so a row leads to the profile and then to connecting from there.
+- **Inbox:** desktop is a full-height split pane beside the navigation, phones a single pane. Received bubbles are charcoal on the left, sent are light on the right; timestamps and day separators are readable (4.5:1); unread uses the accent; the composer stays on the canvas, above the bottom bar, and on the keyboard when typing.
+- **You:** person first: who they are, what they're looking for right now, what they bring and like, then their network; editing is an outlined action; connected apps and settings sit under an "Account" heading at the end.
+- **Person panel, Settings:** neutral canvas; one filled action (Message / Save); Disconnect in the danger colour.
+- **Network and map:** the decorative node glow and filters are removed; current-user, recommended and focused nodes are told apart by stroke, not glow; filter chips match the shared chips.
+- **Back and identity controls:** outlined, consistent.
+
+### The one new read
+
+Explore avatars need the photo fields the list doesn't load. `experience-v033.js` makes one read, `community` → `id, user_id, name, image_url, photo_visible, photo_consent_at, avatar_storage_path`, for at most 200 listed ids, through the signed-in client (so RLS applies), and shows a photo only through the existing `window.profilePhotoUrl(person)` policy (consent, yourself, or an admin). `test-experience-css.js` enforces that this is the only read, with exactly these columns, and that nothing writes, calls RPCs, functions or channels, or uses storage.
+
+### Limits
+
+- **Map canvas:** the D3 map doesn't render against the test fixtures, so its changes (no glow, strokes, chips) are verified by CSS only. Check it on the live site.
+- **Project and organization details, notifications:** restyled through the shared panel, chip and button rules; the fixtures have no data for a full project detail or notification list, so they aren't screenshotted.
+- **Home:** the hierarchy changes are the 0.3.3 ones plus the shared components; no new structure.
+- **Fixture names** like "Dana (fixture)" give odd initials in screenshots ("D("); real names don't.
+
 ## Flag and rollback
 
 ```html
@@ -100,15 +131,17 @@ Turning the presentation off puts every moved element back, and Discover's marku
 - **On:** only for signed-in members whose community id is listed. The current pilot lists one community profile ID; all other members remain off. A missing flag, `enabled: true`, or no signed-in profile all mean off.
 - **Rollback:**
   - set `members: []` or delete the flag line, then redeploy and reload;
-  - or remove the two `experience-v033` tags from `index.html`.
+  - or remove the three `experience-v033` tags (two stylesheets, one script) from `index.html`.
 - **Live check:** `ExperiencePresentation.apply()` re-reads the flag at once. Turning it off removes every class, attribute and element it added.
 
 ## Files
 
-- `assets/css/experience-v033.css`: every rule is scoped to `html.xp-v033`.
+- `assets/css/experience-v033.css`: Home and Discover; every rule is scoped to `html.xp-v033`.
+- `assets/css/experience-v033-app.css`: the shared system and every other screen; also scoped.
 - `assets/js/experience-v033.js`: the flag, class, typographic symbols, context disclosure, clearance and focus handling.
 - `index.html`: the flag (off), plus one stylesheet and one script, at the end of `<body>`.
 - `scripts/tests/browser/run-experience.mjs` and its CI step.
+- `scripts/tests/browser/run-unified-ui.mjs`: the whole-app suite.
 - This document.
 
 ## Automated evidence
@@ -143,6 +176,17 @@ Turning the presentation off puts every moved element back, and Discover's marku
 - **Axe:** WCAG 2.2 AA on the results screen finds nothing new and no contrast failures.
 - **Helpers:** the keyboard-inset and symbol helpers.
 
+`node scripts/tests/browser/run-unified-ui.mjs` runs 129 checks at 320, 390, 768 and 1440px on the parity fixtures (20 conversations, people you met, an organization). `UI_SHOTS=1` also saves flag-off ("before") and flag-on ("after") screenshots of every screen at every width. At each width:
+
+- **Off:** off by default; Explore has no presentation elements.
+- **On:** no legacy navy, cyan or purple on Home, Explore (all five tabs), Network, Inbox (also while typing), You, Settings and the person panel; no sideways overflow.
+- **Explore:** every person has a face hidden from assistive technology; a photo only for the consenting member, initials otherwise; connected and pending marked; at least two card columns on desktop; keyboard focus shows the accent ring.
+- **Inbox:** fills its space on desktop; the composer sits above the bottom bar on phones; sent and received bubbles are on opposite sides with different colours; sending still works; controls are at least 44px.
+- **You:** the order header → right now → cards → network → Account → apps → actions; Edit is not filled.
+- **Settings and person panel:** exactly one filled action; panel actions at least 44px.
+- **Axe:** WCAG 2.2 AA finds nothing on Explore, Inbox or You that isn't also there with the flag off.
+- **Rollback:** turning it off restores You's markup byte for byte and leaves no presentation element anywhere.
+
 ## Needs testing on real devices (owner)
 
 Headless Chrome can't open a native keyboard or run a screen reader. Turn the flag on for your own account on a preview build, and on each device check the following.
@@ -163,11 +207,13 @@ Headless Chrome can't open a native keyboard or run a screen reader. Turn the fl
 5. **Text size:**
    - iOS Larger Text at its largest, and browser zoom at 200%: text wraps, nothing is truncated, and no sideways scrolling.
 6. **Desktop keyboard only:** Tab through Explore and Discover. The focus ring is always visible and never hidden under a sticky header.
-7. **Your judgement:** the visual match to the 0.3.3 reference, especially the Explore rail, which keeps some cyan accents inside its cards (see below).
+7. **Inbox on a phone:** open a conversation, type: the composer sits on the keyboard, the bottom bar steps aside and comes back after you close the keyboard.
+8. **Network map (live data):** no glow; you, recommended and focused people are distinguishable; tap a person, then Message.
+9. **Explore photos:** members who consented show their photo; others show initials.
+10. **Your judgement:** the visual match to the 0.3.3 reference.
 
 ## Known limits (left out on purpose)
 
-- **Explore rail cards:** the cards inside the desktop rail ("Try this together", "Signals") keep their own cyan accents. Restyling them belongs with step 2.
-- **Elsewhere:** Inbox, You, profile, project and onboarding screens are unchanged.
-- **Layout:** no photography, and no new layout or bottom composer dock. The existing composer stays where it is, with clearance handled as described above.
+- **Onboarding** is unchanged.
+- **Layout:** no new bottom composer dock. The existing composer stays where it is, with clearance handled as described above.
 - **Experience Lab features:** the possibility/convergence, plan review, learning and community insight components from the lab are steps 3–4 and are not included.

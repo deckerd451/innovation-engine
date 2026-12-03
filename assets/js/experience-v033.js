@@ -407,8 +407,17 @@
     // project", which refers to "what you tick below".
     const past = within(body, '[data-dsc-external]');
     const proposal = way('proposal');
-    if (proposal) proposal.classList.add('xp-way-promoted');
-    arrange(body, [team, past, ...explore, hero, proposal, more, row]);
+    arrange(body, [team, past, ...explore, hero, more, row]);
+    // One "Start it as a project": the proposal picks ("what you tick
+    // below") sit right under it, inside the same section; the second,
+    // identical start button is set aside (same action, still in the DOM).
+    if (proposal) {
+      proposal.classList.add('xp-way-promoted');
+      if (proposal.parentNode !== hero) place(proposal, hero, null);
+      proposal.querySelectorAll('[data-dsc-start-project]').forEach(btn => {
+        if (!btn.hasAttribute('data-xp-duplicate')) { btn.setAttribute('data-xp-duplicate', ''); btn.hidden = true; }
+      });
+    }
     if (gaps) place(gaps, more, null);
     if (ways) place(ways, more, null);
     // Keep "what's missing" before the other ways in.
@@ -467,9 +476,116 @@
     moves = moves.filter(m => m.anchor.isConnected || m.node.isConnected);
   }
 
+  // ---------------------------------------------------------------- the rest of the app
+
+  const photoCache = new Map();   // community id -> photo URL or '' (none allowed)
+  let photoQuery = null;
+
+  // Photos for the people rows on screen, under the app's own photo policy
+  // (window.profilePhotoUrl / shouldHideProfilePhoto): only members who
+  // opted in with recorded consent, or yourself. Otherwise initials.
+  async function loadPhotos(ids) {
+    const want = ids.filter(id => id && !photoCache.has(id));
+    if (!want.length || photoQuery || !window.supabase?.from || typeof window.profilePhotoUrl !== 'function') return;
+    want.forEach(id => photoCache.set(id, ''));
+    try {
+      photoQuery = window.supabase.from('community')
+        .select('id, user_id, name, image_url, photo_visible, photo_consent_at, avatar_storage_path')
+        .in('id', want.slice(0, 200));
+      const { data } = await photoQuery;
+      for (const person of data || []) {
+        try { await window.refreshProfilePhotoUrl?.(person); } catch (_) { /* fails closed */ }
+        photoCache.set(person.id, window.profilePhotoUrl(person) || '');
+      }
+    } catch (_) { /* initials stay */ } finally { photoQuery = null; }
+    schedule();
+  }
+
+  function avatarFor(row, name, id) {
+    let avatar = row.querySelector(':scope > .xp-avatar');
+    if (!avatar) {
+      avatar = created('span', 'xp-avatar', { 'aria-hidden': 'true' });
+      // Initials from the words that start with a letter ("Dana (fixture)" → "DF", not "D(").
+      const words = String(name).split(/\s+/).map(w => w.replace(/^[^\p{L}]+/u, '')).filter(Boolean);
+      avatar.textContent = (words.length ? words.slice(0, 2).map(w => w[0]).join('') : (window.profileInitials?.({ name }) || '?')).toUpperCase();
+      row.prepend(avatar);
+    }
+    const url = photoCache.get(id);
+    if (url && !avatar.querySelector('img')) {
+      const img = document.createElement('img');
+      img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
+      img.addEventListener('error', () => img.remove());
+      img.src = url;
+      avatar.textContent = '';
+      avatar.append(img);
+    }
+  }
+
+  function enhanceExplore() {
+    const list = document.getElementById('udc-resource-list');
+    if (!list) return;
+    const activeTab = document.querySelector('#udc-resource-tabs .udc-resource-tab.active, #udc-resource-tabs [aria-selected="true"]');
+    const people = !activeTab || /people/i.test(activeTab.id || activeTab.dataset.resource || activeTab.textContent);
+    const kind = people && list.querySelector('.udc-resource-show-btn[aria-label^="View profile"]') ? 'people' : 'other';
+    if (list.dataset.xpKind !== kind) list.dataset.xpKind = kind;
+    if (kind !== 'people') return;
+    const ids = [];
+    list.querySelectorAll('.udc-resource-item[data-id]').forEach(row => {
+      const id = row.dataset.id;
+      const name = row.querySelector('.udc-resource-name')?.textContent.trim() || '';
+      ids.push(id);
+      avatarFor(row, name, id);
+      // Relationship: a mark plus words, never colour alone.
+      const meta = row.querySelector('.udc-resource-meta');
+      const rel = row.classList.contains('pending') || /request/i.test(meta?.textContent || '') ? 'pending'
+        : /connected|direct connection/i.test(meta?.textContent || '') ? 'connected' : '';
+      if (meta && rel && meta.dataset.rel !== rel) { meta.dataset.rel = rel; meta.classList.add('xp-rel'); }
+    });
+    loadPhotos(ids);
+  }
+
+  // You: the person first, then what they bring and look for, their
+  // network, and the account (connected apps, settings, sign out) last.
+  function enhanceYou() {
+    const top = document.querySelector('#profile-modal .ch-profile-top');
+    if (!top) return;
+    const pick = sel => top.querySelector(`:scope > ${sel}`);
+    const header = pick('.ch-profile-header');
+    const edit = pick('.ch-profile-edit-action');
+    const rightNow = pick('.ch-right-now-card');
+    const cards = pick('.ch-profile-cards');
+    const network = pick('.ch-your-network');
+    const apps = pick('.ch-network-experiences-card');
+    const actions = pick('.ch-profile-actions');
+    let label = pick('.xp-account-label');
+    if (!label && (apps || actions)) { label = created('h2', 'xp-account-label'); label.textContent = 'Account'; top.append(label); }
+    const known = [header, edit, rightNow, cards, network, label, apps, actions];
+    const others = [...top.children].filter(el => !known.includes(el));
+    arrange(top, [header, edit, rightNow, cards, ...others, network, label, apps, actions]);
+  }
+
+  function enhanceApp() {
+    measureNav();
+    enhanceExplore();
+    enhanceYou();
+  }
+
+  function measureNav() {
+    const nav = document.getElementById('app-nav');
+    const r = nav?.getBoundingClientRect();
+    const w = r && r.height > r.width ? Math.round(r.width) : 0;
+    root.style.setProperty('--xp-desktop-nav-w', `${w}px`);
+  }
+
+  function enhanceAll() {
+    enhanceDiscover();
+    if (!root.classList.contains(CLASS) || !observer) return;
+    try { enhanceApp(); } catch (_) { /* presentation only: never break the page */ }
+  }
+
   function schedule() {
     if (!root.classList.contains(CLASS) || !observer || frame) return;
-    frame = requestAnimationFrame(enhanceDiscover);
+    frame = requestAnimationFrame(enhanceAll);
   }
 
   // ---------------------------------------------------------------- on / off
@@ -512,6 +628,10 @@
     root.classList.remove('xp-keyboard');
     undoMoves();
     document.querySelectorAll('[data-xp]').forEach(el => el.remove());
+    document.querySelectorAll('[data-xp-duplicate]').forEach(el => { el.hidden = false; el.removeAttribute('data-xp-duplicate'); });
+    document.querySelectorAll('[data-xp-kind]').forEach(el => el.removeAttribute('data-xp-kind'));
+    document.querySelectorAll('.xp-rel').forEach(el => { el.classList.remove('xp-rel'); delete el.dataset.rel; });
+    root.style.removeProperty('--xp-desktop-nav-w');
     document.querySelectorAll('[data-xp-limited]').forEach(el => { el.classList.remove('xp-limited', 'xp-open'); delete el.dataset.xpLimited; });
     document.querySelectorAll('.xp-way-promoted').forEach(el => el.classList.remove('xp-way-promoted'));
     document.querySelectorAll('[data-xp-level]').forEach(el => { el.removeAttribute('aria-level'); delete el.dataset.xpLevel; });
