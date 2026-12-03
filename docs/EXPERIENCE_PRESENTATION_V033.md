@@ -45,7 +45,7 @@ This is step 1 of the Experience Lab 0.3.3 handoff: the approved visual system o
   - Field and chip boundaries use `#6E6E6E`, which is at least 3:1 against the canvas, the surfaces and the field background (WCAG 1.4.11). Selected chips also get an accent tint and bold text, so the state isn't shown by colour alone.
 - **Focus restoration:** when the member closes Discover themselves (× or Escape) and focus would fall to the page, it returns to the control they were on, such as the Home composer. On touch screens it goes to that form's button rather than the text field, so the keyboard doesn't open. When a Discover action opens a profile or panel instead, focus is left there, never sent behind it. With the presentation off, production loses focus to `<body>` there. That's a WCAG 2.4.3 issue; this PR fixes it when the presentation is on. A `discover.js` fix can follow #472.
 
-It adds no data paths, API or model calls, storage, telemetry or network requests, and no imagery.
+It adds no data paths, API or model calls, storage, telemetry or network requests, and no imagery. (The unified UI below adds one read for Explore photos; see "The one new read".)
 
 ## Correction 2 (2026-12-03): Discover composed like the Experience Lab
 
@@ -113,7 +113,18 @@ The presentation now covers every screen, not only Home and Discover. It is stil
 
 ### The one new read
 
-Explore avatars need the photo fields the list doesn't load. `experience-v033.js` makes one read, `community` → `id, user_id, name, image_url, photo_visible, photo_consent_at, avatar_storage_path`, for at most 200 listed ids, through the signed-in client (so RLS applies), and shows a photo only through the existing `window.profilePhotoUrl(person)` policy (consent, yourself, or an admin). `test-experience-css.js` enforces that this is the only read, with exactly these columns, and that nothing writes, calls RPCs, functions or channels, or uses storage.
+Explore avatars need the photo fields the list doesn't load. `experience-v033.js` makes one read, `community` → `id, user_id, image_url, photo_visible, photo_consent_at, avatar_storage_path` (no names), for at most 200 ids at a time of the rows on screen, through the signed-in client (so RLS applies).
+
+It then applies the existing photo policy first (`window.shouldHideProfilePhoto`: consent with a recorded date, yourself, or an admin). Only for members that policy allows, and only if their avatar is in the private bucket, it calls the existing `window.refreshProfilePhotoUrl`, which asks Storage for a one-hour signed URL. This is the same way the profile panel shows a private avatar today. It runs six at a time and never for a member the policy hides. Photos are shown only through `window.profilePhotoUrl(person)`.
+
+The decisions are cached for 55 minutes, cleared when the presentation stops (they depend on who is viewing), and a reply that arrives after it stops is dropped. A photo that fails to load falls back to initials and isn't retried. A failed read waits 60 seconds before trying again.
+
+`test-experience-css.js` enforces several things:
+- this is the only read, with exactly these columns;
+- there are no direct Storage calls;
+- signing happens in one place, after the policy filter;
+- the cache is cleared on stop;
+- nothing writes, or calls RPCs, functions or channels.
 
 ### Limits
 
@@ -146,7 +157,7 @@ Explore avatars need the photo fields the list doesn't load. `experience-v033.js
 
 ## Automated evidence
 
-`scripts/tests/test-experience-css.js` runs as part of `npm test`. It checks that every one of the stylesheet's selectors, inside `@media` too, is scoped to `html.xp-v033`. It also checks that the script makes no requests and uses no storage, and that the production allowlist contains only the single approved pilot member.
+`scripts/tests/test-experience-css.js` runs as part of `npm test`. It checks that every one of the stylesheet's selectors, inside `@media` too, is scoped to `html.xp-v033`. It also checks that the script's only request is the photo read above (plus signed URLs for policy-allowed private avatars), that it uses no browser storage, and that the production allowlist contains only the single approved pilot member.
 
 `node scripts/tests/browser/run-experience.mjs` runs 93 checks at 390, 320 and 1440px in headless Chrome, against the synthetic community. Screenshots are saved to `$TMPDIR/ie-experience`. The checks cover:
 
@@ -176,7 +187,7 @@ Explore avatars need the photo fields the list doesn't load. `experience-v033.js
 - **Axe:** WCAG 2.2 AA on the results screen finds nothing new and no contrast failures.
 - **Helpers:** the keyboard-inset and symbol helpers.
 
-`node scripts/tests/browser/run-unified-ui.mjs` runs 129 checks at 320, 390, 768 and 1440px on the parity fixtures (20 conversations, people you met, an organization). `UI_SHOTS=1` also saves flag-off ("before") and flag-on ("after") screenshots of every screen at every width. At each width:
+`node scripts/tests/browser/run-unified-ui.mjs` runs 145 checks at 320, 390, 768 and 1440px on the parity fixtures (20 conversations, people you met, an organization). `UI_SHOTS=1` also saves flag-off ("before") and flag-on ("after") screenshots of every screen at every width. At each width:
 
 - **Off:** off by default; Explore has no presentation elements.
 - **On:** no legacy navy, cyan or purple on Home, Explore (all five tabs), Network, Inbox (also while typing), You, Settings and the person panel; no sideways overflow.
@@ -185,7 +196,11 @@ Explore avatars need the photo fields the list doesn't load. `experience-v033.js
 - **You:** the order header → right now → cards → network → Account → apps → actions; Edit is not filled.
 - **Settings and person panel:** exactly one filled action; panel actions at least 44px.
 - **Axe:** WCAG 2.2 AA finds nothing on Explore, Inbox or You that isn't also there with the flag off.
-- **Rollback:** turning it off restores You's markup byte for byte and leaves no presentation element anywhere.
+- **Rollback, in place (no re-render between snapshots):** You's markup and Explore's rows return byte for byte, and nothing is left behind.
+- **Photos:**
+  - a failing photo falls back to initials and isn't requested again;
+  - a reply that arrives after turning off adds nothing, and leaves no photo decision for the next viewer.
+- **Delete in Inbox:** a 44px hit area that grows away from the message, never over its text, in the danger colour.
 
 ## Needs testing on real devices (owner)
 

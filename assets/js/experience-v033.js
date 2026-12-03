@@ -506,7 +506,10 @@
       if (gen !== photoGen) return;
       if (error) { photoRetryAt = Date.now() + 60000; return; }
       const allowed = (data || []).filter(person => !window.shouldHideProfilePhoto(person));
-      await Promise.all(allowed.map(person => Promise.resolve(window.refreshProfilePhotoUrl?.(person, SIGNED_TTL)).catch(() => {})));
+      // Six at a time (an admin may be allowed every photo).
+      for (let i = 0; i < allowed.length && gen === photoGen; i += 6) {
+        await Promise.all(allowed.slice(i, i + 6).map(person => Promise.resolve(window.refreshProfilePhotoUrl?.(person, SIGNED_TTL)).catch(() => {})));
+      }
       if (gen !== photoGen) return;
       const until = Date.now() + (SIGNED_TTL - 300) * 1000;
       want.forEach(id => photoCache.set(id, { url: '', until }));
@@ -599,8 +602,13 @@
     arrange(top, [header, edit, rightNow, cards, ...others, network, label, apps, actions]);
   }
 
+  let navShown = null;
   function enhanceApp() {
     moves = moves.filter(m => m.anchor.isConnected || m.node.isConnected);
+    // Re-measure when the navigation appears or disappears (not on every change).
+    const nav = document.getElementById('app-nav');
+    const shown = !!nav && !nav.hidden && !!nav.getClientRects().length;
+    if (shown !== navShown) { navShown = shown; measureNav(); }
     enhanceExplore();
     enhanceYou();
   }
@@ -667,7 +675,7 @@
     document.querySelectorAll('[data-xp-kind]').forEach(el => el.removeAttribute('data-xp-kind'));
     document.querySelectorAll('.xp-rel').forEach(el => { el.classList.remove('xp-rel'); delete el.dataset.rel; });
     root.style.removeProperty('--xp-desktop-nav-w');
-    photoGen += 1; photoQuery = null; photoRetryAt = 0; photoCache.clear();
+    photoGen += 1; photoQuery = null; photoRetryAt = 0; photoCache.clear(); navShown = null;
     document.querySelectorAll('[data-xp-limited]').forEach(el => { el.classList.remove('xp-limited', 'xp-open'); delete el.dataset.xpLimited; });
     document.querySelectorAll('.xp-way-promoted').forEach(el => el.classList.remove('xp-way-promoted'));
     document.querySelectorAll('[data-xp-level]').forEach(el => { el.removeAttribute('aria-level'); delete el.dataset.xpLevel; });

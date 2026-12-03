@@ -67,7 +67,7 @@ assert.match(js, /\.select\('id, user_id, image_url, photo_visible, photo_consen
 assert.ok(!/\.storage\b/.test(js), 'no direct storage calls');
 const refreshes = js.match(/refreshProfilePhotoUrl\?\.\(/g) || [];
 assert.equal(refreshes.length, 1, 'one place signs private avatars');
-assert.match(js, /const allowed = \(data \|\| \[\]\)\.filter\(person => !window\.shouldHideProfilePhoto\(person\)\);\s*await Promise\.all\(allowed\.map\(person => Promise\.resolve\(window\.refreshProfilePhotoUrl\?\.\(/, 'signing only for members the policy allows');
+assert.match(js, /const allowed = \(data \|\| \[\]\)\.filter\(person => !window\.shouldHideProfilePhoto\(person\)\);\s*[\s\S]{0,200}?await Promise\.all\(allowed\.slice\(i, i \+ 6\)\.map\(person => Promise\.resolve\(window\.refreshProfilePhotoUrl\?\.\(/, 'signing only for members the policy allows');
 assert.match(js, /photoCache\.clear\(\)/, 'photo decisions are dropped on stop (they depend on the viewer)');
 assert.match(js, /window\.profilePhotoUrl\(person\)/, 'photos only through the app\'s photo policy');
 const html = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8');

@@ -235,7 +235,10 @@ html.xp-v033 .message .msg-delete-btn {
   font-size: 13px !important; line-height: 1 !important; border-radius: 50% !important; overflow: visible !important;
   background: var(--xp-surface) !important; color: var(--xp-danger) !important; border: 1px solid var(--xp-danger) !important; box-shadow: none !important;
 }
-html.xp-v033 .message .msg-delete-btn::before { content: ""; position: absolute; inset: -11px; border-radius: 50%; }
+/* The extra hit area grows outward (up and right, away from the bubble), so
+   a tap on the message never lands on Delete: it never reaches past the
+   button's own left or bottom edge. */
+html.xp-v033 .message .msg-delete-btn::before { content: ""; position: absolute; inset: auto; top: -23px; right: -23px; width: 44px; height: 44px; }
 html.xp-v033 .conversations-sidebar,
 html.xp-v033 .chat-panel { background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
 html.xp-v033 .conversations-sidebar { border-right: 1px solid #1f1f1f !important; }

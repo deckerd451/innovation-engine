@@ -600,10 +600,14 @@ try {
       if (!b) return { none: true };
       const r = b.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       const hits = [[-20, 0], [20, 0], [0, -20], [0, 20]].map(([dx, dy]) => document.elementFromPoint(cx + dx, cy + dy) === b);
-      return { hits, colour: getComputedStyle(b).color };
+      // A tap on the bubble's own corner, inside the text, is not Delete.
+      const bubble = b.closest('.message-bubble').getBoundingClientRect();
+      const inside = document.elementFromPoint(bubble.right - 15, bubble.top + 15);
+      return { hits, colour: getComputedStyle(b).color, insideIsDelete: inside === b || !!inside?.closest?.('.msg-delete-btn') };
     });
-    check(!del.none && del.hits.every(Boolean) && del.colour === 'rgb(242, 184, 181)',
-      `${name}: delete keeps a 44px hit area and its danger colour`, JSON.stringify(del));
+    const hitsOut = del.hits && [del.hits[1], del.hits[2]].every(Boolean); // right and up: away from the bubble
+    check(!del.none && hitsOut && !del.insideIsDelete && del.colour === 'rgb(242, 184, 181)',
+      `${name}: delete has a 44px hit area that grows away from the message, never over its text, in the danger colour`, JSON.stringify(del));
     await sleep(1200); // messages fade in
     bad = await legacy('#messages-modal');
     check(!bad.length, `${name}: Inbox keeps the palette while typing`, JSON.stringify(bad));
@@ -706,6 +710,20 @@ try {
     const late = await evaluate(`document.querySelectorAll('.xp-avatar, [data-xp]').length`);
     await callInPage(function () { window.supabase.from = window.__xpFrom; delete window.__xpFrom; return true; });
     check(late === 0, `${name}: a photo read that answers after turning off adds nothing`, String(late));
+    // ...and leaves no photo decision behind for whoever turns it on next
+    // (another viewer): the stale reply arrived while off, above.
+    await callInPage(function () {
+      window.__xpPolicy = [window.shouldHideProfilePhoto, window.profilePhotoUrl];
+      window.shouldHideProfilePhoto = () => true; window.profilePhotoUrl = () => null;
+      return true;
+    });
+    await setFlag(true);
+    await waitFor(`document.querySelectorAll('#udc-resource-list .xp-avatar').length >= 5`, 'faces', 6000);
+    await sleep(800);
+    const stale = await evaluate(`document.querySelectorAll('#udc-resource-list .xp-avatar img').length`);
+    await setFlag(false);
+    await callInPage(function () { [window.shouldHideProfilePhoto, window.profilePhotoUrl] = window.__xpPolicy; delete window.__xpPolicy; return true; });
+    check(stale === 0, `${name}: a late reply leaves no photo decisions for the next viewer`, String(stale));
     await go('home');
   }
 } catch (error) {
