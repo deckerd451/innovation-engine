@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 1,
+  "source": "CharlestonHacks Devpost galleries (Innovation Engine 2025, HarborHack 2026)",
+  "authorizedBy": "Doug Hamilton",
+  "authorizedAt": "2026-12-03",
+  "basis": "Public Devpost gallery submissions to CharlestonHacks-run hackathons, shown with a link back to each project page.",
+  "scope": "production",
+  "records": {
+    "devpost:https://innovation-engine.devpost.com/submissions/681322-sc-innovation-hub": {
+      "title": "SC Innovation Hub",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ]
+    },
+    "devpost:https://innovation-engine.devpost.com/submissions/691078-innovation-engine": {
+      "title": "Innovation Engine",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ],
+      "recommend": false,
+      "contextReason": "Shares the name of the Innovation Engine platform: shown as context, never as a competing recommendation"
+    },
+    "devpost:https://innovation-engine.devpost.com/submissions/719893-build-carolina-graduate-showcase": {
+      "title": "Build Carolina Graduate Showcase",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ]
+    },
+    "devpost:https://innovation-engine.devpost.com/submissions/720674-volunteerfinder-charleston-parks-conservancy": {
+      "title": "VolunteerFinder (Charleston Parks Conservancy)",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ]
+    },
+    "devpost:https://innovation-engine.devpost.com/submissions/726550-social-connection-web-app": {
+      "title": "Social Connection web app",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ]
+    },
+    "devpost:https://harborhack-2026.devpost.com/submissions/1258634-milly-bays": {
+      "title": "Milly Bays",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ]
+    },
+    "devpost:https://harborhack-2026.devpost.com/submissions/1258635-disastermaps": {
+      "title": "DisasterMaps",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ]
+    },
+    "devpost:https://harborhack-2026.devpost.com/submissions/1258636-kinetech-ai": {
+      "title": "Kinetech AI",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ]
+    },
+    "devpost:https://harborhack-2026.devpost.com/submissions/1258668-hydra": {
+      "title": "Hydra",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ]
+    },
+    "devpost:https://harborhack-2026.devpost.com/submissions/1259959-positive-pairry": {
+      "title": "Positive pAIrry",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ]
+    },
+    "devpost:https://harborhack-2026.devpost.com/submissions/1263820-unclaimed-ai": {
+      "title": "Unclaimed.ai",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ]
+    },
+    "devpost:https://harborhack-2026.devpost.com/submissions/1263865-kite": {
+      "title": "Kite",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ]
+    },
+    "devpost:https://harborhack-2026.devpost.com/submissions/1263971-second-seating": {
+      "title": "Second Seating",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ]
+    },
+    "devpost:https://harborhack-2026.devpost.com/submissions/1264235-sloppy-or-not-gituationship": {
+      "title": "Sloppy Or Not & Gituationship",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ]
+    },
+    "devpost:https://harborhack-2026.devpost.com/submissions/1264257-habor": {
+      "title": "HABOR",
+      "reuse": true,
+      "aiProcessing": false,
+      "fields": [
+        "title",
+        "summary",
+        "builtWith"
+      ]
+    }
+  }
+}

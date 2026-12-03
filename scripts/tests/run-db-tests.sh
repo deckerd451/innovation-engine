@@ -285,6 +285,22 @@ for f in scripts/tests/fixtures/supabase-minimal-bootstrap.sql scripts/tests/hpo
 done
 echo "   ok (including rollback)"
 
+echo "Collaboration outcome workflow, both participants (real HPOE functions -> real brief engine)"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_hpoe_journey" >/dev/null
+HJ=("${PSQL[@]}" -d ie_hpoe_journey)
+for f in scripts/tests/fixtures/supabase-minimal-bootstrap.sql scripts/tests/hpoe-collaboration-bootstrap.sql supabase/sql/migrations/20261128_hpoe_collaboration.sql supabase/sql/migrations/20261201_hpoe_reusable_outcomes.sql supabase/sql/migrations/20261202_hpoe_outcome_transfer.sql supabase/sql/migrations/20261203_hpoe_follow_on_invitation.sql supabase/sql/migrations/20261204_hpoe_discovery_inputs.sql supabase/sql/migrations/20261205_hpoe_experience_foundation.sql; do
+  "${HJ[@]}" -f "$ROOT/$f" >/dev/null
+done
+# The functions under test are the ones production runs: their source
+# (whitespace-normalized) matches production's, read-only, on 2026-11-30.
+hj_sources="$("${HJ[@]}" -At -c "SELECT string_agg(p.proname || ':' || md5(regexp_replace(p.prosrc, '\s+', ' ', 'g')), ' ' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('hpoe_advance', 'hpoe_change_reusable_outcome', 'hpoe_invite', 'hpoe_my_collaborations', 'hpoe_my_reusable_outcomes', 'hpoe_status')")"
+hj_production="hpoe_advance:a666825735a112b507182086d6c38c70 hpoe_change_reusable_outcome:6e802b2e1b826fc2ed32f34f93e4062c hpoe_invite:b43650696e3c7164b28d03aa0220d8ce hpoe_my_collaborations:88dcd7493fe652e541985c067f5843a4 hpoe_my_reusable_outcomes:00b7b3d19cd6eedea4b0bd54d15d37b2 hpoe_status:23e4651966f5a31d6e2381e1f68cfb87"
+[ "$hj_sources" = "$hj_production" ] || { echo "   FAIL: HPOE functions differ from production"; echo "   here:       $hj_sources"; echo "   production: $hj_production"; exit 1; }
+hj_snapshots="$WORK/hpoe-outcome-journey.json"
+"${HJ[@]}" -At -v snapshot_file="$hj_snapshots" -f "$ROOT/scripts/tests/hpoe-outcome-journey-db.sql" >/dev/null
+node "$ROOT/scripts/tests/hpoe-outcome-journey-check.js" "$hj_snapshots" | sed 's/^/   /'
+echo "   ok (server refuses: self-acceptance, outsiders, outcomes before joint confirmation, self-confirmation, reuse before confirmation, a second outcome, stale and withdrawn proposals, a mismatched account)"
+
 echo "HPOE synthetic inference quota"
 "${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_hpoe_quota" >/dev/null
 for f in scripts/tests/fixtures/supabase-minimal-bootstrap.sql scripts/tests/hpoe-collaboration-bootstrap.sql supabase/sql/migrations/20261128_hpoe_collaboration.sql supabase/sql/migrations/20261129_hpoe_generative_limits.sql scripts/tests/hpoe-generation-db.sql; do
@@ -328,3 +344,13 @@ done
 [[ "$("${QUOTA_PSQL[@]}" -c "SET ROLE service_role; SELECT public.hpoe_reserve_generation('${quota_actors[1]}')")" == f ]]
 "${QUOTA_PSQL[@]}" -f "$ROOT/supabase/sql/rollback/20261129_hpoe_generative_limits_rollback.sql" >/dev/null
 echo "   ok (including concurrent reservations and rollback)"
+
+
+echo "Explicitly published community-need feed"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_public_needs" >/dev/null
+PN=( "${PSQL[@]}" -d ie_public_needs )
+"${PN[@]}" -f "$ROOT/scripts/tests/fixtures/public-community-needs-bootstrap.sql" >/dev/null
+"${PN[@]}" -f "$ROOT/supabase/sql/migrations/20261201_public_community_needs.sql" >/dev/null
+"${PN[@]}" -f "$ROOT/scripts/tests/public-community-needs-db.sql" >/dev/null
+"${PN[@]}" -f "$ROOT/supabase/sql/rollback/20261201_public_community_needs_rollback.sql" >/dev/null
+echo "   ok (owner-only drafts, explicit publication, public-field allowlist, expiry, withdrawal and rollback)"
