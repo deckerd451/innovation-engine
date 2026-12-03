@@ -687,7 +687,6 @@ async function scrollToReach(selector, mode) {
     last = now;
     if (still >= 4) break;
   }
-  if (process.env.PARITY_DEBUG && !last.ok) console.log('  DEBUG reach', selector, mode, JSON.stringify(await scrollPoint(selector, false)), await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); const chain = []; for (let a = el; a && chain.length < 10; a = a.parentElement) { const cs = getComputedStyle(a); chain.push((a.id || a.className || a.tagName).toString().slice(0, 30) + ':' + cs.overflowY + ':' + a.scrollHeight + '/' + a.clientHeight); } return chain.join(' > '); })()`));
   return { ok: last.ok, scrolled: first.top !== last.top, navStill: first.navTop === last.navTop, first, last };
 }
 
