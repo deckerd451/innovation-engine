@@ -696,6 +696,25 @@ try {
     o = await discover('Write a fantasy novel'); o = await toWays();
     check(!(await pastSection()) && JSON.parse(await evaluate('JSON.stringify(window.DiscoverExternalPilot.report())')).searches === searchesBefore + 1, `${name}: an unrelated idea shows no past projects`);
     await click('[data-dsc-close]');
+    // Editorial presentation (0.3.4) with the published file: each past
+    // project is an image-led card whose photo is labelled illustrative.
+    externalFile = JSON.parse(fs.readFileSync(path.join(root, 'data/external-knowledge.json'), 'utf8'));
+    await evaluate(`window.DiscoverExternalPilot.refresh(); window.ExperiencePresentationV033 = { members: ['${me}'] }; window.ExperiencePresentation?.apply(); true`);
+    o = await discover('Coordinate disaster relief supplies and emergency messages after a hurricane'); o = await toWays();
+    await waitFor(`document.querySelector('.dsc-overlay .dsc-past > .xp-art img')`, 'past-project photos', 5000).catch(() => {});
+    const editorial = await callInPage(function () {
+      const items = [...document.querySelectorAll('.dsc-overlay .dsc-past')];
+      return { items: items.length, titles: items.map(i => i.querySelector('strong')?.textContent),
+        labelled: items.filter(i => /^Illustrative photo, not of this (project|organization|opportunity) · /.test(i.querySelector(':scope > .xp-art figcaption')?.textContent || '') && i.querySelector(':scope > .xp-art img')?.getAttribute('alt') === ''
+          && window.EditorialPhotos.PHOTOS.find(p => p.id === i.querySelector(':scope > .xp-art').dataset.xpPhoto)?.people === false).length };
+    });
+    check(editorial.items >= 1 && editorial.labelled === editorial.items, `${name}: with the presentation, past projects are image cards with people-free photos labelled "not of this …"`, JSON.stringify(editorial));
+    await callInPage(function () { document.querySelector('.dsc-overlay [data-dsc-external]')?.scrollIntoView({ block: 'start' }); return true; });
+    await sleep(600);
+    await shot(`${name}-editorial-past-projects`);
+    await evaluate(`window.ExperiencePresentationV033 = { members: [] }; window.ExperiencePresentation?.apply(); true`);
+    await click('[data-dsc-close]');
+    externalFile = good; await evaluate('window.DiscoverExternalPilot.refresh()');
     await evaluate('window.DiscoverExternalKnowledge = undefined; true');
     // The app keeps the form's fields when it closes; clear them for the next run.
     await evaluate(`(() => { ['project-name','project-description','project-skills'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); const i = document.querySelector('${rootSel()} #home-idea-input'); if (i) i.value = ''; document.activeElement?.blur?.(); return true; })()`);

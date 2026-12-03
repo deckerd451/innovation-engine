@@ -420,6 +420,7 @@ const legacy = (roots) => callInPage(function (q) {
       const r = el.getBoundingClientRect();
       if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
       if (el.closest('svg')) continue; // the map's relationship colours are data
+      if (el.closest('.xp-art')) continue; // photographs (and their placeholder) are imagery
       if (/gradient/.test(cs.backgroundImage)) bad.add(`${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}#${el.id} gradient`);
       for (const [prop, width] of [['color', null], ['backgroundColor', null], ['borderTopColor', 'borderTopWidth'], ['borderLeftColor', 'borderLeftWidth']]) {
         if (width && parseFloat(cs[width]) === 0) continue;
@@ -491,12 +492,20 @@ try {
     check(offExplore === '{"xp":0}', `${name}: flag off: Explore has no presentation elements`, offExplore);
     const axeOff = {};
     axeOff.explore = await axe('#main-content');
+    await evaluate(`document.querySelector('#udc-resource-tabs [data-resource="projects"]')?.click(); true`);
+    await sleep(500);
+    axeOff.projects = await axe('#main-content');
+    const projectsOff = await evaluate(`JSON.stringify([...document.querySelectorAll('#udc-resource-list .udc-resource-item')].map(r => r.outerHTML))`);
+    await evaluate(`document.querySelector('#udc-resource-tabs [data-resource="people"]')?.click(); true`);
+    await sleep(400);
     await go('you');
     await sleep(300);
     await snap(name, 'before', 'you');
     const pristineYou = await evaluate(`document.querySelector('#profile-modal .ch-profile-top').innerHTML`);
     axeOff.you = await axe('#profile-modal');
     await go('home');
+    await sleep(300);
+    axeOff.home = await axe('#main-content');
     await openThread();
     axeOff.inbox = await axe('#messages-modal');
     await sleep(900);
@@ -515,6 +524,51 @@ try {
     await snap(name, 'after', 'home');
     let bad = await legacy('#main-content, #app-nav');
     check(!bad.length, `${name}: Home has no legacy palette`, JSON.stringify(bad));
+
+    // Editorial Home (0.3.4): a labelled photograph and three image-led ways in.
+    await waitFor(`document.querySelectorAll('.xp-ways .xp-tile img').length === 3`, 'ways in', 4000).catch(() => {});
+    await sleep(500);
+    const ed = await callInPage(function () {
+      const hero = document.querySelector('.home-idea .xp-hero-art');
+      const img = hero?.querySelector('img');
+      const tiles = [...document.querySelectorAll('.xp-ways .xp-tile')];
+      const label = el => el?.querySelector('figcaption')?.textContent || '';
+      return {
+        hero: !!hero, alt: img?.getAttribute('alt'), loaded: !!img && img.complete && img.naturalWidth > 0, local: !!img && new URL(img.src).origin === location.origin,
+        heroLabel: label(hero), eyebrow: !!document.querySelector('.home-idea > .xp-eyebrow'),
+        tiles: tiles.length, tileLabels: tiles.every(t => /^Illustrative photo/.test(label(t))), tileButtons: tiles.map(t => t.querySelector('button')?.textContent.trim()),
+        tilesLoaded: tiles.every(t => { const i = t.querySelector('img'); return i && i.getAttribute('alt') === '' && (i.complete ? i.naturalWidth > 0 : true); }),
+        heroWide: innerWidth >= 1024 ? hero.getBoundingClientRect().left > document.getElementById('home-idea-title').getBoundingClientRect().right : true,
+        headingPx: parseFloat(getComputedStyle(document.getElementById('home-idea-title')).fontSize),
+      };
+    });
+    check(ed.hero && ed.alt === '' && ed.loaded && ed.local && /^Illustrative photo · .+ \/ Unsplash$/.test(ed.heroLabel) && ed.eyebrow,
+      `${name}: Home leads with a local photograph, decorative to assistive technology and labelled "Illustrative photo" with its credit`, JSON.stringify(ed));
+    check(ed.heroWide && ed.headingPx >= 38, `${name}: large type, photograph beside it on desktop`, JSON.stringify({ heroWide: ed.heroWide, px: ed.headingPx }));
+    check(ed.tiles === 3 && ed.tileLabels && ed.tilesLoaded, `${name}: three image-led ways in, each photo labelled illustrative`, JSON.stringify(ed));
+    await callInPage(function () { document.querySelector('.xp-ways')?.scrollIntoView({ block: 'start' }); return true; });
+    await sleep(500);
+    await snap(name, 'after', 'home-ways');
+    const tinyWays = await small('.xp-ways .xp-tile-action');
+    check(!tinyWays.length, `${name}: ways-in actions are at least 44px`, JSON.stringify(tinyWays));
+    const axeHome = await axe('#main-content');
+    check(!axeHome.filter(v => !axeOff.home.includes(v)).length, `${name}: axe finds nothing new on the editorial Home`, JSON.stringify({ on: axeHome, off: axeOff.home }));
+    await callInPage(function () { [...document.querySelectorAll('.xp-ways .xp-tile-action')].find(b => /Start here/.test(b.textContent))?.click(); return true; });
+    await sleep(300);
+    check(await evaluate(`document.activeElement?.id === 'home-idea-input'`), `${name}: "Start here" puts the cursor in the composer`);
+    const homeOrder = await evaluate(`(() => { const g = document.querySelector('.home-grid'); const k = [...g.children]; const at = s => k.findIndex(e => e.matches(s)); return JSON.stringify({ goal: at('.home-idea'), ways: at('.xp-ways'), more: at('.home-more'), heroLast: document.querySelector('.home-idea').lastElementChild?.classList.contains('xp-hero-art') }); })()`);
+    const o2 = JSON.parse(homeOrder);
+    check(o2.goal < o2.ways && (o2.more < 0 || o2.ways < o2.more) && o2.heroLast, `${name}: the photo follows the composer's results; ways in come after the member's own sections`, homeOrder);
+    await callInPage(function () { [...document.querySelectorAll('.xp-ways .xp-tile-action')].find(b => /Explore projects/.test(b.textContent))?.click(); return true; });
+    await waitFor(`document.querySelector('#udc-resource-tabs [data-resource="projects"]')?.classList.contains('active') || document.querySelector('#udc-resource-tabs [data-resource="projects"]')?.getAttribute('aria-selected') === 'true'`, 'projects tab', 5000).catch(() => {});
+    const landed = await evaluate(`(() => { const t = document.querySelector('#udc-resource-tabs [data-resource="projects"]'); return !!t && (t.classList.contains('active') || t.getAttribute('aria-selected') === 'true') && !!document.getElementById('udc-resource-list')?.getClientRects().length; })()`);
+    check(landed, `${name}: "Explore projects" opens Explore on Projects`);
+    await sleep(200);
+    check(await evaluate(`document.activeElement === document.querySelector('#udc-resource-tabs [data-resource="projects"]')`), `${name}: keyboard focus moves to the Projects tab`);
+    await evaluate(`document.querySelector('#udc-resource-tabs [data-resource="people"]')?.click(); true`);
+    await sleep(300);
+    await go('home');
+    await sleep(300);
 
     // Explore
     await go('explore');
@@ -539,11 +593,31 @@ try {
     bad = await legacy('#main-content, #network-reflection');
     check(!bad.length, `${name}: Explore has no legacy palette`, JSON.stringify(bad));
     check((await overflow()) <= 0, `${name}: Explore has no sideways overflow`);
-    for (const tab of ['projects', 'skills', 'organizations', 'opportunities']) {
+    for (const tab of ['projects', 'themes', 'organizations', 'opportunities']) {
       await evaluate(`document.querySelector('#udc-resource-tabs [data-resource="${tab}"]')?.click(); true`);
       await sleep(500);
       bad = await legacy('#main-content');
       check(!bad.length && (await overflow()) <= 0, `${name}: Explore ${tab}: no legacy palette, no overflow`, JSON.stringify(bad));
+      if (tab !== 'themes') {
+        const cards = await callInPage(function (t) {
+          const rows = [...document.querySelectorAll('#udc-resource-list .udc-resource-item[data-id]')];
+          const peopleFree = new Set(window.EditorialPhotos.PHOTOS.filter(p => p.people === false).map(p => p.id));
+          return { kind: document.getElementById('udc-resource-list').dataset.xpKind, rows: rows.length, art: rows.filter(r => /^Illustrative photo, not of this (project|organization|opportunity) · /.test(r.querySelector(':scope > .xp-art figcaption')?.textContent || '') && r.querySelector(':scope > .xp-art img')?.getAttribute('alt') === '' && peopleFree.has(r.querySelector(':scope > .xp-art')?.dataset.xpPhoto)).length };
+        }, tab);
+        check(cards.kind === tab && cards.rows > 0 && cards.art === cards.rows, `${name}: Explore ${tab} are image cards with people-free photos labelled "not of this …"`, JSON.stringify(cards));
+        if (tab === 'projects') {
+          const axeProjects = await axe('#main-content');
+          check(!axeProjects.filter(v => !axeOff.projects.includes(v)).length, `${name}: axe finds nothing new on Explore projects`, JSON.stringify({ on: axeProjects, off: axeOff.projects }));
+          // (Rows animate their border; read it once the transition is over.)
+          const sel = await callInPage(async function () { const r = document.querySelector('#udc-resource-list .udc-resource-item[data-id]'); r.classList.add('is-selected'); await new Promise(res => setTimeout(res, 600)); const c = getComputedStyle(r).borderTopColor; r.classList.remove('is-selected'); return c; });
+          check(sel === 'rgb(128, 214, 163)', `${name}: a selected project card keeps its accent border`, sel);
+        }
+        await snap(name, 'after', `explore-${tab}`);
+      } else {
+        await waitFor(`!document.querySelector('#udc-resource-list .xp-art')`, 'skills list', 3000).catch(() => {});
+        const none = await evaluate(`document.querySelectorAll('#udc-resource-list .xp-art').length`);
+        check(none === 0, `${name}: skills stay a compact list (no photographs)`, String(none));
+      }
     }
     await evaluate(`document.querySelector('#udc-resource-tabs [data-resource="people"]')?.click(); true`);
     await sleep(500);
@@ -692,6 +766,24 @@ try {
     const exBack = await rel();
     const leftovers = await evaluate(`document.querySelectorAll('[data-xp], .xp-avatar, [data-xp-kind], .xp-rel, [data-xp-duplicate]').length + getComputedStyle(document.documentElement).getPropertyValue('--xp-desktop-nav-w').length`);
     check(exBack === exOff && leftovers === 0, `${name}: rollback in place: Explore rows go back exactly, nothing left`, String(leftovers));
+    // Projects tab and Home: same, in place.
+    await evaluate(`document.querySelector('#udc-resource-tabs [data-resource="projects"]')?.click(); true`);
+    await sleep(500);
+    const prOff = await evaluate(`JSON.stringify([...document.querySelectorAll('#udc-resource-list .udc-resource-item')].map(r => r.outerHTML))`);
+    await setFlag(true);
+    await waitFor(`document.querySelector('#udc-resource-list .xp-art')`, 'project photos', 4000).catch(() => {});
+    await setFlag(false);
+    const prBack = await evaluate(`JSON.stringify([...document.querySelectorAll('#udc-resource-list .udc-resource-item')].map(r => r.outerHTML))`);
+    check(prBack === prOff && prOff === projectsOff, `${name}: rollback in place: project cards go back exactly`);
+    await evaluate(`document.querySelector('#udc-resource-tabs [data-resource="people"]')?.click(); true`);
+    await go('home');
+    await sleep(300);
+    const homeOff = await evaluate(`document.querySelector('.home-view').outerHTML`);
+    await setFlag(true);
+    await waitFor(`document.querySelector('.xp-ways .xp-tile')`, 'ways in', 4000).catch(() => {});
+    await setFlag(false);
+    const homeBack = await evaluate(`document.querySelector('.home-view').outerHTML`);
+    check(homeBack === homeOff, `${name}: rollback in place: Home goes back exactly (no photo, ways in, eyebrow or classes left)`);
     // A photo read that answers after the presentation is turned off adds nothing.
     await callInPage(function () {
       const sb = window.supabase; const from = sb.from.bind(sb);

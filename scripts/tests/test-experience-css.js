@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // Both presentation stylesheets: Home/Discover, and the rest of the app.
-const css = ['experience-v033.css', 'experience-v033-app.css']
+const css = ['experience-v033.css', 'experience-v033-app.css', 'experience-v034-editorial.css']
   .map(file => fs.readFileSync(path.join(__dirname, '../../assets/css', file), 'utf8'))
   .join('\n')
   .replace(/\/\*[\s\S]*?\*\//g, '');
@@ -81,3 +81,25 @@ assert.ok(pilotLines.length >= 1 && pilotLines.every(line => PILOT_FLAGS.test(li
 assert.equal(pilotLines.filter(line => line.includes('ExperiencePresentationV033')).length, 1, 'the Experience Presentation lists the pilot member exactly once');
 assert.equal((pilotLines.join('\n').match(new RegExp(PILOT, 'g')) || []).length, pilotLines.length, 'once per pilot flag');
 console.log(`experience css: ${selectors.length} selectors, all scoped`);
+
+// Editorial photography (0.3.4): local files only, each credited and
+// licensed, and any photo that isn't approved community photography is
+// labelled "Illustrative photo" wherever it appears.
+{
+  const src = fs.readFileSync(path.join(__dirname, '../../assets/js/editorial-photos.js'), 'utf8');
+  const sandbox = { window: {} };
+  new Function('window', src)(sandbox.window);
+  const E = sandbox.window.EditorialPhotos;
+  assert.ok(E && E.PHOTOS.length >= 3, 'editorial photos are listed');
+  for (const p of E.PHOTOS) {
+    assert.ok(/^[a-z0-9-]+\.jpg$/.test(p.file) && fs.existsSync(path.join(__dirname, '../../assets/img/editorial', p.file)), `${p.id}: a local file in assets/img/editorial`);
+    assert.ok(p.credit && /^https:\/\/unsplash\.com\/photos\//.test(p.sourceUrl) && p.license === 'Unsplash License', `${p.id}: credited, with its source and license`);
+    assert.ok(p.kind === 'illustrative' || (p.kind === 'community' && p.approval), `${p.id}: illustrative, or community photography with a recorded approval`);
+    if (p.kind === 'illustrative') assert.equal(E.label(p), 'Illustrative photo', `${p.id}: labelled illustrative`);
+    assert.ok(E.url(p).startsWith('assets/img/editorial/'), `${p.id}: served from this site, never hotlinked`);
+  }
+  assert.ok(!/https?:\/\/[^'"]*\.(jpe?g|png|webp)/i.test(src), 'no remote image URLs');
+  // Member photos never come from the editorial set.
+  assert.ok(!/EditorialPhotos[\s\S]{0,80}xp-avatar|xp-avatar[\s\S]{0,80}EditorialPhotos/.test(js), 'editorial photos never stand in for a member');
+  console.log(`experience editorial photos: ${E.PHOTOS.length} local, credited, labelled`);
+}
