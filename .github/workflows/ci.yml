@@ -111,6 +111,20 @@ jobs:
             suites: >-
               run-settings run-nearify-consent run-profile-photo run-admin-analytics-overlay
               run-mobile-admin run-collaboration-outcome run-assistance-journey run-logout-confirm
+          # responsive-parity takes about 25 minutes in one run, so it is
+          # split by section (PARITY_SECTIONS) across four jobs.
+          - group: parity-sizes
+            suites: run-responsive-parity
+            sections: main sizes
+          - group: parity-dialogs
+            suites: run-responsive-parity
+            sections: resize, scroll scenarios, close and Messages header
+          - group: parity-messages
+            suites: run-responsive-parity
+            sections: conversations, Home refresh, Settings
+          - group: parity-destinations
+            suites: run-responsive-parity
+            sections: Inbox and You destinations, signed out
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,6 +138,7 @@ jobs:
         env:
           CHROME_PATH: google-chrome
           SUITES: ${{ matrix.suites }}
+          PARITY_SECTIONS: ${{ matrix.sections }}
         run: |
           status=0
           for suite in $SUITES; do

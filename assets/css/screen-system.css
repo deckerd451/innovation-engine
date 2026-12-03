@@ -107,7 +107,8 @@ body[data-destination=explore] #command-dashboard .cd-section-toggle{
  #messages-modal .conversations-sidebar{border:0!important;border-radius:0}
  #profile-modal .ch-profile-top{padding:1rem!important}
  #profile-modal .ch-profile-actions .btn{flex:1 1 8rem;min-width:0}
- body[data-destination=explore] #command-dashboard.cd-mobile-panel .cd-scroll-area{padding-top:calc(env(safe-area-inset-top,0px) + 52px)}
+ /* Clear the floating Actions button (44px, 12px below the safe area). */
+ body[data-destination=explore] #command-dashboard.cd-mobile-panel .cd-scroll-area{padding-top:calc(env(safe-area-inset-top,0px) + 64px)!important}
  #command-dashboard.cd-mobile-panel .udc-resource-tab{min-height:44px!important;font-size:.9rem!important;padding:.6rem!important}
 }
 /* At 320px "Organizations" and its count must fit a half-width tab. */
