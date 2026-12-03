@@ -2269,14 +2269,19 @@ async function homeChecks(P) {
     await closePanel();
   });
 
-  await step(`${P}: an idea finds people and projects on Home, without the worksheet`, async () => {
+  // A sentence opens Discover (run-discover.mjs covers the flow); closing it
+  // gives Home and the navigation back.
+  await step(`${P}: an idea opens Discover, without the worksheet, and closes back to Home`, async () => {
     await go('home');
     await press('#home-idea-input', 'idea field');
     await send('Input.insertText', { text: 'Plan a neighborhood hackathon' });
-    await press(`${root} .home-idea-form button[type="submit"]`, 'Find people & projects');
-    await waitFor(`document.querySelector('${root} .home-idea-results')?.textContent && !/Looking…/.test(document.querySelector('${root} .home-idea-results').textContent)`, 'idea results', 8000);
-    check(!(await evaluate(`!!document.getElementById('mobile-task-assistance')`)) && await usable(NAV('explore')), `${P}: an idea finds people and projects on Home, without the worksheet`);
-    await evaluate(`document.getElementById('home-idea-input').value = ''; document.querySelector('${root} .home-idea-results').innerHTML = ''; true`);
+    await press(`${root} .home-idea-form button[type="submit"]`, 'Discover');
+    await waitFor(`document.querySelector('.dsc-overlay #dsc-title')`, 'Discover', 8000);
+    const opened = !(await evaluate(`!!document.getElementById('mobile-task-assistance')`));
+    await press('.dsc-overlay [data-dsc-close]', 'Close Discover');
+    await waitFor(`!document.querySelector('.dsc-overlay')`, 'Discover closed', 5000);
+    check(opened && await usable(NAV('explore')) && (await destination()) === 'home', `${P}: an idea opens Discover, without the worksheet, and closes back to Home`);
+    await evaluate(`document.getElementById('home-idea-input').value = ''; true`);
   });
 
   // Codex review: the report (and tasks, suggestions) arriving late while the

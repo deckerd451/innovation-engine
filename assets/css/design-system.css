@@ -179,6 +179,19 @@ textarea:focus-visible,
   z-index: 200001 !important;
 }
 
+/* The Projects dialog has the same problem on phones, tablets and touch
+   screens: opened from Home (Discover's "Start it as a project", onboarding)
+   or the profile side panel, it sat at --z-modal (200) under the Home screen
+   (700), while the dialog focus trap made everything else inert, so Home
+   froze. Above Home, the side panel (2000) and the tab bar (10000); below the
+   skip link (100000), the profile modal (200000) and confirmations (200001),
+   so a confirmation opened from it still shows on top. Desktop is unchanged. */
+@media (max-width: 1023px), (pointer: coarse) {
+  #projects-modal.modal.active {
+    z-index: 10001 !important;
+  }
+}
+
 .ds-confirm-content {
   max-width: 440px;
   text-align: left;

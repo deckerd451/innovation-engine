@@ -274,12 +274,20 @@
     container.append(details);
     let eligible = false;
     let enrolled = false;
+    let availabilityKnown = false;
+    // A collaboration the Daily Brief asked to open ({ id, focus }), focused
+    // after the next refresh. Case headings and each case's outcome controls
+    // by collaboration id, rebuilt on every refresh.
+    let pendingFocus = null;
+    const caseHeadings = new Map();
+    const outcomeControls = new Map();
     async function updateAvailability() {
       const result = await client.rpc('hpoe_status', { p_actor: accountId });
       if (!current() || result.error) return false;
       const state = result.data?.[0];
       eligible = state?.eligible === true;
       enrolled = state?.enrolled === true;
+      availabilityKnown = true;
       details.hidden = !eligible && !enrolled;
       onAvailability(eligible && enrolled);
       label.textContent = state?.pending ? 'Review collaboration invitation'
@@ -298,7 +306,64 @@
       updateAvailability().then(() => refreshDiscovery?.()).catch(() => {});
     };
     root.addEventListener('focus', onFocus);
-    updateAvailability().catch(() => {});
+
+    // Open one collaboration (from the Daily Brief): the panel opens, the
+    // list refreshes, and that collaboration's heading is focused. Nothing is
+    // done for members the panel is hidden from.
+    function openCase(id, focus = null) {
+      if (!current() || !availabilityKnown || details.hidden || !id) return false;
+      pendingFocus = { id: String(id), focus: ['propose', 'confirm', 'reuse'].includes(focus) ? focus : null };
+      if (!details.open) details.open = true; // the toggle handler refreshes
+      else if (!busy) {
+        busy = true;
+        updateAvailability().then(() => refresh()).catch(() => {
+          if (current()) status.textContent = 'Collaboration options are unavailable. Close and reopen to retry.';
+        }).finally(() => { busy = false; });
+      }
+      return true;
+    }
+    // Focus the requested step: the outcome form's description ('propose'),
+    // its Confirm button ('confirm') or Report reuse ('reuse'), expanding the
+    // form. If that step is no longer available (someone else acted, it was
+    // withdrawn), the collaboration itself is focused and its current state
+    // is what shows.
+    function focusPending() {
+      if (!pendingFocus || !current()) return;
+      const { id, focus } = pendingFocus;
+      pendingFocus = null;
+      const heading = caseHeadings.get(id);
+      if (!heading) {
+        status.textContent = 'That collaboration is no longer in your list.';
+        label.focus();
+        return;
+      }
+      const controls = outcomeControls.get(id);
+      const target = focus && controls ? controls[focus] : null;
+      if (target) {
+        controls.disclosure.open = true;
+        target.scrollIntoView?.({ block: 'nearest' });
+        target.focus();
+        return;
+      }
+      if (focus) status.textContent = 'That step is no longer available. The collaboration shows where it stands now.';
+      heading.scrollIntoView?.({ block: 'nearest' });
+      heading.focus();
+    }
+    const onOpenRequest = event => {
+      if (!current()) {
+        root.removeEventListener('hpoe-open-collaboration', onOpenRequest);
+        return;
+      }
+      if (openCase(event?.detail?.id, event?.detail?.focus)) root.__hpoePendingOpen = null;
+    };
+    root.addEventListener('hpoe-open-collaboration', onOpenRequest);
+    updateAvailability().then(() => {
+      const request = root.__hpoePendingOpen;
+      if (request && current()) {
+        root.__hpoePendingOpen = null;
+        openCase(request.id, request.focus);
+      }
+    }).catch(() => {});
 
     let busy = false;
     let pageOffset = 0;
@@ -354,6 +419,9 @@
       const heading = document.createElement('h3');
       heading.className = 'home-subheading';
       heading.textContent = recipe.title;
+      heading.tabIndex = -1;
+      heading.dataset.hpoeCollaboration = String(row.id);
+      caseHeadings.set(String(row.id), heading);
       content.append(heading);
       const advance = action => write(client.rpc('hpoe_advance', { p_actor: accountId, p_id: row.id, p_action: action }));
       if (row.phase === 'invited') {
@@ -559,18 +627,21 @@
       }));
       const feedback = document.createElement('p');
       feedback.setAttribute('role', 'status');
+      // The controls the Daily Brief can open this form on (see focusPending).
+      const controls = { disclosure, propose: null, confirm: null, reuse: null };
+      outcomeControls.set(String(row.id), controls);
       if (outcome) {
         addText((outcome.kind === 'asset' ? 'Reusable asset: ' : 'Capability practiced: ') + outcome.description);
         addText(outcome.confirmed ? 'Both members confirmed this and agreed to reuse it together.'
           : 'One member reported this and proposed reusing it together.');
         if (eligible && !outcome.confirmed && !outcome.own_proposal) {
-          button('Confirm outcome and agree to reuse together', () =>
+          controls.confirm = button('Confirm outcome and agree to reuse together', () =>
             change('confirm', { p_proposal: outcome.proposal_id }), disclosure, feedback);
         }
         if (outcome.confirmed) {
           if (outcome.joint_reuse) addText('Both members reported using this outcome in a follow-up action.');
           else if (outcome.own_reuse) addText('You reported using this outcome in a follow-up action.');
-          else if (eligible) button('Report that we reused this outcome', () =>
+          else if (eligible) controls.reuse = button('Report that we reused this outcome', () =>
             change('report_reuse', { p_proposal: outcome.proposal_id }), disclosure, feedback);
         }
         button('Withdraw this outcome', () => change('withdraw'), disclosure, feedback);
@@ -590,6 +661,7 @@
         description.maxLength = 180;
         descriptionLabel.append(description);
         disclosure.append(kindLabel, descriptionLabel);
+        controls.propose = description;
         button('Propose for shared reuse', () => {
           if (!description.value.trim()) {
             feedback.textContent = 'Enter a short description of the outcome.';
@@ -888,6 +960,8 @@
       if (!current()) return;
       if (opt.error) throw opt.error;
       content.replaceChildren();
+      caseHeadings.clear();
+      outcomeControls.clear();
       status.textContent = '';
       const saved = eligible && savedIdea();
       if (saved) {
@@ -906,6 +980,7 @@
         pageOffset = 0;
         paragraph('Opt in to explore ideas with connections who also opt in. Your listed skills can help suggest a collaborator. Joining is optional and your draft stays in this tab. Leaving deletes shared collaboration records for both members.');
         if (eligible) button('Opt in to collaboration', () => write(client.from('hpoe_opt_in').insert({ user_id: accountId })));
+        focusPending();
         return;
       }
       const cases = await client.rpc('hpoe_my_collaborations', { p_actor: accountId, p_offset: offset });
@@ -923,6 +998,7 @@
         if (!result.error) outcomes = new Map(result.data.map(outcome => [outcome.collaboration_id, outcome]));
       }
       for (const row of visibleRows) renderCase(row, outcomes?.get(row.id), Boolean(outcomes));
+      focusPending();
       if (offset || rows.length > pageSize) {
         const controls = document.createElement('div');
         controls.setAttribute('role', 'group');
@@ -1156,7 +1232,24 @@
     return Object.prototype.hasOwnProperty.call(recipes, key) ? recipes[key].title : null;
   }
 
-  const engine = Object.freeze({ propose, starterPlan, externalResources, outcomeFollowUp, scopedTransferReferences, composeFollowOn, composeScopedDiscovery, recipeTitle, mount });
+  // Daily Brief -> Home: show Home and open one collaboration there. The
+  // action itself is taken with the existing controls (hpoe_advance,
+  // hpoe_change_reusable_outcome), under the same consent checks. If Home
+  // has not mounted the panel yet, it opens the collaboration once it does.
+  // options.focus: 'propose' | 'confirm' | 'reuse' opens the outcome form on
+  // that existing control (otherwise the collaboration's heading).
+  function openCollaboration(id, options = {}) {
+    if (id == null || id === '') return false;
+    const request = { id: String(id), focus: options?.focus || null };
+    root.__hpoePendingOpen = request;
+    try { root.AppNav?.go?.('home'); } catch { /* navigation is best effort */ }
+    try {
+      root.dispatchEvent?.(new CustomEvent('hpoe-open-collaboration', { detail: request }));
+    } catch { /* the panel picks up the pending id when it mounts */ }
+    return true;
+  }
+
+  const engine = Object.freeze({ propose, starterPlan, externalResources, outcomeFollowUp, scopedTransferReferences, composeFollowOn, composeScopedDiscovery, recipeTitle, openCollaboration, mount });
   if (typeof module !== 'undefined' && module.exports) module.exports = engine;
   else root.HPOECollaboration = engine;
 })(globalThis);
