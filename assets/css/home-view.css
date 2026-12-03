@@ -53,6 +53,7 @@
    its section (grid and flex items default to their content's width). */
 .home-pick-actions > button { white-space:nowrap; }
 .home-steps-list > .home-step { min-width:0; }
+.home-step strong, .home-step .home-muted { overflow-wrap:anywhere; }
 .home-step .home-pick-actions { column-gap:.25rem; }
 .home-step .home-dismiss { margin-left:0; padding-inline:.6rem; }
 .home-step .home-dismiss[data-step-remove] { margin-left:auto; }
