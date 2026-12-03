@@ -1021,6 +1021,21 @@
     change.addEventListener('click', renderReflect);
     line.append(lead, ' ', change);
     body.prepend(line);
+    // Reflect is where the Gemini question is asked; when it's skipped and the
+    // member hasn't answered yet, ask here, with the same words and choices.
+    if (aiEnabled() && aiChoice() !== 'yes' && aiChoice() !== 'no') {
+      const slot = document.createElement('div');
+      slot.setAttribute('data-dsc-ai', '');
+      slot.setAttribute('data-xp', '');
+      line.after(slot);
+      paintAI(panel);
+      slot.querySelector('[data-dsc-ai-yes]')?.addEventListener('click', () => {
+        // paintAI's own handler records the yes and starts Gemini; here the
+        // answer is shown as the results screen's note, offered when ready.
+        slot.innerHTML = '<p class="dsc-note dsc-ai-wait" role="status" data-dsc-ai-note>Gemini is reading what you wrote. You can add its ideas here when they’re ready.</p>';
+        if (session?.ai?.status && session.ai.status !== 'loading') paintLateAI(panel);
+      });
+    }
   }
 
   // The member's idea as they last wrote it on this screen.
@@ -1469,7 +1484,8 @@
       // Lighter path (hybrid decision, pilot): an idea typed on Home goes
       // straight to what could happen. "Here's what I heard" stays one tap
       // away (Back, or "Change what I heard"), never a step in the way.
-      if (lighterPath()) renderReframe(); else renderReflect();
+      // Gemini starts here as it would on Reflect: only with the member's yes.
+      if (lighterPath()) { startAI(); renderReframe(); } else renderReflect();
     } else renderListen();
   }
 

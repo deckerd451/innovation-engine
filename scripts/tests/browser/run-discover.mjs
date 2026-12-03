@@ -972,6 +972,35 @@ try {
     check(grow.includes('Slow soil testing lab') && grow.includes('Shape this first step') && /A good first step: List three spots/.test(o.text) && /Each listing below is real/.test(o.text),
       `${name}: an angle shows real listings found for it, and its first step`, JSON.stringify(grow));
     await click('[data-dsc-close]');
+    // The lighter path (presentation on) skips Reflect, so Gemini is asked
+    // about and started from the results screen instead.
+    await evaluate(`(() => { try { localStorage.removeItem('discover-ai-consent:v1:' + window.__fixtureProfile.id); } catch (_) {} window.__aiCalls = []; window.ExperiencePresentationV033 = { members: [String(window.__fixtureProfile.id)] }; window.ExperiencePresentation?.apply(); return true; })()`);
+    const lightSubmit = text => callInPage(function (root, value) { const input = document.querySelector(root + ' [data-home="goal"] #home-idea-input'); input.value = value; input.form.requestSubmit(); return true; }, rootSel(), text);
+    await lightSubmit('I want to help people get enough food to eat');
+    await waitFor(`document.querySelector('.dsc-overlay [data-dsc-heard]')`, 'lighter results', 12000);
+    await sleep(300);
+    o = await overlay();
+    check(/Get more ideas from Google Gemini\?/.test(o.text) && /Only that sentence is sent/.test(o.text) && (await evaluate('window.__aiCalls.length')) === 0,
+      `${name}: lighter path: the Gemini question is asked on the results screen, and nothing is sent before yes`);
+    await click('[data-dsc-ai-yes]');
+    await waitFor(`document.querySelector('.dsc-overlay [data-dsc-ai-show]')`, 'Gemini offer on results', 8000);
+    const lightCall = await evaluate('JSON.stringify(window.__aiCalls)');
+    check(lightCall === JSON.stringify([{ name: 'discover-intelligence', body: { aspiration: 'I want to help people get enough food to eat', consent: 'discover-ai-v1' } }]),
+      `${name}: lighter path: after yes, only the aspiration is sent, once`, lightCall);
+    await click('[data-dsc-ai-show]');
+    await waitFor(`/Idea from Gemini/.test(document.querySelector('.dsc-overlay')?.innerText || '')`, 'Gemini ways', 8000);
+    check(true, `${name}: lighter path: Gemini's ideas join the results when the member adds them`);
+    await click('[data-dsc-close]');
+    // Already said yes: Gemini starts on opening, with no question.
+    await lightSubmit('I want to help kids read more books');
+    await waitFor(`document.querySelector('.dsc-overlay [data-dsc-heard]')`, 'lighter results', 12000);
+    await sleep(300);
+    o = await overlay();
+    check((await evaluate('window.__aiCalls.length')) === 2 && !/Get more ideas from Google Gemini\?/.test(o.text),
+      `${name}: lighter path: with a yes already given, Gemini starts on opening without asking again`, String(await evaluate('window.__aiCalls.length')));
+    await click('[data-dsc-close]');
+    await evaluate(`(() => { window.ExperiencePresentationV033 = { members: [] }; window.ExperiencePresentation?.apply(); return true; })()`);
+
     // Unavailable: said plainly; everything else still works.
     await evaluate('window.__aiFail = true; true');
     o = await discover('I want to help kids read more books');
