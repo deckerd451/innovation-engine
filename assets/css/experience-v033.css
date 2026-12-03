@@ -481,3 +481,8 @@ html.xp-v033 .dsc-hero-roles .dsc-gap { color: var(--xp-muted); }
    for everyone, including assistive technology; [hidden] alone loses to the
    buttons' display rules. */
 html.xp-v033 [data-xp-duplicate] { display: none !important; }
+
+/* Lighter path: the idea leads the results, with one tap to adjust it. */
+html.xp-v033 .dsc-overlay .dsc-heard { margin: 0 0 18px; color: var(--xp-muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+html.xp-v033 .dsc-overlay .dsc-heard > span { color: var(--xp-ink); }
+html.xp-v033 .dsc-overlay .dsc-panel:has(:is(.xp-said, .dsc-quote)) .dsc-heard-quote { display: none; }

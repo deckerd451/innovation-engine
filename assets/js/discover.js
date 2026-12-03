@@ -956,7 +956,7 @@
     const lead = CI() ? CI().strongest(existing, team) : { kind: 'create', helpers: [], gaps: [] };
     session.lead = lead;
     const body = panel.querySelector('.dsc-body');
-    if (lead.kind === 'create') { renderStartScreen(panel, { u, team, list, ai }); return; }
+    if (lead.kind === 'create') { renderStartScreen(panel, { u, team, list, ai }); heardLine(panel); return; }
     body.innerHTML = `
       ${heroHTML(lead)}
       ${team.members.length ? `<section class="dsc-section" aria-labelledby="dsc-team-title"><h2 class="dsc-h2" id="dsc-team-title">Who could help</h2>
@@ -994,6 +994,33 @@
       close();
       window.openNodePanel?.({ id: entry.org.id, type: 'organization', name: entry.org.name });
     }));
+    heardLine(panel);
+  }
+
+  // With the lighter path, results lead with one tap to adjust what was
+  // heard (the Reflect screen, unchanged).
+  function heardLine(panel) {
+    if (!lighterPath() || panel.querySelector('[data-dsc-heard]')) return;
+    const body = panel.querySelector('.dsc-body');
+    const line = document.createElement('p');
+    line.className = 'dsc-heard';
+    line.dataset.dscHeard = '';
+    // Part of the pilot presentation: removed with it if it's turned off.
+    line.setAttribute('data-xp', '');
+    // The member's words, then the way to adjust them. (Where the
+    // presentation already shows the words as their message, CSS hides the
+    // repeat.)
+    const lead = document.createElement('span');
+    lead.className = 'dsc-heard-quote';
+    lead.textContent = `For “${(session.reflection?.text || '').slice(0, 160)}”`;
+    const change = document.createElement('button');
+    change.type = 'button';
+    change.className = 'dsc-link';
+    change.setAttribute('data-xp', '');
+    change.textContent = 'Change what I heard';
+    change.addEventListener('click', renderReflect);
+    line.append(lead, ' ', change);
+    body.prepend(line);
   }
 
   // The member's idea as they last wrote it on this screen.
@@ -1427,6 +1454,8 @@
     panel.querySelector('[data-dsc-more]').addEventListener('click', renderReframe);
   }
 
+  const lighterPath = () => !!document.documentElement?.classList?.contains?.('xp-v033');
+
   async function open(text = '') {
     if (!profile()?.id) { window.openLoginModal?.(); return; }
     mount();
@@ -1437,7 +1466,10 @@
     if (session !== current) return;
     if (current.text) {
       current.reflection = reflect(current.text, profile()?.skills);
-      renderReflect();
+      // Lighter path (hybrid decision, pilot): an idea typed on Home goes
+      // straight to what could happen. "Here's what I heard" stays one tap
+      // away (Back, or "Change what I heard"), never a step in the way.
+      if (lighterPath()) renderReframe(); else renderReflect();
     } else renderListen();
   }
 

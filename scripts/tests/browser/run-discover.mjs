@@ -301,8 +301,22 @@ async function discover(text) {
     input.form.requestSubmit();
     return true;
   }, rootSel(), text);
-  await waitFor(`document.querySelector('.dsc-overlay #dsc-title')?.textContent.includes('what I heard')`, 'Here’s what I heard', 10000);
+  await toHeard();
   return overlay();
+}
+// The lighter path (presentation on) opens straight on the results with the
+// idea and "Change what I heard" on top; these suites then step back to
+// "Here's what I heard" so their checks of that screen still run.
+const lighter = { seen: 0, heard: 0 };
+async function toHeard() {
+  await waitFor(`document.querySelector('.dsc-overlay #dsc-title')?.textContent.includes('what I heard') || document.querySelector('.dsc-overlay [data-dsc-heard]')`, 'Discover opened', 12000);
+  if (await evaluate(`!!document.querySelector('.dsc-overlay [data-dsc-heard]') && !document.querySelector('.dsc-overlay #dsc-title')?.textContent.includes('what I heard')`)) {
+    lighter.seen += 1;
+    await sleep(250); // the presentation composes on the next frame
+    if (await evaluate(`(() => { const o = document.querySelector('.dsc-overlay'); const h = o.querySelector('[data-dsc-heard]'); const first = o.querySelector('.dsc-body :is(.dsc-section, .dsc-h2, .dsc-hero, [data-dsc-start])'); return /Change what I heard/.test(h?.querySelector('button')?.textContent || '') && (!!o.querySelector(':is(.xp-said, .dsc-quote)') || (h.querySelector('.dsc-heard-quote')?.textContent.startsWith('For “') && !!h.querySelector('.dsc-heard-quote').getClientRects().length)) && (!first || !!(h.compareDocumentPosition(first) & 4)); })()`)) lighter.heard += 1;
+    await evaluate(`document.querySelector('.dsc-overlay [data-dsc-heard] button').click(); true`);
+    await waitFor(`document.querySelector('.dsc-overlay #dsc-title')?.textContent.includes('what I heard')`, 'Here’s what I heard', 10000);
+  }
 }
 // A real tap at the element's centre on screen (CDP Input), as a finger
 // would: it lands on whatever is on top there, so a control under another
