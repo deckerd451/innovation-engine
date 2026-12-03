@@ -267,6 +267,75 @@ before="$(al_state)"
 "${AL[@]}" -f "$ROOT/supabase/sql/rollback/20261129e_activity_log_integrity_rollback.sql" >/dev/null
 [ "$(al_state)" = "$before" ] || { echo "   FAIL: rollback did not restore the original rules and privileges"; diff <(echo "$before") <(al_state) | head; exit 1; }
 echo "   ok (fabrication and role-based read reproduced, closed, idempotent, writers preserved, rollback exact)"
+ID_ACL="coalesce((SELECT string_agg(g, ',' ORDER BY g) FROM (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END || ':' || a.privilege_type AS g FROM aclexplode(p.proacl) a) x), 'default')"
+echo "Signed-in member resolved by account id (get_community_id_from_auth)"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_identity" >/dev/null
+ID=("${PSQL[@]}" -d ie_identity)
+id_bob_renames_ana() { "${ID[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='b0000000-0000-4000-8000-00000000000b'; SET LOCAL request.jwt.claim.email='bob@example.test'; SET LOCAL ROLE authenticated; WITH u AS (UPDATE projects SET title = title WHERE id = 'a2000000-0000-4000-8000-00000000000a' RETURNING 1) SELECT count(*) FROM u; ROLLBACK;" | grep -E '^[0-9]+$'; }
+# Connection rules alone (trigger off): rows Bob can reach with an unfiltered update.
+id_bob_conn_reach() { "${ID[@]}" -At -c "BEGIN; ALTER TABLE connections DISABLE TRIGGER enforce_connection_authorization; SET LOCAL request.jwt.claim.sub='b0000000-0000-4000-8000-00000000000b'; SET LOCAL request.jwt.claim.email='bob@example.test'; SET LOCAL ROLE authenticated; WITH u AS (UPDATE connections SET context_reason = 'x' RETURNING 1) SELECT count(*) FROM u; ROLLBACK;" | grep -E '^[0-9]+$'; }
+# Function definition, settings and grants (grants compared as a sorted set).
+id_fn() { "${ID[@]}" -At -c "SELECT md5(pg_get_functiondef(p.oid)) || ' ' || md5(p.prosrc) || ' ' || coalesce(array_to_string(p.proconfig, ','), '-') || ' ' || p.prosecdef || ' ' || p.provolatile::text || ' ' || pg_get_userbyid(p.proowner) || ' ' || $ID_ACL FROM pg_proc p WHERE p.oid = 'public.get_community_id_from_auth()'::regprocedure"; }
+id_settings() { "${ID[@]}" -At -c "SELECT coalesce(array_to_string(p.proconfig, ','), '-') || ' ' || p.prosecdef || ' ' || p.provolatile::text || ' ' || pg_get_userbyid(p.proowner) || ' ' || $ID_ACL FROM pg_proc p WHERE p.oid = 'public.get_community_id_from_auth()'::regprocedure"; }
+id_rules() { "${ID[@]}" -At -c "SELECT string_agg(tablename || ' ' || policyname || ' ' || cmd || ' ' || array_to_string(roles, ',') || ' ' || coalesce(qual, '') || ' ' || coalesce(with_check, ''), E'\n' ORDER BY tablename, policyname) FROM pg_policies WHERE schemaname = 'public'"; }
+"${ID[@]}" -f "$ROOT/scripts/tests/fixtures/identity-by-account-id-bootstrap.sql" >/dev/null
+[ "$(id_bob_renames_ana)" = "1" ] || { echo "   FAIL: fixture does not reproduce email-based resolution"; exit 1; }
+[ "$(id_bob_conn_reach)" = "3" ] || { echo "   FAIL: fixture does not reproduce the connection rules reaching another member's connections"; exit 1; }
+if out="$("${ID[@]}" -f "$ROOT/scripts/tests/identity-by-account-id-db.sql" 2>&1)"; then
+  echo "   FAIL: identity-by-account-id-db.sql passed before the migration"; exit 1; fi
+echo "   expected failure before the migration: $(grep -m1 -oE 'FAIL: [^(]*' <<<"$out")"
+fn_before="$(id_fn)"; settings_before="$(id_settings)"; rules_before="$(id_rules)"
+# The live function's source, normalised; the rollback must reproduce it exactly.
+[ "$("${ID[@]}" -At -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.get_community_id_from_auth()'::regprocedure")" = "c9224e101505069895184961149dc8b1" ] \
+  || { echo "   FAIL: fixture function source differs from production"; exit 1; }
+"${ID[@]}" -f "$ROOT/supabase/sql/migrations/20261129f_identity_by_account_id.sql" >/dev/null
+"${ID[@]}" -f "$ROOT/supabase/sql/migrations/20261129f_identity_by_account_id.sql" >/dev/null
+[ "$(id_bob_renames_ana)" = "0" ] || { echo "   FAIL: email-based resolution still applies"; exit 1; }
+[ "$(id_bob_conn_reach)" = "1" ] || { echo "   FAIL: connection rules still reach another member's connections"; exit 1; }
+[ "$(id_rules)" = "$rules_before" ] || { echo "   FAIL: a rule changed"; exit 1; }
+# Only the body and search_path change: owner, grants, SECURITY DEFINER and STABLE stay.
+[ "$(id_settings)" = "${settings_before/#-/search_path=public, pg_temp}" ] \
+  || { echo "   FAIL: settings or grants changed"; echo "   before: $settings_before"; echo "   after:  $(id_settings)"; exit 1; }
+"${ID[@]}" -f "$ROOT/scripts/tests/identity-by-account-id-db.sql" >/dev/null
+# A different (unreviewed) function body makes the migration stop without changes.
+"${ID[@]}" -c "CREATE OR REPLACE FUNCTION public.get_community_id_from_auth() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER AS \$\$ SELECT NULL::uuid \$\$" >/dev/null
+if "${ID[@]}" -f "$ROOT/supabase/sql/migrations/20261129f_identity_by_account_id.sql" >/dev/null 2>&1; then
+  echo "   FAIL: migration applied over an unreviewed function body"; exit 1; fi
+"${ID[@]}" -f "$ROOT/supabase/sql/rollback/20261129f_identity_by_account_id_rollback.sql" >/dev/null
+"${ID[@]}" -f "$ROOT/supabase/sql/migrations/20261129f_identity_by_account_id.sql" >/dev/null
+"${ID[@]}" -f "$ROOT/supabase/sql/rollback/20261129f_identity_by_account_id_rollback.sql" >/dev/null
+[ "$(id_fn)" = "$fn_before" ] || { echo "   FAIL: rollback did not restore the original function exactly"; echo "   before: $fn_before"; echo "   after:  $(id_fn)"; exit 1; }
+[ "$(id_bob_renames_ana)" = "1" ] && [ "$(id_bob_conn_reach)" = "3" ] || { echo "   FAIL: rollback did not restore the original behaviour"; exit 1; }
+echo "   ok (email resolution reproduced and closed; case-insensitive, deterministic legacy match; 3 project and 5 connection rules with and without the trigger; settings and grants unchanged; stops on an unreviewed body; idempotent; rollback exact)"
+
+echo "Existing connection, membership and notification suites with 20261129f applied"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_identity_suites" >/dev/null
+IS=("${PSQL[@]}" -d ie_identity_suites)
+# Roles are cluster-wide and earlier suites create service_role without
+# BYPASSRLS; production's service_role bypasses RLS (as the authorization
+# baselines declare). Match production for this block, then restore.
+is_bypass="$("${PSQL[@]}" -d postgres -At -c "SELECT rolbypassrls FROM pg_roles WHERE rolname = 'service_role'")"
+"${PSQL[@]}" -d postgres -c "ALTER ROLE service_role BYPASSRLS" >/dev/null
+for f in scripts/tests/fixtures/notification-connection-prod-baseline.sql scripts/tests/fixtures/membership-edge-prod-baseline.sql \
+  scripts/tests/fixtures/nearify-peers-prod-baseline.sql scripts/tests/fixtures/authz-test-helpers.sql \
+  supabase/sql/migrations/20261013_notification_connection_authz.sql supabase/sql/migrations/20261013b_membership_and_proximity_authz.sql \
+  supabase/sql/migrations/20261028_nearify_peers_hidden_members.sql scripts/tests/fixtures/identity-suites-adapter.sql; do
+  "${IS[@]}" -f "$ROOT/$f" >/dev/null 2>&1 || { echo "   FAIL: could not apply $f"; exit 1; }
+done
+IS_SUITES=(connection-authz-db.sql membership-authz-db.sql notification-authz-db.sql)
+for t in "${IS_SUITES[@]}"; do
+  out="$("${IS[@]}" -f "$ROOT/scripts/tests/$t" 2>&1)" || { echo "   FAIL: $t before 20261129f (setup problem)"; echo "$out" | tail -3; exit 1; }
+done
+"${IS[@]}" -f "$ROOT/supabase/sql/migrations/20261129f_identity_by_account_id.sql" >/dev/null
+for t in "${IS_SUITES[@]}"; do
+  out="$("${IS[@]}" -f "$ROOT/scripts/tests/$t" 2>&1)" || { echo "   FAIL: $t after 20261129f"; echo "$out" | tail -3; exit 1; }
+done
+"${IS[@]}" -f "$ROOT/supabase/sql/rollback/20261129f_identity_by_account_id_rollback.sql" >/dev/null
+for t in "${IS_SUITES[@]}"; do
+  out="$("${IS[@]}" -f "$ROOT/scripts/tests/$t" 2>&1)" || { echo "   FAIL: $t after rollback"; echo "$out" | tail -3; exit 1; }
+done
+[ "$is_bypass" = "t" ] || "${PSQL[@]}" -d postgres -c "ALTER ROLE service_role NOBYPASSRLS" >/dev/null
+echo "   ok (all three suites pass before, after and after rollback)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"
