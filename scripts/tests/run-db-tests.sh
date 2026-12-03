@@ -226,6 +226,33 @@ if "${CJ[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaa
   echo "   FAIL: rollback still accepts new capability rows"; exit 1; fi
 "${CJ[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a','message_sent')" >/dev/null
 echo "   ok (idempotent; rollback keeps $kept_before recorded rows and refuses new ones)"
+echo "product_events keeps only the privileges it uses"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_product_events_privileges" >/dev/null
+PE=("${PSQL[@]}" -d ie_product_events_privileges)
+pe_acl() { "${PE[@]}" -At -c "SELECT coalesce(string_agg(pg_get_userbyid(a.grantee) || ':' || a.privilege_type, ',' ORDER BY pg_get_userbyid(a.grantee), a.privilege_type), '') FROM pg_class c, aclexplode(c.relacl) a WHERE c.oid IN ('public.product_events'::regclass, 'public.product_sessions'::regclass) GROUP BY c.oid ORDER BY c.oid::regclass::text"; }
+pe_rules() { "${PE[@]}" -At -c "SELECT string_agg(policyname || ' ' || cmd || ' ' || array_to_string(roles, ',') || ' ' || coalesce(qual, '') || ' ' || coalesce(with_check, ''), E'\n' ORDER BY policyname) FROM pg_policies WHERE tablename = 'product_events'"; }
+"${PE[@]}" -f "$ROOT/scripts/tests/fixtures/product-events-privileges-bootstrap.sql" >/dev/null
+if out="$("${PE[@]}" -f "$ROOT/scripts/tests/product-events-privileges-db.sql" 2>&1)"; then
+  echo "   FAIL: product-events-privileges-db.sql passed before the migration"; exit 1; fi
+echo "   expected failure before the migration: $(grep -m1 -oE 'FAIL: [^(]*' <<<"$out")"
+acl_before="$(pe_acl)"; rules_before="$(pe_rules)"
+"${PE[@]}" -f "$ROOT/supabase/sql/migrations/20261129h_product_events_privileges.sql" >/dev/null
+"${PE[@]}" -f "$ROOT/supabase/sql/migrations/20261129h_product_events_privileges.sql" >/dev/null
+"${PE[@]}" -f "$ROOT/scripts/tests/product-events-privileges-db.sql" >/dev/null
+[ "$(pe_rules)" = "$rules_before" ] || { echo "   FAIL: a product_events rule changed"; exit 1; }
+"${PE[@]}" -f "$ROOT/supabase/sql/rollback/20261129h_product_events_privileges_rollback.sql" >/dev/null
+[ "$(pe_acl)" = "$acl_before" ] || { echo "   FAIL: rollback did not restore the privileges exactly"; echo "   before: $acl_before"; echo "   after:  $(pe_acl)"; exit 1; }
+# Unexpected states stop the migration with nothing changed.
+"${PE[@]}" -c "REVOKE DELETE ON public.product_events FROM anon" >/dev/null
+if "${PE[@]}" -f "$ROOT/supabase/sql/migrations/20261129h_product_events_privileges.sql" >/dev/null 2>&1; then
+  echo "   FAIL: migration applied over unexpected anon privileges"; exit 1; fi
+"${PE[@]}" -c "GRANT DELETE ON public.product_events TO anon" >/dev/null
+"${PE[@]}" -c "CREATE POLICY \"anyone reads\" ON public.product_events FOR SELECT TO anon USING (true)" >/dev/null
+if "${PE[@]}" -f "$ROOT/supabase/sql/migrations/20261129h_product_events_privileges.sql" >/dev/null 2>&1; then
+  echo "   FAIL: migration applied over unexpected rules"; exit 1; fi
+"${PE[@]}" -c "DROP POLICY \"anyone reads\" ON public.product_events" >/dev/null
+[ "$(pe_acl)" = "$acl_before" ] || { echo "   FAIL: a refused migration changed privileges"; exit 1; }
+echo "   ok (unused privileges removed, member insert and own reads kept, admin report and service_role unaffected, idempotent, unexpected state refused, rollback exact)"
 echo "award_xp is server-side only (I1); XP stays member-editable display data"
 "${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_award_xp" >/dev/null
 AX=("${PSQL[@]}" -d ie_award_xp)
@@ -348,6 +375,21 @@ for t in "${IS_SUITES[@]}"; do
 done
 [ "$is_bypass" = "t" ] || "${PSQL[@]}" -d postgres -c "ALTER ROLE service_role NOBYPASSRLS" >/dev/null
 echo "   ok (all three suites pass before, after and after rollback)"
+echo "Nearify presence is stored only while authorized"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_nearify_presence" >/dev/null
+NP=("${PSQL[@]}" -d ie_nearify_presence)
+np_fns() { "${NP[@]}" -At -c "SELECT md5(pg_get_functiondef('public.ingest_nearify_event_presence(text,text,timestamp with time zone,text,uuid,uuid,text)'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.set_nearify_event_live_presence(text,text,timestamp with time zone,boolean)'::regprocedure))"; }
+np_revoked_stores() { "${NP[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='a0000000-0000-4000-8000-0000000000a2'; SET LOCAL ROLE authenticated; SELECT (public.ingest_nearify_event_presence('ev9')->>'success'); ROLLBACK;" | grep -E '^(true|false)$'; }
+"${NP[@]}" -f "$ROOT/scripts/tests/fixtures/nearify-presence-authorization-bootstrap.sql" >/dev/null
+[ "$(np_fns)" = "947b67db6e7361de375f7734ba55d269 a22336c1e01cf47b04cdcd6f2a743f3d" ] || { echo "   FAIL: fixture functions differ from production"; exit 1; }
+[ "$(np_revoked_stores)" = "true" ] || { echo "   FAIL: fixture does not reproduce storing presence after revocation"; exit 1; }
+"${NP[@]}" -f "$ROOT/supabase/sql/migrations/20261129g_nearify_presence_requires_authorization.sql" >/dev/null
+"${NP[@]}" -f "$ROOT/supabase/sql/migrations/20261129g_nearify_presence_requires_authorization.sql" >/dev/null
+[ "$(np_revoked_stores)" = "false" ] || { echo "   FAIL: a revoked member still stores presence"; exit 1; }
+"${NP[@]}" -f "$ROOT/scripts/tests/nearify-presence-authorization-db.sql" >/dev/null
+"${NP[@]}" -f "$ROOT/supabase/sql/rollback/20261129g_nearify_presence_requires_authorization_rollback.sql" >/dev/null
+[ "$(np_fns)" = "947b67db6e7361de375f7734ba55d269 a22336c1e01cf47b04cdcd6f2a743f3d" ] || { echo "   FAIL: rollback did not restore the production functions byte for byte"; exit 1; }
+echo "   ok (post-revocation storage reproduced and closed for revoked/unconfirmed/none, authorized unchanged, idempotent, rollback byte-exact)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"
