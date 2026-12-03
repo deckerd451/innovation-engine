@@ -3,8 +3,8 @@
 // community of run-home-community.mjs (test-only fake client; nothing
 // reaches a database), on iPhone and desktop. You → Your Network opens the
 // existing Network page (connections and pending requests) with "‹ You" back;
-// You → View Network Map opens the existing map; Home's connections row,
-// Explore → person → Connect and Inbox work as before.
+// You → View Network Map opens the existing map; Explore → person → Connect
+// and Inbox work as before.
 //
 //   node scripts/tests/browser/run-nav-network.mjs [outDir]
 import http from 'node:http';
@@ -391,15 +391,8 @@ try {
         `${name}: Your Network shows the list after the map was left open`, JSON.stringify(list));
     }
 
-    // Home → your connections opens Your Network (the list).
-    await tab('home');
-    await waitFor(`document.querySelector('${rootSel()} [data-mine="people"]')`, 'Your community', 10000);
-    await press(`${rootSel()} [data-mine="people"]`, 'connections row');
-    await waitFor(`document.body.dataset.destination === 'network'`, 'Network', 6000);
-    await sleep(1000);
-    list = await networkList();
-    check(list.heading === 'Your Network' && list.rows.some(r => /^Sam/.test(r)) && (!phone || !(await evaluate(`document.body.classList.contains('mobile-surface-map')`))),
-      `${name}: Home → your connections opens Your Network`, JSON.stringify(list));
+    // Home no longer has a connections row (Home is idea-first; Network is
+    // reached from You, checked above).
 
     // Explore → person → Connect.
     await tab('explore');

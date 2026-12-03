@@ -665,7 +665,13 @@ async function scrollToReach(selector, mode) {
   for (let i = 0; i < 40 && !last.ok; i++) {
     const at = await scrollPoint(selector, false);
     if (mode === 'touch') {
-      await send('Input.synthesizeScrollGesture', { x: at.x, y: at.y, yDistance: at.down ? -250 : 250, gestureSourceType: 'touch', speed: 1500, repeatCount: 0 });
+      // A finger drag: start, small moves, lift. (Input.synthesizeScrollGesture
+      // does not reach nested scroll areas in headless Chrome, so it reported
+      // pages as unscrollable that scroll fine by touch.)
+      const dir = at.down ? -1 : 1;
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y + 120 * -dir }] });
+      for (let d = 20; d <= 240; d += 20) await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: at.x, y: at.y + 120 * -dir + d * dir }] });
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     } else {
       await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: at.down ? 250 : -250 });
     }
@@ -2489,7 +2495,10 @@ try {
   // Each section reports when it ends, so a run stopped by a time limit
   // still shows what passed.
   const started = Date.now();
+  // PARITY_SECTIONS="resize,scroll scenarios" runs only those sections.
+  const onlySections = (process.env.PARITY_SECTIONS || '').split(',').map(x => x.trim()).filter(Boolean);
   const section = async (name, fn) => {
+    if (onlySections.length && !onlySections.includes(name)) return;
     const from = results.length;
     const t = Date.now();
     await fn();

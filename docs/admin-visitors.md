@@ -54,11 +54,12 @@ the next visit or an authorized administrator removes them. Existing Supabase ac
 anonymous/member read denial, admin-only reporting, self-exclusion, takeover
 prevention and rollback. No test connects to a production Supabase project.
 
-For rendered UI and collector checks, run
-`node scripts/tests/browser/run-admin-visitors.mjs` with Playwright installed.
-`CHROME_PATH` and `PLAYWRIGHT_MODULE` can select existing local tools. This test
-serves only local files and mocks database/authentication responses; it is not
-proof that a production migration has been applied.
+The rendered report (views, periods, labels, layout and the migration guard)
+is covered in CI by `scripts/tests/browser/run-visitor-separation.mjs` and
+`run-admin-analytics-overlay.mjs`; `npm test` also checks that nothing is
+collected when the browser sends Global Privacy Control or Do Not Track. These
+serve only local files and mock database and authentication responses; they
+are not proof that a production migration has been applied.
 
 ## Admin/community separation update (20261114)
 
