@@ -63,9 +63,9 @@ function createPersonCard(person) {
 
   const availability = (person.availability || "Available").replace(/\s+/g, "");
 
-  const skillsArr = (person.skills || "")
-    .split(",")
-    .map(s => s.trim())
+  // Skills arrive as a list or as text ("a, b" or '["a","b"]').
+  const skillsArr = (Array.isArray(person.skills) ? person.skills : String(person.skills || "").split(","))
+    .map(s => String(s).replace(/^[\[\s"']+|[\]\s"']+$/g, "").trim())
     .filter(s => s.length > 0);
 
   card.innerHTML = `

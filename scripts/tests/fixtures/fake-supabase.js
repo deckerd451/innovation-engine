@@ -73,8 +73,10 @@
       let single = null;
       let limitN = null;
       let order = null;
+      let counted = null;
       const api = {
-        select() { if (mode === 'select') mode = 'select'; return api; },
+        // { count: 'exact', head: true } answers with the number of rows, as PostgREST does.
+        select(_columns, opts = {}) { if (opts.count) counted = { head: !!opts.head }; return api; },
         eq(column, value) { filters.push(row => row[column] === value); return api; },
         neq(column, value) { filters.push(row => row[column] !== value); return api; },
         is(column, value) { filters.push(row => (value === null ? row[column] == null : row[column] === value)); return api; },
@@ -135,6 +137,7 @@
         const person = id => { const c = (db.community || []).find(row => row.id === id); return c ? { id: c.id, name: c.name, image_url: c.image_url || null, skills: c.skills || [], user_id: c.user_id } : null; };
         if (table === 'projects') matched = matched.map(row => ({ ...row, creator: person(row.creator_id), project_members: (db.project_members || []).filter(m => m.project_id === row.id).map(m => ({ user_id: m.user_id, role: m.role, user: person(m.user_id) })) }));
         if (table === 'project_tasks') matched = matched.map(row => ({ ...row, owner: row.owner_id ? person(row.owner_id) : null }));
+        if (counted) return { data: counted.head ? null : matched, count: matched.length, error: null };
         if (single === 'maybe') return { data: matched[0] || null, error: null };
         if (single === 'one') return matched[0] ? { data: matched[0], error: null } : { data: null, error: { code: 'PGRST116', message: 'not found' } };
         return { data: matched, error: null };
