@@ -609,8 +609,10 @@
   // opportunity and past-project cards. Every photo is illustrative stock
   // photography from window.EditorialPhotos and is labelled as such; member
   // photos (Explore people) stay the members' own, under their consent.
-  function artFor(photo, className = 'xp-art', { eager = false } = {}) {
+  function artFor(photo, className = 'xp-art', { eager = false, forRecord = false } = {}) {
     const figure = created('figure', className);
+    // Decorative: the caption stays visible but isn't read before every card.
+    if (className.includes('xp-hero-art') === false) figure.setAttribute('aria-hidden', 'true');
     figure.dataset.xpPhoto = photo.id;
     const img = document.createElement('img');
     img.alt = '';
@@ -620,7 +622,7 @@
     img.addEventListener('error', () => { img.remove(); figure.classList.add('xp-art-missing'); });
     const caption = document.createElement('figcaption');
     caption.className = 'xp-art-label';
-    caption.textContent = window.EditorialPhotos.label(photo);
+    caption.textContent = window.EditorialPhotos.label(photo, { forRecord });
     const credit = document.createElement('span');
     credit.className = 'xp-art-credit';
     credit.textContent = ` · ${window.EditorialPhotos.credit(photo)}`;
@@ -629,13 +631,21 @@
     return figure;
   }
 
+  // Explore on a tab, through the dashboard's own API, with focus moved to
+  // that tab so keyboard users land where they went.
   function openExplore(tab) {
     window.AppNav?.go?.('explore');
     let tries = 0;
     const pickTab = () => {
+      if (!observer) return;
       const button = document.querySelector(`#udc-resource-tabs [data-resource="${tab}"]`);
-      if (button) { if (!button.classList.contains('active') && button.getAttribute('aria-selected') !== 'true') button.click(); return; }
-      if (++tries < 20) setTimeout(pickTab, 100);
+      const api = window.CommandDashboard?.selectResourceTab;
+      if (button && (api || button.getClientRects().length)) {
+        if (api) api(tab); else if (button.getAttribute('aria-selected') !== 'true') button.click();
+        requestAnimationFrame(() => button.focus());
+        return;
+      }
+      if (++tries < 30) setTimeout(pickTab, 100);
     };
     pickTab();
   }
@@ -655,9 +665,9 @@
       goal.prepend(eyebrow);
     }
     if (!goal.querySelector(':scope > .xp-hero-art')) {
-      const example = goal.querySelector(':scope > .home-idea-example');
-      const art = artFor(window.EditorialPhotos.pick('home'), 'xp-art xp-hero-art', { eager: true });
-      if (example) example.after(art); else goal.append(art);
+      // Last in the section: on phones it follows the composer's results and
+      // settings, so search results are never pushed below a photograph.
+      goal.append(artFor(window.EditorialPhotos.pick('home'), 'xp-art xp-hero-art', { eager: true }));
     }
     goal.classList.add('xp-hero');
     if (!goal.parentElement.querySelector(':scope > .xp-ways')) {
@@ -676,14 +686,18 @@
         copy.className = 'xp-tile-copy';
         const h3 = document.createElement('h3'); h3.textContent = way.title;
         const p = document.createElement('p'); p.textContent = way.text;
-        const button = document.createElement('button'); button.type = 'button'; button.className = 'xp-tile-action'; button.textContent = `${way.action} ↗`;
+        const button = document.createElement('button'); button.type = 'button'; button.className = 'xp-tile-action'; button.textContent = way.action;
+        const arrow = document.createElement('span'); arrow.setAttribute('aria-hidden', 'true'); arrow.textContent = ' ↗'; button.append(arrow);
         button.addEventListener('click', way.run);
         copy.append(h3, p, button);
         tile.append(artFor(photo), copy);
         grid.append(tile);
       }
       section.append(heading, grid);
-      goal.after(section);
+      // After the member's own attention and next steps, before "Already
+      // working on something?": discovery never pushes actionable items down.
+      const more = goal.parentElement.querySelector(':scope > .home-more');
+      if (more) more.before(section); else goal.parentElement.append(section);
     }
   }
 
@@ -695,7 +709,7 @@
     if (!window.EditorialPhotos) return;
     list.querySelectorAll('.udc-resource-item[data-id]').forEach((row, index) => {
       if (row.querySelector(':scope > .xp-art')) return;
-      row.prepend(artFor(window.EditorialPhotos.pick(topic, row.dataset.id, index)));
+      row.prepend(artFor(window.EditorialPhotos.pick(topic, row.dataset.id, index, { forRecord: true }), 'xp-art', { forRecord: true }));
     });
   }
 
@@ -704,7 +718,7 @@
     document.querySelectorAll('.dsc-overlay .dsc-past').forEach((item, index) => {
       if (item.querySelector(':scope > .xp-art')) return;
       const title = item.querySelector('strong')?.textContent || '';
-      item.prepend(artFor(window.EditorialPhotos.pick('history', title, index)));
+      item.prepend(artFor(window.EditorialPhotos.pick('history', title, index, { forRecord: true }), 'xp-art', { forRecord: true }));
       item.closest('.dsc-orgs')?.classList.add('xp-past-grid');
     });
   }
@@ -824,7 +838,7 @@
     };
   }
 
-  const VERSION = '0.3.3-2';
+  const VERSION = '0.3.4';
   window.ExperiencePresentation = Object.freeze({ apply, status, isEnabledFor, keyboardInset, symbolFor, version: VERSION });
 
   // Re-check whenever the signed-in state may have changed. Cheap: a flag

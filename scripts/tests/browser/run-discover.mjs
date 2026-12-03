@@ -705,9 +705,10 @@ try {
     const editorial = await callInPage(function () {
       const items = [...document.querySelectorAll('.dsc-overlay .dsc-past')];
       return { items: items.length, titles: items.map(i => i.querySelector('strong')?.textContent),
-        labelled: items.filter(i => /^Illustrative photo · /.test(i.querySelector(':scope > .xp-art figcaption')?.textContent || '') && i.querySelector(':scope > .xp-art img')?.getAttribute('alt') === '').length };
+        labelled: items.filter(i => /^Illustrative photo, not from this project · /.test(i.querySelector(':scope > .xp-art figcaption')?.textContent || '') && i.querySelector(':scope > .xp-art img')?.getAttribute('alt') === ''
+          && window.EditorialPhotos.PHOTOS.find(p => p.id === i.querySelector(':scope > .xp-art').dataset.xpPhoto)?.people === false).length };
     });
-    check(editorial.items >= 1 && editorial.labelled === editorial.items, `${name}: with the presentation, past projects are image-led cards with illustrative, credited photos`, JSON.stringify(editorial));
+    check(editorial.items >= 1 && editorial.labelled === editorial.items, `${name}: with the presentation, past projects are image cards with people-free photos labelled "not from this project"`, JSON.stringify(editorial));
     await callInPage(function () { document.querySelector('.dsc-overlay [data-dsc-external]')?.scrollIntoView({ block: 'start' }); return true; });
     await sleep(600);
     await shot(`${name}-editorial-past-projects`);

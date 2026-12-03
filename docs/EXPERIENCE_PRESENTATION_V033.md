@@ -148,8 +148,9 @@ Same flag, same pilot member. This brings the Experience Lab's photography, larg
 | Large page titles | 20px "Explore" | Explore title at display size |
 
 **Photography** (`assets/js/editorial-photos.js`, `assets/img/editorial/`):
-- Five Unsplash-licensed photos, served from this site, never hotlinked: the Ravenel Bridge, people planting together, a working session, a community garden, seedlings.
-- Every photo carries a visible label, "Illustrative photo · Photographer / Unsplash", and is decorative to assistive technology (`alt=""`).
+- Five Unsplash-licensed photos, served from this site, never hotlinked: the Ravenel Bridge, people planting together, a working session, a community garden, seedlings. Each records whether it shows people (`people: true/false`).
+- Every photo carries a visible label, "Illustrative photo · Photographer / Unsplash", and is decorative to assistive technology (`alt=""`; card figures are `aria-hidden`, so the caption isn't read before every card).
+- **Cards about real records** (Explore projects, organizations, opportunities; past CharlestonHacks projects) use only photos with no recognisable people (the bridge, the seedlings), labelled "Illustrative photo, not from this project", so a stock photo never reads as that team or event. Photos of people appear only on Home's hero and "ways in" tiles, which aren't about any record.
 - Member photos are never replaced: Explore people keep their own photo (with consent) or initials.
 - The same record always gets the same photo, and neighbouring cards differ.
 - To use community or Devpost photography, replace a file and set `kind: 'community'` with an approval record. The README in `assets/img/editorial/` explains this, and the guard test refuses a community photo with no approval.

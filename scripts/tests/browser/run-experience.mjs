@@ -850,7 +850,7 @@ try {
   await sleep(1700);
   check(await isOn(), 'lifecycle: back on when the session is restored without a new profile-loaded event');
   const st = JSON.parse(await evaluate('JSON.stringify(window.ExperiencePresentation.status())'));
-  check(st.on && st.signedIn && st.listed && st.flagListsAnyone && st.stylesheetLoaded && /^0\.3\.3/.test(st.version) && !JSON.stringify(st).includes(me2),
+  check(st.on && st.signedIn && st.listed && st.flagListsAnyone && st.stylesheetLoaded && /^0\.3\.[34]/.test(st.version) && !JSON.stringify(st).includes(me2),
     'status() explains whether it is on, without revealing any identifier', JSON.stringify(st));
 
   // Pure helpers.

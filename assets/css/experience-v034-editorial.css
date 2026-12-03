@@ -30,14 +30,15 @@ html.xp-v033 .xp-art-label {
   text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
 }
 html.xp-v033 .xp-art-credit { color: #d4dbd5; }
-html.xp-v033 .xp-art-missing::after { display: none; }
+html.xp-v033 .xp-art-missing::after,
+html.xp-v033 .xp-art-missing > .xp-art-label { display: none; }
 
 /* ---------------------------------------------------------------- Home hero */
 
 /* Room for the photograph: the Home column widens to the Lab's measure. */
 @media (min-width: 1024px) {
   html.xp-v033 .home-view[data-layout="desktop"] .home-grid { max-width: 1180px; }
-  html.xp-v033 .home-view[data-layout="desktop"] .home-more { max-width: 56rem; }
+  html.xp-v033 .home-view[data-layout="desktop"] .home-grid > :not(.xp-hero, .xp-ways) { max-width: 56rem; }
 }
 
 html.xp-v033 .home-view .home-idea.xp-hero {
@@ -102,12 +103,20 @@ html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="org
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   }
 }
+html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) .udc-resource-item:has(> .xp-art) {
+  padding: 0 !important;
+}
 html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) .udc-resource-item {
   display: flex !important; flex-direction: column !important; align-items: stretch !important; gap: 0 !important;
-  padding: 0 !important; overflow: hidden; border: 1px solid var(--xp-lab-line) !important;
+  overflow: hidden; border: 1px solid var(--xp-lab-line) !important;
   border-radius: var(--xp-lab-radius) !important; background: var(--xp-lab-surface) !important;
 }
 html.xp-v033 #udc-resource-list .udc-resource-item > .xp-art { aspect-ratio: 16 / 9; flex: none; }
+/* Selected stays visible on image cards (beats the card border above). */
+html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) .udc-resource-item.udc-resource-item.udc-resource-item:is(.is-selected, [aria-selected="true"]) {
+  border-color: var(--xp-accent) !important; box-shadow: 0 0 0 1px var(--xp-accent) !important;
+}
+html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) > .udc-resource-empty { grid-column: 1 / -1; }
 html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) .udc-resource-item > :not(.xp-art) {
   margin-left: 20px !important; margin-right: 20px !important;
 }
@@ -125,8 +134,9 @@ html.xp-v033 .dsc-overlay .dsc-orgs.xp-past-grid { display: grid; grid-template-
 @media (min-width: 760px) {
   html.xp-v033 .dsc-overlay .dsc-orgs.xp-past-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+html.xp-v033 .dsc-overlay .dsc-past:has(> .xp-art) { padding: 0 0 16px !important; }
 html.xp-v033 .dsc-overlay .dsc-past {
-  overflow: hidden; padding: 0 0 16px !important; border: 1px solid var(--xp-lab-line) !important;
+  overflow: hidden; border: 1px solid var(--xp-lab-line) !important;
   border-radius: var(--xp-lab-radius) !important; background: var(--xp-lab-surface) !important;
 }
 html.xp-v033 .dsc-overlay .dsc-past > .xp-art { margin-bottom: 14px; }

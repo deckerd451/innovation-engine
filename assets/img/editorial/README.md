@@ -12,6 +12,8 @@ These photos are **illustrative**: licensed stock photography, not CharlestonHac
 
 The Unsplash License allows free commercial and non-commercial use without permission; attribution is given anyway. It does not allow selling unaltered copies or building a competing photo service.
 
-**Replacing with community photography:** drop the new file here, update its entry in `assets/js/editorial-photos.js` (`file`, `subject`, `credit`), set `kind: 'community'` and record who approved its use (and that any recognisable people consented) in `approval`. Community photos are then shown with their subject instead of the "Illustrative photo" label.
+**People:** each entry says whether it shows people (`people`). Cards about real projects, organizations and past projects only use photos with `people: false`. Add more people-free photos (places, objects, hands) for variety there.
+
+**Replacing with community photography:** drop the new file here, update its entry in `assets/js/editorial-photos.js` (`file`, `subject`, `credit`), set `kind: 'community'` and record who approved its use (and that any recognisable people consented) in `approval`. Community photos are then shown with their subject instead of the "Illustrative photo" label, and credited without "/ Unsplash".
 
 These files are 1100px web copies. Before a wider release, re-export each from its original download at full resolution.
