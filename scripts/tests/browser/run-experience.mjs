@@ -277,8 +277,23 @@ async function discover(text) {
     input.form.requestSubmit();
     return true;
   }, rootSel(), text);
-  await waitFor(`document.querySelector('.dsc-overlay #dsc-title')?.textContent.includes('what I heard')`, 'Here’s what I heard', 10000);
+  await toHeard();
   return overlay();
+}
+// The lighter path (presentation on) opens straight on the results with the
+// idea and "Change what I heard" on top; these suites then step back to
+// "Here's what I heard" so their checks of that screen still run.
+const lighter = { seen: 0, heard: 0 };
+async function toHeard() {
+  await waitFor(`document.querySelector('.dsc-overlay #dsc-title')?.textContent.includes('what I heard') || document.querySelector('.dsc-overlay [data-dsc-heard]')`, 'Discover opened', 12000);
+  if (await evaluate(`!!document.querySelector('.dsc-overlay [data-dsc-heard]') && !document.querySelector('.dsc-overlay #dsc-title')?.textContent.includes('what I heard')`)) {
+    lighter.seen += 1;
+    await sleep(250); // the presentation composes on the next frame
+    if (process.env.LIGHTER_SHOTS && lighter.seen <= 12) await shot(`lighter-open-${lighter.seen}`);
+    if (await evaluate(`(() => { const o = document.querySelector('.dsc-overlay'); const h = o.querySelector('[data-dsc-heard]'); const first = o.querySelector('.dsc-body :is(.dsc-section, .dsc-h2, .dsc-hero, [data-dsc-start])'); return /Change what I heard/.test(h?.querySelector('button')?.textContent || '') && (!!o.querySelector(':is(.xp-said, .dsc-quote)') || (h.querySelector('.dsc-heard-quote')?.textContent.startsWith('For “') && !!h.querySelector('.dsc-heard-quote').getClientRects().length)) && (!first || !!(h.compareDocumentPosition(first) & 4)); })()`)) lighter.heard += 1;
+    await evaluate(`document.querySelector('.dsc-overlay [data-dsc-heard] button').click(); true`);
+    await waitFor(`document.querySelector('.dsc-overlay #dsc-title')?.textContent.includes('what I heard')`, 'Here’s what I heard', 10000);
+  }
 }
 // A real tap at the element's centre on screen (CDP Input), as a finger
 // would: it lands on whatever is on top there, so a control under another
@@ -425,7 +440,7 @@ async function discoverFromComposer(text) {
     input.form.requestSubmit();
     return true;
   }, rootSel(), text);
-  await waitFor(`document.querySelector('.dsc-overlay #dsc-title')?.textContent.includes('what I heard')`, 'Here’s what I heard', 10000);
+  await toHeard();
 }
 async function journey() {
   const steps = {};
@@ -745,9 +760,13 @@ try {
       const wait = ms => new Promise(r => setTimeout(r, ms));
       const panel = () => document.querySelector('.dsc-overlay .dsc-panel');
       panel().querySelector('details.xp-disclose-gemini').open = true;
+      // Wait for Gemini's list (and the composition around it) to settle
+      // before pressing Show more, then for Discover to move focus.
+      for (let i = 0; i < 40 && !panel().querySelector('[data-dsc-ai-more]'); i++) await wait(100);
+      await wait(200);
       panel().querySelector('[data-dsc-ai-more]')?.click();
-      await wait(500);
-      const afterMore = document.activeElement?.matches?.('[data-dsc-ai-more]') || false;
+      let afterMore = false;
+      for (let i = 0; i < 15 && !afterMore; i++) { await wait(100); afterMore = document.activeElement?.matches?.('[data-dsc-ai-more]') || false; }
       // Open it as a member would (click), and let the toggle register first.
       panel().querySelector('details.xp-disclose-refine > summary').click();
       await wait(150);
@@ -857,6 +876,7 @@ try {
   const kb = await evaluate(`JSON.stringify([window.ExperiencePresentation.keyboardInset(844, { height: 844, offsetTop: 0 }), window.ExperiencePresentation.keyboardInset(844, { height: 500, offsetTop: 0 }), window.ExperiencePresentation.keyboardInset(844, { height: 790, offsetTop: 0 }), window.ExperiencePresentation.keyboardInset(844, null)])`);
   check(kb === '[0,344,0,0]', 'keyboard inset: measured from the visual viewport, toolbars ignored', kb);
   check((await evaluate(`[window.ExperiencePresentation.symbolFor('“élan” lab'), window.ExperiencePresentation.symbolFor('42 things'), window.ExperiencePresentation.symbolFor('')].join('')`)) === 'É4•', 'symbols: first letter or digit, a dot otherwise');
+  check(lighter.seen > 0 && lighter.heard === lighter.seen, 'lighter path: an idea from Home opens straight on what could happen, with the member’s words and "Change what I heard" first', JSON.stringify(lighter));
 } catch (error) {
   check(false, 'Run aborted', error.message);
   await shot('zz-failure').catch(() => {});

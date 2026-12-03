@@ -176,6 +176,16 @@ The owner's hybrid decision (see the architecture doc): Home stays idea-first, a
 
 **Unchanged:** consent (a first message still follows an accepted connection), data reads, and everyone without the flag. Turning the presentation off re-renders the old rows. The `experience-presentation-change` event tells Explore to redraw.
 
+## Home: a lighter idea flow (hybrid decision, 2026-12-03)
+
+For pilot members, an idea typed on Home now opens Discover **straight on "What could happen"**. Before, it went through "Here's what I heard" and "That's right, show me" first.
+
+- **Top of the screen:** the member's words, then "Change what I heard", which opens the unchanged Reflect screen. Back also returns to it.
+- **The real options come first:** the strongest possibility, who could help (Message, or Ask to connect with a note they see and edit), what's already happening and past projects.
+- **One screen fewer** between an idea and its first action.
+- **Unchanged:** Reflect itself, the Gemini offer (still on the results screen), Listen for an empty start, and everyone without the flag.
+- **Removal:** the line carries `data-xp`, so turning the presentation off removes it.
+
 ## Flag and rollback
 
 ```html
