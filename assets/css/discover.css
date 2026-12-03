@@ -133,3 +133,6 @@ body.discover-open{overflow:hidden}
 .dsc-pick{display:flex;align-items:center;gap:.55rem;min-height:44px;padding:.3rem .5rem;border-radius:10px;background:#0b1726;cursor:pointer;font-size:.92rem}
 .dsc-pick input{width:1.15rem;height:1.15rem;flex:none;accent-color:#43b4e8}
 .dsc-pick-from{margin-left:auto;font-size:.74rem;color:#9fb6cc;white-space:nowrap}
+/* External knowledge pilot: past CharlestonHacks projects */
+.dsc-past-feedback{display:flex;gap:1.25rem;margin-top:.35rem}
+.dsc-past-feedback [aria-pressed="true"]{font-weight:700;text-decoration:underline}
