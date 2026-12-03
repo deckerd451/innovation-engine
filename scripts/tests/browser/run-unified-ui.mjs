@@ -608,9 +608,13 @@ try {
     await sleep(200);
     const confirmShown = await callInPage(function () {
       const form = document.querySelector('#udc-resource-list .udc-person-note');
-      return { shown: !!form, text: form?.querySelector('.udc-person-note-hint')?.textContent || '', focus: document.activeElement?.textContent?.trim(), expanded: document.querySelector('.udc-person-connect[aria-expanded="true"]') != null };
+      const row = form?.closest('.udc-resource-item'), f = form?.getBoundingClientRect(), r = row?.getBoundingClientRect();
+      const inside = !!f && f.left >= r.left - 1 && f.right <= r.right + 1 && f.top >= r.top - 1 && f.bottom <= r.bottom + 1;
+      const overlaps = [...document.querySelectorAll('#udc-resource-list .udc-resource-item')].filter(o => o !== row).some(o => { const b = o.getBoundingClientRect(); return f && f.left < b.right && f.right > b.left && f.top < b.bottom && f.bottom > b.top; });
+      return { shown: !!form, inside, overlaps, text: form?.querySelector('.udc-person-note-hint')?.textContent || '', focus: document.activeElement?.textContent?.trim(), expanded: document.querySelector('.udc-person-connect[aria-expanded="true"]') != null };
     });
     const afterOpen = await evaluate(`(window.supabase.__log || []).filter(e => e.table === 'connections' && e.mode === 'insert').length`);
+    check(confirmShown.inside && !confirmShown.overlaps, `${name}: the Connect confirmation stays inside its card and covers no other person`, JSON.stringify(confirmShown));
     check(confirmShown.shown && /can accept or decline/.test(confirmShown.text) && confirmShown.focus === 'Send request' && confirmShown.expanded && afterOpen === insertsBefore,
       `${name}: Connect shows what will happen and sends nothing yet`, JSON.stringify({ ...confirmShown, insertsBefore, afterOpen }));
     await callInPage(function () { document.querySelector('#udc-resource-list .udc-person-note button[type="submit"]').click(); return true; });

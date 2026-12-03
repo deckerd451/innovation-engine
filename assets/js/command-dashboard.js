@@ -1911,7 +1911,9 @@ window.CommandDashboard = (() => {
 
   function _resourceTerms(value) {
     const values = Array.isArray(value) ? value : (typeof value === 'string' ? value.split(',') : []);
-    return values.map(item => String(item || '').trim().toLowerCase()).filter(Boolean);
+    // Some skills were saved as a list written into one string ('["a","b"]');
+    // drop the brackets and quotes so "[marketing" reads as "marketing".
+    return values.map(item => String(item || '').trim().replace(/^[\[\s"']+|[\]\s"']+$/g, '').toLowerCase()).filter(Boolean);
   }
 
   function _connectionContext(person, myTerms) {
