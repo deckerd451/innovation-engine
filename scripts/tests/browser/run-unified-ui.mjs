@@ -623,6 +623,20 @@ try {
     });
     check(sent.status === 'Connection request' && sent.connectGone && sent.inserts === insertsBefore + 1 && sent.payload.status === 'pending' && sent.payload.type === 'generic' && !sent.payload.hasContext && /^View profile of R/.test(sent.focus || ''),
       `${name}: Send request creates one plain pending request; the row shows it and keeps focus nearby`, JSON.stringify(sent));
+    // Connected meanwhile (another tab): Connect → Send request shows Message, not a request.
+    const morgan = await callInPage(async function () {
+      const row = [...document.querySelectorAll('#udc-resource-list .udc-resource-item')].find(r => r.querySelector('.udc-person-connect'));
+      if (!row) return { skipped: true };
+      const id = row.dataset.id;
+      window.supabase.__db.connections.push({ from_user_id: id, to_user_id: String(window.__fixtureProfile.id), status: 'accepted' });
+      row.querySelector('.udc-person-connect').click();
+      await new Promise(r => setTimeout(r, 100));
+      row.querySelector('.udc-person-note button[type="submit"]').click();
+      await new Promise(r => setTimeout(r, 600));
+      const now = document.querySelector(`#udc-resource-list .udc-resource-item[data-id="${CSS.escape(id)}"]`);
+      return { message: !!now?.querySelector('.udc-person-message'), meta: now?.querySelector('.udc-resource-meta')?.textContent, focus: document.activeElement?.textContent?.trim() };
+    });
+    check(morgan.skipped || (morgan.message && morgan.meta === 'Connected' && morgan.focus === 'Message'), `${name}: someone connected meanwhile shows Message, not a request`, JSON.stringify(morgan));
 
     if (name === 'desktop') check(ex.cols >= 2, `${name}: people fill the width as cards`, String(ex.cols));
     bad = await legacy('#main-content, #network-reflection');

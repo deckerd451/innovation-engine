@@ -1850,7 +1850,15 @@ window.CommandDashboard = (() => {
         if (send.disabled) return;
         send.disabled = true; status.textContent = 'Sending…';
         const result = await _sendConnectionRequest(btn.dataset.id);
-        if (result === 'sent' || result === 'exists') {
+        if (result === 'accepted') {
+          // Connected meanwhile (another tab or device): show Message, not a request.
+          if (!(_enrichedData.acceptedConnections || []).some(p => String(p.id) === String(btn.dataset.id))) {
+            _enrichedData.acceptedConnections = [...(_enrichedData.acceptedConnections || []), { id: btn.dataset.id, name: person, skills: [] }];
+          }
+          window.showToast?.(`You’re already connected with ${person}.`, 'success');
+          _renderResources(_currentTier);
+          $id('udc-resource-list')?.querySelector(`.udc-resource-item[data-id="${CSS.escape(btn.dataset.id)}"] .udc-person-message`)?.focus();
+        } else if (result === 'sent' || result === 'pending') {
           _enrichedData.pendingConnections = [...(_enrichedData.pendingConnections || []), { id: btn.dataset.id, name: person }];
           window.showToast?.(result === 'sent' ? `Request sent to ${person}.` : `You already have a request with ${person}.`, 'success');
           _renderResources(_currentTier);
@@ -1868,15 +1876,16 @@ window.CommandDashboard = (() => {
   async function _sendConnectionRequest(toId) {
     if (!window.supabase || !_userId || !toId || String(toId) === String(_userId)) return 'failed';
     try {
-      const { data: existing } = await window.supabase.from('connections').select('id')
+      const { data: existing } = await window.supabase.from('connections').select('id, status')
         .or(`and(from_user_id.eq.${_userId},to_user_id.eq.${toId}),and(from_user_id.eq.${toId},to_user_id.eq.${_userId})`)
-        .in('status', ['pending', 'accepted']).limit(1);
-      if (existing?.length) return 'exists';
+        .in('status', ['pending', 'accepted']);
+      if (existing?.some(row => row.status === 'accepted')) return 'accepted';
+      if (existing?.length) return 'pending';
       const { error } = await window.supabase.from('connections').insert({
         from_user_id: _userId, to_user_id: toId, status: 'pending', type: 'generic',
       });
       if (!error) { window.Telemetry?.logEvent?.('connection_requested', { entityType: 'person', entityId: toId }); return 'sent'; }
-      return error.code === '23505' ? 'exists' : 'failed';
+      return error.code === '23505' ? 'pending' : 'failed';
     } catch (_) { return 'failed'; }
   }
 
