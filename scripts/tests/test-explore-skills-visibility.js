@@ -15,7 +15,7 @@
 // and the profile preview show them.
 //
 // The rendered behaviour (counts and names with a synthetic hidden member) is
-// covered by scripts/tests/browser/run-discovery-home.mjs.
+// covered by scripts/tests/browser/run-explore-people.mjs.
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

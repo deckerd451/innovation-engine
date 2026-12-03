@@ -1,6 +1,6 @@
 // Explore → People is the community directory; Network → People stays the
 // member's relationships. Real index.html in headless Google Chrome against
-// the synthetic community of run-discovery-home.mjs (test-only fake client;
+// a synthetic community (test-only fake client;
 // nothing reaches a database), on iPhone and desktop:
 //   - Explore lists discoverable members beyond the member's connections
 //     (full names only for accepted connections; anyone else "First L."),

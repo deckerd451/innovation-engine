@@ -110,6 +110,11 @@ body[data-destination=explore] #command-dashboard .cd-section-toggle{
  body[data-destination=explore] #command-dashboard.cd-mobile-panel .cd-scroll-area{padding-top:calc(env(safe-area-inset-top,0px) + 52px)}
  #command-dashboard.cd-mobile-panel .udc-resource-tab{min-height:44px!important;font-size:.9rem!important;padding:.6rem!important}
 }
+/* At 320px "Organizations" and its count must fit a half-width tab. */
+@media(max-width:359px){
+ #command-dashboard.cd-mobile-panel .udc-resource-tab{font-size:.8rem!important;padding:.6rem .35rem!important;gap:.15rem}
+ #command-dashboard.cd-mobile-panel .udc-resource-count{padding:0 .2rem;min-width:1.1rem}
+}
 /* Let existing high-specificity dashboard rules consume the shared palette. */
 #command-dashboard{--cd-bg:var(--bs-page);--cd-border:var(--bs-line);--cd-text:var(--bs-text);--cd-text-dim:var(--bs-muted);--cd-accent:var(--bs-accent)}
 body[data-destination=explore] #command-dashboard #cd-focus{display:none!important}

@@ -1,5 +1,5 @@
-// Home on an iPhone: every "Ways to join in" invitation is credible, and Home
-// stays clear of the status bar.
+// Home on an iPhone: every invitation in "Ways to get involved" is
+// credible, and Home stays clear of the status bar.
 //
 //   node scripts/tests/browser/run-home-invitations.mjs [outDir]
 //
@@ -8,20 +8,19 @@
 // bottom; earlier notch: 47px), replacing only supabaseClient.js with a stub
 // backed by the test-only fake client (scripts/tests/fixtures, always from
 // this checkout). Two members:
-//   - a member with projects and connections: Ways to join in never offers a
-//     project they created, joined or asked to join, a completed project, an
-//     opportunity from an organization they run, or one past its deadline;
-//     each invitation that is shown says why, in terms of the member
-//   - a newcomer with no skills, interests, projects or connections: nothing
-//     matches, so Home shows its quiet state instead of recent activity, and
-//     invites them (optionally) to share interests; the member above, who
-//     lists skills and interests but no bio or photo, is not asked
+//   - a member with projects and connections: Ways to get involved never
+//     offers a project they created, joined or asked to join, a completed
+//     project, an opportunity from an organization they run, or one past its
+//     deadline; each matched invitation says why, in terms of the member, and
+//     the rest claim no reason
+//   - a newcomer with no skills, interests, projects or connections: Home
+//     opens on the idea question with what is open in the community below,
+//     and claims no reason on any of it
 // and at the top of Home: the heading sits below the status bar, and Home's
 // content never scrolls underneath the status bar. At the bottom, in iPhone
-// Safari (no bottom safe area) and the installed app (34px), "Browse
-// everyone in Explore" clears the navigation by the same comfortable amount,
-// and Home picks no task: Your community lists the member's projects, each
-// opening its project.
+// Safari (no bottom safe area) and the installed app (34px), the end of Home
+// clears the navigation by the same comfortable amount, Home picks no task,
+// and the sections run idea, the member's projects, ways to get involved.
 //
 // CHROME_PATH overrides the browser; HOME_TEST_ROOT serves another checkout
 // (used for the "before" run against unfixed code). Screenshots go to outDir.
@@ -202,18 +201,19 @@ async function loadHome(scenario, insets) {
   await sleep(1500);
 }
 
-// Ways to join in, as shown.
+// Ways to get involved (Home's "happening" cards), as shown.
 const joinIn = () => callInPage(function () {
-  const section = document.querySelector('#mobile-you-content [data-home="join"]');
+  const section = document.querySelector('#mobile-you-content [data-home="happening"]');
   const quiet = document.querySelector('#mobile-you-content [data-home="quiet"]');
+  const shown = !!section && !section.hidden && section.getClientRects().length > 0;
   return {
-    shown: !!section && !section.hidden,
-    items: section && !section.hidden ? [...section.querySelectorAll('.home-pick')].map(item => ({
-      name: item.querySelector('strong')?.textContent.trim() || '',
-      reason: item.querySelector('.home-reasons li')?.textContent.trim() || '',
+    shown,
+    items: shown ? [...section.querySelectorAll('.home-invite')].map(item => ({
+      name: item.querySelector('.home-invite-title')?.textContent.trim() || '',
+      reason: item.querySelector('.home-invite-match')?.textContent.trim() || '',
     })) : [],
     quiet: !!quiet && !quiet.hidden ? quiet.innerText : '',
-    happening: (() => { const el = document.querySelector('#mobile-you-content [data-home="happening"]'); return el && !el.hidden ? el.innerText : ''; })(),
+    happening: shown ? section.innerText : '',
     text: document.getElementById('mobile-you-content')?.innerText || '',
   };
 });
@@ -280,9 +280,11 @@ try {
     if (device.name === 'dynamic-island') await phoneShot(`member-${device.name}-top`);
     const offered = join.items.map(item => item.name);
     const wrong = offered.filter(name => EXCLUDED.includes(name));
-    check(!wrong.length, `${device.name}: Ways to join in never offers my own, joined, requested or closed projects, my organization's or expired opportunities`, JSON.stringify(offered));
-    check(join.items.length === 2 && offered.every(name => CREDIBLE.includes(name)), `${device.name}: Ways to join in keeps two credible invitations`, JSON.stringify(offered));
-    check(join.items.every(item => REASON.test(item.reason)), `${device.name}: each invitation says why, in terms of the member`, JSON.stringify(join.items));
+    check(!wrong.length, `${device.name}: Ways to get involved never offers my own, joined, requested or closed projects, my organization's or expired opportunities`, JSON.stringify(offered));
+    check(join.items.length >= 2 && join.items.length <= 3 && offered.every(name => CREDIBLE.includes(name)), `${device.name}: Ways to get involved keeps a short list of credible invitations`, JSON.stringify(offered));
+    // A match says why in the member's terms; a community card adds no invented reason.
+    const reasoned = join.items.filter(item => item.reason);
+    check(reasoned.length >= 1 && reasoned.every(item => REASON.test(item.reason)), `${device.name}: each matched invitation says why, in terms of the member`, JSON.stringify(join.items));
 
     const top = await topEdge();
     check(top.safeTop === device.top, `${device.name}: safe area applied`, JSON.stringify(top));
@@ -306,7 +308,8 @@ try {
     bottoms[mode.name] = edge;
     check(edge.clearance >= 32, `${mode.name}: the end of Home has comfortable clearance above the navigation`, JSON.stringify(edge));
     check(!edge.nextTask && edge.projectRows.includes('Harborhack 2026 prep'), `${mode.name}: no ranked next task; Your community lists the member’s projects`, JSON.stringify(edge));
-    check(JSON.stringify(edge.sections.filter(name => ['join', 'mine', 'goal'].includes(name))) === '["join","mine","goal"]', `${mode.name}: section order: ways to join in, your community, goal help`, JSON.stringify(edge.sections));
+    // Home is idea-first: the idea question, then the member's projects, then ways to get involved.
+    check(JSON.stringify(edge.sections.filter(name => ['goal', 'mine', 'happening'].includes(name))) === '["goal","mine","happening"]', `${mode.name}: section order: your idea, your projects, ways to get involved`, JSON.stringify(edge.sections));
   }
   check(bottoms.safari.clearance === bottoms.installed.clearance, 'the end of Home has the same clearance in Safari and the installed app', JSON.stringify({ safari: bottoms.safari.clearance, installed: bottoms.installed.clearance }));
 
@@ -314,12 +317,10 @@ try {
   await loadHome('newcomer', { top: 59, bottom: 34 });
   const newcomer = await joinIn();
   await phoneShot('newcomer-dynamic-island-top');
-  check(!newcomer.shown && !newcomer.items.length, 'newcomer: no generic recent activity in Ways to join in', JSON.stringify(newcomer.items));
+  check(newcomer.items.every(item => !item.reason), 'newcomer: no invented reasons on what is open', JSON.stringify(newcomer.items));
   // Discovery first: a newcomer sees what is open in the community instead of
   // an empty Home (the quiet state is for when nothing at all is open).
-  check(/Start anywhere/.test(newcomer.happening) && /Climate dashboard for Charleston/.test(newcomer.happening) && !newcomer.quiet, 'newcomer: Home starts with what is open in the community, not an empty page', newcomer.text.slice(0, 300));
-  const newcomerPrompt = await curiosityPrompt();
-  check(/What are you curious about\?/.test(newcomerPrompt) && /optional/.test(newcomerPrompt), 'newcomer with no skills or interests: invited, optionally, to share interests', newcomerPrompt);
+  check(/What would you like to change, create, or make possible\?/.test(newcomer.text) && /Climate dashboard for Charleston/.test(newcomer.happening) && !newcomer.quiet, 'newcomer: Home starts with the idea question and what is open in the community, not an empty page', newcomer.text.slice(0, 300));
 } catch (error) {
   check(false, 'Run aborted', error.message);
   await shot('zz-failure').catch(() => {});
