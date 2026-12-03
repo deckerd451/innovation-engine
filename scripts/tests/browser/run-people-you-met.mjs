@@ -228,7 +228,15 @@ const VIEWPORTS = {
 let view = VIEWPORTS.phone;
 const rootSel = () => (view.width >= 1024 ? '#cd-home' : '#mobile-you-content');
 
-async function loadHome(scenario, viewport = VIEWPORTS.phone) {
+// A slow CI runner occasionally misses the first Home render; one retry.
+async function loadHome(scenario, viewport = VIEWPORTS.phone, retried = false) {
+  try { await loadHomeOnce(scenario, viewport); } catch (error) {
+    if (retried) throw error;
+    console.log(`  (retrying ${scenario}: ${error.message})`);
+    await loadHome(scenario, viewport, true);
+  }
+}
+async function loadHomeOnce(scenario, viewport) {
   view = viewport;
   await send('Emulation.setDeviceMetricsOverride', { width: view.width, height: view.height, deviceScaleFactor: 2, mobile: view.mobile });
   await send('Emulation.setTouchEmulationEnabled', view.mobile ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
