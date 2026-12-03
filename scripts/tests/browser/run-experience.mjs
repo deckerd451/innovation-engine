@@ -760,9 +760,13 @@ try {
       const wait = ms => new Promise(r => setTimeout(r, ms));
       const panel = () => document.querySelector('.dsc-overlay .dsc-panel');
       panel().querySelector('details.xp-disclose-gemini').open = true;
+      // Wait for Gemini's list (and the composition around it) to settle
+      // before pressing Show more, then for Discover to move focus.
+      for (let i = 0; i < 40 && !panel().querySelector('[data-dsc-ai-more]'); i++) await wait(100);
+      await wait(200);
       panel().querySelector('[data-dsc-ai-more]')?.click();
-      await wait(500);
-      const afterMore = document.activeElement?.matches?.('[data-dsc-ai-more]') || false;
+      let afterMore = false;
+      for (let i = 0; i < 15 && !afterMore; i++) { await wait(100); afterMore = document.activeElement?.matches?.('[data-dsc-ai-more]') || false; }
       // Open it as a member would (click), and let the toggle register first.
       panel().querySelector('details.xp-disclose-refine > summary').click();
       await wait(150);
