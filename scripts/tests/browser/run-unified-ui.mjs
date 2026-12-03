@@ -602,9 +602,9 @@ try {
         const cards = await callInPage(function (t) {
           const rows = [...document.querySelectorAll('#udc-resource-list .udc-resource-item[data-id]')];
           const peopleFree = new Set(window.EditorialPhotos.PHOTOS.filter(p => p.people === false).map(p => p.id));
-          return { kind: document.getElementById('udc-resource-list').dataset.xpKind, rows: rows.length, art: rows.filter(r => /^Illustrative photo, not from this project · /.test(r.querySelector(':scope > .xp-art figcaption')?.textContent || '') && r.querySelector(':scope > .xp-art img')?.getAttribute('alt') === '' && peopleFree.has(r.querySelector(':scope > .xp-art')?.dataset.xpPhoto)).length };
+          return { kind: document.getElementById('udc-resource-list').dataset.xpKind, rows: rows.length, art: rows.filter(r => /^Illustrative photo, not of this (project|organization|opportunity) · /.test(r.querySelector(':scope > .xp-art figcaption')?.textContent || '') && r.querySelector(':scope > .xp-art img')?.getAttribute('alt') === '' && peopleFree.has(r.querySelector(':scope > .xp-art')?.dataset.xpPhoto)).length };
         }, tab);
-        check(cards.kind === tab && cards.rows > 0 && cards.art === cards.rows, `${name}: Explore ${tab} are image cards with people-free photos labelled "not from this project"`, JSON.stringify(cards));
+        check(cards.kind === tab && cards.rows > 0 && cards.art === cards.rows, `${name}: Explore ${tab} are image cards with people-free photos labelled "not of this …"`, JSON.stringify(cards));
         if (tab === 'projects') {
           const axeProjects = await axe('#main-content');
           check(!axeProjects.filter(v => !axeOff.projects.includes(v)).length, `${name}: axe finds nothing new on Explore projects`, JSON.stringify({ on: axeProjects, off: axeOff.projects }));

@@ -41,8 +41,9 @@
     if (Number.isInteger(position)) return list[position % list.length];
     return list[key == null ? 0 : hash(key) % list.length];
   }
+  // forRecord: true, or the record's kind ('project', 'organization', 'opportunity').
   const label = (photo, { forRecord = false } = {}) => photo.kind === 'community' ? photo.subject
-    : forRecord ? 'Illustrative photo, not from this project' : 'Illustrative photo';
+    : forRecord ? `Illustrative photo, not of this ${typeof forRecord === 'string' ? forRecord : 'project'}` : 'Illustrative photo';
   const credit = (photo) => photo.license === 'Unsplash License' ? `${photo.credit} / Unsplash` : photo.credit;
   window.EditorialPhotos = Object.freeze({ PHOTOS, pick, url, label, credit });
 })();

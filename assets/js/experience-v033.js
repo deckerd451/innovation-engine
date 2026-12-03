@@ -651,9 +651,9 @@
   }
 
   const WAYS = [
-    { photo: 'planting-together', title: 'Start with an idea', text: 'Say what you’d like to change. Discover turns it into a first step and the people who could help.', action: 'Start here', run: () => { const input = document.getElementById('home-idea-input'); input?.scrollIntoView({ block: 'center' }); input?.focus(); } },
-    { photo: 'workshop-laptops', title: 'Build on what came before', text: 'Projects members are working on now, and what earlier CharlestonHacks teams built.', action: 'Explore projects', run: () => openExplore('projects') },
-    { photo: 'garden-gathering', title: 'Meet people who care too', text: 'People in the community: what they bring, and what they’re looking for.', action: 'Explore people', run: () => openExplore('people') },
+    { photo: 'workshop-laptops', title: 'Start with an idea', text: 'Say what you’d like to change. Discover turns it into a first step and the people who could help.', action: 'Start here', run: () => { const input = document.getElementById('home-idea-input'); input?.scrollIntoView({ block: 'center' }); input?.focus(); } },
+    { photo: 'hands-seedlings', title: 'Build on what came before', text: 'Projects members are working on now, and what earlier CharlestonHacks teams built.', action: 'Explore projects', run: () => openExplore('projects') },
+    { photo: 'planting-together', title: 'Meet people who care too', text: 'People in the community: what they bring, and what they’re looking for.', action: 'Explore people', run: () => openExplore('people') },
   ];
 
   function enhanceHome() {
@@ -709,7 +709,8 @@
     if (!window.EditorialPhotos) return;
     list.querySelectorAll('.udc-resource-item[data-id]').forEach((row, index) => {
       if (row.querySelector(':scope > .xp-art')) return;
-      row.prepend(artFor(window.EditorialPhotos.pick(topic, row.dataset.id, index, { forRecord: true }), 'xp-art', { forRecord: true }));
+      const kind = { projects: 'project', organizations: 'organization', opportunities: 'opportunity' }[tab];
+      row.prepend(artFor(window.EditorialPhotos.pick(topic, row.dataset.id, index, { forRecord: true }), 'xp-art', { forRecord: kind }));
     });
   }
 
@@ -718,7 +719,7 @@
     document.querySelectorAll('.dsc-overlay .dsc-past').forEach((item, index) => {
       if (item.querySelector(':scope > .xp-art')) return;
       const title = item.querySelector('strong')?.textContent || '';
-      item.prepend(artFor(window.EditorialPhotos.pick('history', title, index, { forRecord: true }), 'xp-art', { forRecord: true }));
+      item.prepend(artFor(window.EditorialPhotos.pick('history', title, index, { forRecord: true }), 'xp-art', { forRecord: 'project' }));
       item.closest('.dsc-orgs')?.classList.add('xp-past-grid');
     });
   }
