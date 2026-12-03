@@ -336,6 +336,21 @@ for t in "${IS_SUITES[@]}"; do
 done
 [ "$is_bypass" = "t" ] || "${PSQL[@]}" -d postgres -c "ALTER ROLE service_role NOBYPASSRLS" >/dev/null
 echo "   ok (all three suites pass before, after and after rollback)"
+echo "Nearify presence is stored only while authorized"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_nearify_presence" >/dev/null
+NP=("${PSQL[@]}" -d ie_nearify_presence)
+np_fns() { "${NP[@]}" -At -c "SELECT md5(pg_get_functiondef('public.ingest_nearify_event_presence(text,text,timestamp with time zone,text,uuid,uuid,text)'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.set_nearify_event_live_presence(text,text,timestamp with time zone,boolean)'::regprocedure))"; }
+np_revoked_stores() { "${NP[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='a0000000-0000-4000-8000-0000000000a2'; SET LOCAL ROLE authenticated; SELECT (public.ingest_nearify_event_presence('ev9')->>'success'); ROLLBACK;" | grep -E '^(true|false)$'; }
+"${NP[@]}" -f "$ROOT/scripts/tests/fixtures/nearify-presence-authorization-bootstrap.sql" >/dev/null
+[ "$(np_fns)" = "947b67db6e7361de375f7734ba55d269 a22336c1e01cf47b04cdcd6f2a743f3d" ] || { echo "   FAIL: fixture functions differ from production"; exit 1; }
+[ "$(np_revoked_stores)" = "true" ] || { echo "   FAIL: fixture does not reproduce storing presence after revocation"; exit 1; }
+"${NP[@]}" -f "$ROOT/supabase/sql/migrations/20261129g_nearify_presence_requires_authorization.sql" >/dev/null
+"${NP[@]}" -f "$ROOT/supabase/sql/migrations/20261129g_nearify_presence_requires_authorization.sql" >/dev/null
+[ "$(np_revoked_stores)" = "false" ] || { echo "   FAIL: a revoked member still stores presence"; exit 1; }
+"${NP[@]}" -f "$ROOT/scripts/tests/nearify-presence-authorization-db.sql" >/dev/null
+"${NP[@]}" -f "$ROOT/supabase/sql/rollback/20261129g_nearify_presence_requires_authorization_rollback.sql" >/dev/null
+[ "$(np_fns)" = "947b67db6e7361de375f7734ba55d269 a22336c1e01cf47b04cdcd6f2a743f3d" ] || { echo "   FAIL: rollback did not restore the production functions byte for byte"; exit 1; }
+echo "   ok (post-revocation storage reproduced and closed for revoked/unconfirmed/none, authorized unchanged, idempotent, rollback byte-exact)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"
