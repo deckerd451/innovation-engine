@@ -154,6 +154,7 @@ html.xp-v033 #udc-resource-list .udc-resource-item {
 html.xp-v033 #udc-resource-list .udc-resource-info { flex: 1 1 auto; min-width: 0; }
 html.xp-v033 #udc-resource-list .udc-resource-name { font-size: 16px !important; font-weight: 650 !important; color: var(--xp-ink) !important; overflow-wrap: anywhere; white-space: normal !important; }
 html.xp-v033 #udc-resource-list .udc-resource-meta { font-size: 14px !important; color: var(--xp-muted) !important; white-space: normal !important; }
+html.xp-v033 #udc-resource-list .udc-resource-item:is(.is-selected, [aria-selected="true"]) { border-color: var(--xp-accent) !important; box-shadow: inset 3px 0 0 var(--xp-accent) !important; }
 html.xp-v033 #udc-resource-list .udc-resource-item.pending .udc-resource-meta { color: var(--xp-warn) !important; }
 @media (min-width: 1024px) {
   html.xp-v033 #udc-resource-list[data-xp-kind="people"] { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
@@ -203,7 +204,7 @@ html.xp-v033 #synapse-main-view .node-initials { fill: var(--xp-ink); font-famil
 html.xp-v033 #synapse-filter-bar { background: transparent !important; border: 0 !important; box-shadow: none !important; }
 html.xp-v033 .synapse-filter-chip {
   background: transparent !important; color: var(--xp-ink) !important; border: 1px solid var(--xp-field) !important;
-  border-radius: 999px !important; box-shadow: none !important; min-height: 36px;
+  border-radius: 999px !important; box-shadow: none !important; min-height: 44px !important;
 }
 html.xp-v033 .synapse-filter-chip:is(.active, [aria-pressed="true"]) { border-color: var(--xp-accent) !important; color: var(--xp-accent) !important; background: rgba(128, 214, 163, .12) !important; }
 html.xp-v033 :is(.synapse-workspace-title, #synapse-filter-header) { color: var(--xp-muted) !important; text-transform: none !important; letter-spacing: 0 !important; }
@@ -228,11 +229,13 @@ html.xp-v033 .ch-nearify-events-panel :is([class*="peer"], [class*="card"], li) 
 html.xp-v033 #messages-container, html.xp-v033 #messages-container > .messages-container { background: transparent !important; gap: 0 !important; height: 100% !important; max-height: 100% !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; }
 html.xp-v033 #msg-sidebar, html.xp-v033 #chat-panel { background: transparent !important; background-image: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; max-height: 100% !important; }
 html.xp-v033 #msg-sidebar { border-right: 1px solid #1f1f1f !important; }
+/* Delete: a small visible mark in the danger colour, with a 44px hit area. */
 html.xp-v033 .message .msg-delete-btn {
   width: 22px !important; height: 22px !important; min-width: 0 !important; min-height: 0 !important; padding: 0 !important;
-  font-size: 13px !important; line-height: 1 !important; border-radius: 50% !important;
-  background: var(--xp-surface) !important; color: var(--xp-muted) !important; border: 1px solid var(--xp-line) !important; box-shadow: none !important;
+  font-size: 13px !important; line-height: 1 !important; border-radius: 50% !important; overflow: visible !important;
+  background: var(--xp-surface) !important; color: var(--xp-danger) !important; border: 1px solid var(--xp-danger) !important; box-shadow: none !important;
 }
+html.xp-v033 .message .msg-delete-btn::before { content: ""; position: absolute; inset: -11px; border-radius: 50%; }
 html.xp-v033 .conversations-sidebar,
 html.xp-v033 .chat-panel { background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
 html.xp-v033 .conversations-sidebar { border-right: 1px solid #1f1f1f !important; }

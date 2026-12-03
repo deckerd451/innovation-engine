@@ -595,6 +595,15 @@ try {
     check(after, `${name}: Inbox still sends a message`);
     const tiny = await small('#messages-modal :is(.new-message-btn, .send-button, .conversation-item, .modal-close, #conv-search-input)');
     check(!tiny.length, `${name}: Inbox controls are at least 44px`, JSON.stringify(tiny));
+    const del = await callInPage(function () {
+      const b = [...document.querySelectorAll('#messages-area .msg-delete-btn')].find(x => x.getClientRects().length && getComputedStyle(x).visibility !== 'hidden' && getComputedStyle(x).opacity !== '0');
+      if (!b) return { none: true };
+      const r = b.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const hits = [[-20, 0], [20, 0], [0, -20], [0, 20]].map(([dx, dy]) => document.elementFromPoint(cx + dx, cy + dy) === b);
+      return { hits, colour: getComputedStyle(b).color };
+    });
+    check(!del.none && del.hits.every(Boolean) && del.colour === 'rgb(242, 184, 181)',
+      `${name}: delete keeps a 44px hit area and its danger colour`, JSON.stringify(del));
     await sleep(1200); // messages fade in
     bad = await legacy('#messages-modal');
     check(!bad.length, `${name}: Inbox keeps the palette while typing`, JSON.stringify(bad));
@@ -645,16 +654,58 @@ try {
     await snap(name, 'after', 'person');
     await closePanel();
 
-    // ---- rollback: off again restores the original markup
-    check(!(await setFlag(false)) && !(await isOn()), `${name}: turned off`);
-    await sleep(300);
+    // ---- rollback, in place: no navigation between the snapshots, so the
+    // screen is not re-rendered and only stop() can restore it.
+    const rel = () => evaluate(`JSON.stringify([...document.querySelectorAll('#udc-resource-list .udc-resource-item')].map(r => r.outerHTML))`);
+    // You: open with the flag off, turn it on in place, then off again.
+    check(!(await setFlag(false)), `${name}: turned off`);
     await go('you');
-    const restored = await evaluate(`document.querySelector('#profile-modal .ch-profile-top').innerHTML`);
-    check(restored === pristineYou, `${name}: rollback: You is back exactly as before`);
-    await go('explore');
     await sleep(300);
-    const leftovers = await evaluate(`document.querySelectorAll('[data-xp], .xp-avatar, [data-xp-kind], .xp-rel, [data-xp-duplicate]').length`);
-    check(leftovers === 0, `${name}: rollback: no presentation elements left anywhere`, String(leftovers));
+    const youOff = await evaluate(`document.querySelector('#profile-modal .ch-profile-top').innerHTML`);
+    await setFlag(true);
+    await waitFor(`!!document.querySelector('#profile-modal .ch-profile-top > .xp-account-label')`, 'You composed', 4000);
+    const youOn = await evaluate(`document.querySelector('#profile-modal .ch-profile-top').innerHTML`);
+    await setFlag(false);
+    const youBack = await evaluate(`document.querySelector('#profile-modal .ch-profile-top').innerHTML`);
+    check(youOn !== youOff && youBack === youOff, `${name}: rollback in place: You goes back exactly, without a re-render`);
+    // Explore: the same.
+    await go('explore');
+    await sleep(400);
+    const exOff = await rel();
+    await setFlag(true);
+    await waitFor(`document.querySelectorAll('#udc-resource-list .xp-avatar img').length >= 1`, 'Explore photo', 6000);
+    // A photo that fails to load falls back to initials, and isn't retried.
+    const broken = await callInPage(async function () {
+      const img = document.querySelector('#udc-resource-list .xp-avatar img');
+      const avatar = img.parentElement;
+      img.dispatchEvent(new Event('error'));
+      document.getElementById('udc-resource-list').append(document.createComment('poke')); // a DOM change re-runs the enhancer
+      await new Promise(r => setTimeout(r, 400));
+      return { img: !!avatar.querySelector('img'), text: avatar.textContent.trim() };
+    });
+    check(!broken.img && /^[A-Z]{1,2}$/.test(broken.text), `${name}: a photo that fails falls back to initials and isn't requested again`, JSON.stringify(broken));
+    await setFlag(false);
+    const exBack = await rel();
+    const leftovers = await evaluate(`document.querySelectorAll('[data-xp], .xp-avatar, [data-xp-kind], .xp-rel, [data-xp-duplicate]').length + getComputedStyle(document.documentElement).getPropertyValue('--xp-desktop-nav-w').length`);
+    check(exBack === exOff && leftovers === 0, `${name}: rollback in place: Explore rows go back exactly, nothing left`, String(leftovers));
+    // A photo read that answers after the presentation is turned off adds nothing.
+    await callInPage(function () {
+      const sb = window.supabase; const from = sb.from.bind(sb);
+      window.__xpFrom = sb.from;
+      sb.from = t => {
+        const q = from(t);
+        if (t !== 'community') return q;
+        return { select: (...a) => ({ in: (...b) => new Promise(r => setTimeout(() => r(from(t).select(...a).in(...b)), 700)) }) };
+      };
+      return true;
+    });
+    await setFlag(true);
+    await sleep(100);
+    await setFlag(false);
+    await sleep(1200);
+    const late = await evaluate(`document.querySelectorAll('.xp-avatar, [data-xp]').length`);
+    await callInPage(function () { window.supabase.from = window.__xpFrom; delete window.__xpFrom; return true; });
+    check(late === 0, `${name}: a photo read that answers after turning off adds nothing`, String(late));
     await go('home');
   }
 } catch (error) {

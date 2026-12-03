@@ -61,7 +61,14 @@ assert.match(js, /root\.classList\.toggle\(CLASS, on\)/);
 assert.ok(!/fetch\(|XMLHttpRequest|localStorage|sessionStorage|sendBeacon|\.insert\(|\.update\(|\.upsert\(|\.delete\(|\.rpc\(|functions\.invoke|\.channel\(/.test(js), 'no writes, calls, storage or telemetry');
 const reads = js.match(/\.from\('[a-z_]+'\)/g) || [];
 assert.deepEqual(reads, [".from('community')"], 'one read, of community');
-assert.match(js, /\.select\('id, user_id, name, image_url, photo_visible, photo_consent_at, avatar_storage_path'\)/, 'photo columns only');
+assert.match(js, /\.select\('id, user_id, image_url, photo_visible, photo_consent_at, avatar_storage_path'\)/, 'photo columns only (no names)');
+// Private avatars are signed only for members the photo policy allows; the
+// storage call happens inside refreshProfilePhotoUrl, so check its use too.
+assert.ok(!/\.storage\b/.test(js), 'no direct storage calls');
+const refreshes = js.match(/refreshProfilePhotoUrl\?\.\(/g) || [];
+assert.equal(refreshes.length, 1, 'one place signs private avatars');
+assert.match(js, /const allowed = \(data \|\| \[\]\)\.filter\(person => !window\.shouldHideProfilePhoto\(person\)\);\s*await Promise\.all\(allowed\.map\(person => Promise\.resolve\(window\.refreshProfilePhotoUrl\?\.\(/, 'signing only for members the policy allows');
+assert.match(js, /photoCache\.clear\(\)/, 'photo decisions are dropped on stop (they depend on the viewer)');
 assert.match(js, /window\.profilePhotoUrl\(person\)/, 'photos only through the app\'s photo policy');
 const html = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8');
 assert.match(html, /window\.ExperiencePresentationV033 = \{ members: \[\"11484362-de0b-4774-8482-0f8d9581c8fc\"\] \};/, 'only the explicitly approved pilot member is allowlisted');

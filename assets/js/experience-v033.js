@@ -96,6 +96,7 @@
     root.style.setProperty('--xp-nav-h', `${navHeight()}px`);
     const header = document.querySelector('.dsc-overlay .dsc-header');
     root.style.setProperty('--xp-dsc-header-h', `${header ? Math.round(header.getBoundingClientRect().height) : 0}px`);
+    if (root.classList.contains(CLASS)) measureNav();
   }
 
   // The visible area a focused control must sit inside.
@@ -478,46 +479,77 @@
 
   // ---------------------------------------------------------------- the rest of the app
 
-  const photoCache = new Map();   // community id -> photo URL or '' (none allowed)
+  // community id -> { url, until } ('' = no photo allowed). Viewer-specific:
+  // cleared on stop(), and signed URLs expire, so entries carry a deadline.
+  const photoCache = new Map();
   let photoQuery = null;
+  let photoGen = 0;          // a reply that arrives after stop() is dropped
+  let photoRetryAt = 0;      // after a failed read, wait before asking again
+  const SIGNED_TTL = 3600;   // seconds, as refreshProfilePhotoUrl asks for
+  const fresh = id => { const e = photoCache.get(id); return !!e && e.until > Date.now(); };
 
   // Photos for the people rows on screen, under the app's own photo policy
-  // (window.profilePhotoUrl / shouldHideProfilePhoto): only members who
-  // opted in with recorded consent, or yourself. Otherwise initials.
+  // (window.shouldHideProfilePhoto / profilePhotoUrl): only members who opted
+  // in with recorded consent, yourself, or an admin. Otherwise initials.
+  // Private avatars are signed only for those members, never for anyone the
+  // policy hides.
   async function loadPhotos(ids) {
-    const want = ids.filter(id => id && !photoCache.has(id));
-    if (!want.length || photoQuery || !window.supabase?.from || typeof window.profilePhotoUrl !== 'function') return;
-    want.forEach(id => photoCache.set(id, ''));
+    const want = ids.filter(id => id && !fresh(id)).slice(0, 200);
+    if (!want.length || photoQuery || Date.now() < photoRetryAt || !window.supabase?.from
+      || typeof window.profilePhotoUrl !== 'function' || typeof window.shouldHideProfilePhoto !== 'function') return;
+    const gen = photoGen;
     try {
       photoQuery = window.supabase.from('community')
-        .select('id, user_id, name, image_url, photo_visible, photo_consent_at, avatar_storage_path')
-        .in('id', want.slice(0, 200));
-      const { data } = await photoQuery;
-      for (const person of data || []) {
-        try { await window.refreshProfilePhotoUrl?.(person); } catch (_) { /* fails closed */ }
-        photoCache.set(person.id, window.profilePhotoUrl(person) || '');
-      }
-    } catch (_) { /* initials stay */ } finally { photoQuery = null; }
-    schedule();
+        .select('id, user_id, image_url, photo_visible, photo_consent_at, avatar_storage_path')
+        .in('id', want);
+      const { data, error } = await photoQuery;
+      if (gen !== photoGen) return;
+      if (error) { photoRetryAt = Date.now() + 60000; return; }
+      const allowed = (data || []).filter(person => !window.shouldHideProfilePhoto(person));
+      await Promise.all(allowed.map(person => Promise.resolve(window.refreshProfilePhotoUrl?.(person, SIGNED_TTL)).catch(() => {})));
+      if (gen !== photoGen) return;
+      const until = Date.now() + (SIGNED_TTL - 300) * 1000;
+      want.forEach(id => photoCache.set(id, { url: '', until }));
+      for (const person of allowed) photoCache.set(person.id, { url: window.profilePhotoUrl(person) || '', until });
+    } catch (_) {
+      photoRetryAt = Date.now() + 60000; // initials stay
+    } finally {
+      if (gen === photoGen) photoQuery = null;
+    }
+    if (gen === photoGen) schedule();
+  }
+
+  function initialsFor(name) {
+    // From the words that start with a letter ("Dana (fixture)" → "DF", not "D(").
+    const words = String(name).split(/\s+/).map(w => w.replace(/^[^\p{L}]+/u, '')).filter(Boolean);
+    return (words.length ? words.slice(0, 2).map(w => w[0]).join('') : (window.profileInitials?.({ name }) || '?')).toUpperCase();
   }
 
   function avatarFor(row, name, id) {
     let avatar = row.querySelector(':scope > .xp-avatar');
     if (!avatar) {
       avatar = created('span', 'xp-avatar', { 'aria-hidden': 'true' });
-      // Initials from the words that start with a letter ("Dana (fixture)" → "DF", not "D(").
-      const words = String(name).split(/\s+/).map(w => w.replace(/^[^\p{L}]+/u, '')).filter(Boolean);
-      avatar.textContent = (words.length ? words.slice(0, 2).map(w => w[0]).join('') : (window.profileInitials?.({ name }) || '?')).toUpperCase();
+      avatar.textContent = initialsFor(name);
       row.prepend(avatar);
     }
-    const url = photoCache.get(id);
+    const url = photoCache.get(id)?.url;
+    const img = avatar.querySelector('img');
+    if (img && img.dataset.src !== url) { img.remove(); avatar.textContent = initialsFor(name); }
     if (url && !avatar.querySelector('img')) {
-      const img = document.createElement('img');
-      img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
-      img.addEventListener('error', () => img.remove());
-      img.src = url;
+      const photo = document.createElement('img');
+      photo.alt = ''; photo.loading = 'lazy'; photo.decoding = 'async'; photo.referrerPolicy = 'no-referrer';
+      photo.dataset.src = url;
+      // A dead or expired URL: remember there's no photo (so it isn't
+      // retried on the next change), and put the initials back.
+      photo.addEventListener('error', () => {
+        const entry = photoCache.get(id);
+        if (entry?.url === url) photoCache.set(id, { url: '', until: entry.until });
+        photo.remove();
+        if (avatar.isConnected && !avatar.querySelector('img')) avatar.textContent = initialsFor(name);
+      });
+      photo.src = url;
       avatar.textContent = '';
-      avatar.append(img);
+      avatar.append(photo);
     }
   }
 
@@ -530,6 +562,7 @@
     if (list.dataset.xpKind !== kind) list.dataset.xpKind = kind;
     if (kind !== 'people') return;
     const ids = [];
+    const shown = !!list.getClientRects().length;
     list.querySelectorAll('.udc-resource-item[data-id]').forEach(row => {
       const id = row.dataset.id;
       const name = row.querySelector('.udc-resource-name')?.textContent.trim() || '';
@@ -537,11 +570,13 @@
       avatarFor(row, name, id);
       // Relationship: a mark plus words, never colour alone.
       const meta = row.querySelector('.udc-resource-meta');
-      const rel = row.classList.contains('pending') || /request/i.test(meta?.textContent || '') ? 'pending'
-        : /connected|direct connection/i.test(meta?.textContent || '') ? 'connected' : '';
+      // The list's own words, exactly (skills text can contain "request" or "connected").
+      const said = (meta?.textContent || '').trim();
+      const rel = row.classList.contains('pending') || /^(Connection request|pending request)$/i.test(said) ? 'pending'
+        : /^(Connected|Direct connection)$/.test(said) ? 'connected' : '';
       if (meta && rel && meta.dataset.rel !== rel) { meta.dataset.rel = rel; meta.classList.add('xp-rel'); }
     });
-    loadPhotos(ids);
+    if (shown) loadPhotos(ids);
   }
 
   // You: the person first, then what they bring and look for, their
@@ -565,7 +600,7 @@
   }
 
   function enhanceApp() {
-    measureNav();
+    moves = moves.filter(m => m.anchor.isConnected || m.node.isConnected);
     enhanceExplore();
     enhanceYou();
   }
@@ -632,6 +667,7 @@
     document.querySelectorAll('[data-xp-kind]').forEach(el => el.removeAttribute('data-xp-kind'));
     document.querySelectorAll('.xp-rel').forEach(el => { el.classList.remove('xp-rel'); delete el.dataset.rel; });
     root.style.removeProperty('--xp-desktop-nav-w');
+    photoGen += 1; photoQuery = null; photoRetryAt = 0; photoCache.clear();
     document.querySelectorAll('[data-xp-limited]').forEach(el => { el.classList.remove('xp-limited', 'xp-open'); delete el.dataset.xpLimited; });
     document.querySelectorAll('.xp-way-promoted').forEach(el => el.classList.remove('xp-way-promoted'));
     document.querySelectorAll('[data-xp-level]').forEach(el => { el.removeAttribute('aria-level'); delete el.dataset.xpLevel; });
