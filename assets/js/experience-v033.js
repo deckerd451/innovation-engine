@@ -96,6 +96,7 @@
     root.style.setProperty('--xp-nav-h', `${navHeight()}px`);
     const header = document.querySelector('.dsc-overlay .dsc-header');
     root.style.setProperty('--xp-dsc-header-h', `${header ? Math.round(header.getBoundingClientRect().height) : 0}px`);
+    if (root.classList.contains(CLASS)) measureNav();
   }
 
   // The visible area a focused control must sit inside.
@@ -407,8 +408,17 @@
     // project", which refers to "what you tick below".
     const past = within(body, '[data-dsc-external]');
     const proposal = way('proposal');
-    if (proposal) proposal.classList.add('xp-way-promoted');
-    arrange(body, [team, past, ...explore, hero, proposal, more, row]);
+    arrange(body, [team, past, ...explore, hero, more, row]);
+    // One "Start it as a project": the proposal picks ("what you tick
+    // below") sit right under it, inside the same section; the second,
+    // identical start button is set aside (same action, still in the DOM).
+    if (proposal) {
+      proposal.classList.add('xp-way-promoted');
+      if (proposal.parentNode !== hero) place(proposal, hero, null);
+      proposal.querySelectorAll('[data-dsc-start-project]').forEach(btn => {
+        if (!btn.hasAttribute('data-xp-duplicate')) { btn.setAttribute('data-xp-duplicate', ''); btn.hidden = true; }
+      });
+    }
     if (gaps) place(gaps, more, null);
     if (ways) place(ways, more, null);
     // Keep "what's missing" before the other ways in.
@@ -467,9 +477,158 @@
     moves = moves.filter(m => m.anchor.isConnected || m.node.isConnected);
   }
 
+  // ---------------------------------------------------------------- the rest of the app
+
+  // community id -> { url, until } ('' = no photo allowed). Viewer-specific:
+  // cleared on stop(), and signed URLs expire, so entries carry a deadline.
+  const photoCache = new Map();
+  let photoQuery = null;
+  let photoGen = 0;          // a reply that arrives after stop() is dropped
+  let photoRetryAt = 0;      // after a failed read, wait before asking again
+  const SIGNED_TTL = 3600;   // seconds, as refreshProfilePhotoUrl asks for
+  const fresh = id => { const e = photoCache.get(id); return !!e && e.until > Date.now(); };
+
+  // Photos for the people rows on screen, under the app's own photo policy
+  // (window.shouldHideProfilePhoto / profilePhotoUrl): only members who opted
+  // in with recorded consent, yourself, or an admin. Otherwise initials.
+  // Private avatars are signed only for those members, never for anyone the
+  // policy hides.
+  async function loadPhotos(ids) {
+    const want = ids.filter(id => id && !fresh(id)).slice(0, 200);
+    if (!want.length || photoQuery || Date.now() < photoRetryAt || !window.supabase?.from
+      || typeof window.profilePhotoUrl !== 'function' || typeof window.shouldHideProfilePhoto !== 'function') return;
+    const gen = photoGen;
+    try {
+      photoQuery = window.supabase.from('community')
+        .select('id, user_id, image_url, photo_visible, photo_consent_at, avatar_storage_path')
+        .in('id', want);
+      const { data, error } = await photoQuery;
+      if (gen !== photoGen) return;
+      if (error) { photoRetryAt = Date.now() + 60000; return; }
+      const allowed = (data || []).filter(person => !window.shouldHideProfilePhoto(person));
+      // Six at a time (an admin may be allowed every photo).
+      for (let i = 0; i < allowed.length && gen === photoGen; i += 6) {
+        await Promise.all(allowed.slice(i, i + 6).map(person => Promise.resolve(window.refreshProfilePhotoUrl?.(person, SIGNED_TTL)).catch(() => {})));
+      }
+      if (gen !== photoGen) return;
+      const until = Date.now() + (SIGNED_TTL - 300) * 1000;
+      want.forEach(id => photoCache.set(id, { url: '', until }));
+      for (const person of allowed) photoCache.set(person.id, { url: window.profilePhotoUrl(person) || '', until });
+    } catch (_) {
+      photoRetryAt = Date.now() + 60000; // initials stay
+    } finally {
+      if (gen === photoGen) photoQuery = null;
+    }
+    if (gen === photoGen) schedule();
+  }
+
+  function initialsFor(name) {
+    // From the words that start with a letter ("Dana (fixture)" → "DF", not "D(").
+    const words = String(name).split(/\s+/).map(w => w.replace(/^[^\p{L}]+/u, '')).filter(Boolean);
+    return (words.length ? words.slice(0, 2).map(w => w[0]).join('') : (window.profileInitials?.({ name }) || '?')).toUpperCase();
+  }
+
+  function avatarFor(row, name, id) {
+    let avatar = row.querySelector(':scope > .xp-avatar');
+    if (!avatar) {
+      avatar = created('span', 'xp-avatar', { 'aria-hidden': 'true' });
+      avatar.textContent = initialsFor(name);
+      row.prepend(avatar);
+    }
+    const url = photoCache.get(id)?.url;
+    const img = avatar.querySelector('img');
+    if (img && img.dataset.src !== url) { img.remove(); avatar.textContent = initialsFor(name); }
+    if (url && !avatar.querySelector('img')) {
+      const photo = document.createElement('img');
+      photo.alt = ''; photo.loading = 'lazy'; photo.decoding = 'async'; photo.referrerPolicy = 'no-referrer';
+      photo.dataset.src = url;
+      // A dead or expired URL: remember there's no photo (so it isn't
+      // retried on the next change), and put the initials back.
+      photo.addEventListener('error', () => {
+        const entry = photoCache.get(id);
+        if (entry?.url === url) photoCache.set(id, { url: '', until: entry.until });
+        photo.remove();
+        if (avatar.isConnected && !avatar.querySelector('img')) avatar.textContent = initialsFor(name);
+      });
+      photo.src = url;
+      avatar.textContent = '';
+      avatar.append(photo);
+    }
+  }
+
+  function enhanceExplore() {
+    const list = document.getElementById('udc-resource-list');
+    if (!list) return;
+    const activeTab = document.querySelector('#udc-resource-tabs .udc-resource-tab.active, #udc-resource-tabs [aria-selected="true"]');
+    const people = !activeTab || /people/i.test(activeTab.id || activeTab.dataset.resource || activeTab.textContent);
+    const kind = people && list.querySelector('.udc-resource-show-btn[aria-label^="View profile"]') ? 'people' : 'other';
+    if (list.dataset.xpKind !== kind) list.dataset.xpKind = kind;
+    if (kind !== 'people') return;
+    const ids = [];
+    const shown = !!list.getClientRects().length;
+    list.querySelectorAll('.udc-resource-item[data-id]').forEach(row => {
+      const id = row.dataset.id;
+      const name = row.querySelector('.udc-resource-name')?.textContent.trim() || '';
+      ids.push(id);
+      avatarFor(row, name, id);
+      // Relationship: a mark plus words, never colour alone.
+      const meta = row.querySelector('.udc-resource-meta');
+      // The list's own words, exactly (skills text can contain "request" or "connected").
+      const said = (meta?.textContent || '').trim();
+      const rel = row.classList.contains('pending') || /^(Connection request|pending request)$/i.test(said) ? 'pending'
+        : /^(Connected|Direct connection)$/.test(said) ? 'connected' : '';
+      if (meta && rel && meta.dataset.rel !== rel) { meta.dataset.rel = rel; meta.classList.add('xp-rel'); }
+    });
+    if (shown) loadPhotos(ids);
+  }
+
+  // You: the person first, then what they bring and look for, their
+  // network, and the account (connected apps, settings, sign out) last.
+  function enhanceYou() {
+    const top = document.querySelector('#profile-modal .ch-profile-top');
+    if (!top) return;
+    const pick = sel => top.querySelector(`:scope > ${sel}`);
+    const header = pick('.ch-profile-header');
+    const edit = pick('.ch-profile-edit-action');
+    const rightNow = pick('.ch-right-now-card');
+    const cards = pick('.ch-profile-cards');
+    const network = pick('.ch-your-network');
+    const apps = pick('.ch-network-experiences-card');
+    const actions = pick('.ch-profile-actions');
+    let label = pick('.xp-account-label');
+    if (!label && (apps || actions)) { label = created('h2', 'xp-account-label'); label.textContent = 'Account'; top.append(label); }
+    const known = [header, edit, rightNow, cards, network, label, apps, actions];
+    const others = [...top.children].filter(el => !known.includes(el));
+    arrange(top, [header, edit, rightNow, cards, ...others, network, label, apps, actions]);
+  }
+
+  let navShown = null;
+  function enhanceApp() {
+    moves = moves.filter(m => m.anchor.isConnected || m.node.isConnected);
+    // Re-measure when the navigation appears or disappears (not on every change).
+    const nav = document.getElementById('app-nav');
+    const shown = !!nav && !nav.hidden && !!nav.getClientRects().length;
+    if (shown !== navShown) { navShown = shown; measureNav(); }
+    enhanceExplore();
+    enhanceYou();
+  }
+
+  function measureNav() {
+    const nav = document.getElementById('app-nav');
+    const r = nav?.getBoundingClientRect();
+    const w = r && r.height > r.width ? Math.round(r.width) : 0;
+    root.style.setProperty('--xp-desktop-nav-w', `${w}px`);
+  }
+
+  function enhanceAll() {
+    enhanceDiscover();
+    if (!root.classList.contains(CLASS) || !observer) return;
+    try { enhanceApp(); } catch (_) { /* presentation only: never break the page */ }
+  }
+
   function schedule() {
     if (!root.classList.contains(CLASS) || !observer || frame) return;
-    frame = requestAnimationFrame(enhanceDiscover);
+    frame = requestAnimationFrame(enhanceAll);
   }
 
   // ---------------------------------------------------------------- on / off
@@ -512,6 +671,11 @@
     root.classList.remove('xp-keyboard');
     undoMoves();
     document.querySelectorAll('[data-xp]').forEach(el => el.remove());
+    document.querySelectorAll('[data-xp-duplicate]').forEach(el => { el.hidden = false; el.removeAttribute('data-xp-duplicate'); });
+    document.querySelectorAll('[data-xp-kind]').forEach(el => el.removeAttribute('data-xp-kind'));
+    document.querySelectorAll('.xp-rel').forEach(el => { el.classList.remove('xp-rel'); delete el.dataset.rel; });
+    root.style.removeProperty('--xp-desktop-nav-w');
+    photoGen += 1; photoQuery = null; photoRetryAt = 0; photoCache.clear(); navShown = null;
     document.querySelectorAll('[data-xp-limited]').forEach(el => { el.classList.remove('xp-limited', 'xp-open'); delete el.dataset.xpLimited; });
     document.querySelectorAll('.xp-way-promoted').forEach(el => el.classList.remove('xp-way-promoted'));
     document.querySelectorAll('[data-xp-level]').forEach(el => { el.removeAttribute('aria-level'); delete el.dataset.xpLevel; });

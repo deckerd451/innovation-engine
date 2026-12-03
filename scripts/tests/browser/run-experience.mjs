@@ -799,6 +799,10 @@ try {
       && start.help.index < start.hero.index && (!start.alt || start.alt.index < start.hero.index) && start.project.visible && start.invite.inClosed && start.gaps.inClosed && start.edit.visible,
       `${name}: people, past projects (unshortened) and other approaches come before “Start it as a project”, its proposal picks stay in view; more ways in and gaps are one disclosure away`, JSON.stringify(start));
     check(JSON.stringify(await filledPrimaries()) === JSON.stringify(['Start it as a project']), `${name}: the start screen has one primary action`, JSON.stringify(await filledPrimaries()));
+    const starts = await evaluate(`JSON.stringify([...document.querySelectorAll('.dsc-overlay [data-dsc-start-project]')].map(b => ({ shown: !!b.getClientRects().length, dup: b.hasAttribute('data-xp-duplicate'), inHero: !!b.closest('.dsc-start'), hidden: b.hidden })))`);
+    const startList = JSON.parse(starts);
+    check(startList.filter(b => b.shown).length === 1 && startList.filter(b => !b.shown).every(b => b.dup && b.hidden) && startList.find(b => b.shown).inHero,
+      `${name}: one “Start it as a project” is shown, inside the start section with the proposal picks; duplicates are hidden, not removed`, starts);
     legacy = await legacyColours();
     check(!legacy.length, `${name}: the start screen has no legacy colours`, JSON.stringify(legacy));
     const axeStart = await axeOverlay();
