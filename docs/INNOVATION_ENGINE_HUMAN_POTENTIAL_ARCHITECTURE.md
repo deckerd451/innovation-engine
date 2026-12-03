@@ -142,7 +142,25 @@ These are **modes of the existing destinations, not new navigation**. This keeps
 | --- | --- | --- | --- |
 | **Discover** | "What could I do or change, and what would make it possible?" | Home, leading for newcomers and contributors; the signed-out page for visitors | The possibility flow ([section 14](#14-the-first-demonstrable-experience)), then **Ways you could help**: actionable projects, requests, offers and opportunities, including the 27 published pathways. No person suggestions here (decision 8). |
 | **My work** | "Is anyone waiting on me? What am I doing? What came of it?" | Home, leading for returning members | **Needs your attention** (only genuine obligations; #444), **Your work** (projects with next task, collaborations, requests sent), **What came of it** (own records with evidence labels) |
-| **Explore** | "What and who is out there?" | Explore (existing) | Browse and search people, projects, themes, organizations and opportunities; the network map; **Someone to meet** (moved here, decision 8) |
+| **Explore** | "What and who is out there?" | Explore (existing) | Browse and search people, projects, themes, organizations and opportunities; the network map; **Someone to meet** (moved here, decision 8). Since 2026-12-03 (the hybrid decision below), Explore is also **the direct way to people**: each person says why they matter to you, and contacting them is one tap. |
+
+### The hybrid decision (owner, 2026-12-03)
+
+Owner feedback after using the pilot: the experience "makes more layers between conventional ways of connecting". Three options were weighed:
+- keeping the idea-first design and making it lighter;
+- putting people and direct contact first, which would reverse decision 8 and the consent rules;
+- a hybrid.
+
+The owner chose the **hybrid**:
+
+- **Home stays idea-first.** Decision 8 holds: there are no person suggestions on Home. The possibility flow gets shorter: fewer steps from an idea to its action, and any possibility that involves a person offers contact with that person directly.
+- **Explore becomes the direct way to people.** Browsing people is fast. Each person card says, in evidence-labelled terms, why they matter to you: "You both list …", "Your project needs …, which they list". Contact is one tap: **Message** if you're connected, otherwise **Connect** with an optional note.
+- **Consent is unchanged.** A first message still follows a connection request. Proximity and shared listing are still not consent. The AI never assumes someone wants to collaborate.
+- **AI works alongside the direct path, never in front of it.** The test for every AI feature: does it get two people talking, or building something, sooner? If it adds a step, it doesn't ship. Its roles:
+  - explaining why a person or possibility fits;
+  - helping write a first message, with the member editing and sending it, once a provider is approved for member-authored text (owner decision 1);
+  - pointing out past work to build on;
+  - learning only from confirmed outcomes.
 
 Inbox and You stay as they are. The Home redesign sequence agreed on Nov 30 (A–G) maps directly:
 
@@ -490,6 +508,7 @@ The work is prioritized by contribution to the promise, user value, privacy and 
 7. **Usability sessions:** recruitment, the facilitator, the deletion date, and who sees aggregate results.
 8. **Ledger:** update #432 (it predates #446) or supersede it with this document's register.
 9. **Navigation:** confirm the three experiences stay modes of Home and Explore, with no new top-level destinations.
+10. **Decided 2026-12-03: hybrid.** Home stays idea-first; Explore is the direct way to people, with why-this-person and one-tap contact; consent unchanged ([section 6](#6-the-three-product-experiences)).
 
 ### Technical risks
 
