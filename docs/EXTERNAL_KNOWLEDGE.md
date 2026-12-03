@@ -21,9 +21,21 @@ Nothing is shown when nothing specific matches. The platform-named *Innovation E
 **Publishing the file** (owner):
 1. Sign an authorization with `scope: "production"`, listing the gallery-visible projects and fields you authorize for publication in this public repository and use in Discover.
 2. Optionally run the 2 enrichment requests with a development key (below).
-3. Run `node scripts/external-knowledge/publish.js --csv export.csv --authorization authorization.json [--concepts concepts.json] --out data/external-knowledge.json`.
+3. Run `node scripts/external-knowledge/publish.js --csv export.csv [--csv another.csv …] --authorization authorization.json [--concepts concepts.json] --out data/external-knowledge.json`. Give one `--csv` per hackathon; each project keeps its own hackathon as its source.
 
-The file holds only authorized records and fields, plus the authorization's who, when and why. The export itself is never committed.
+The file holds only authorized records and fields, plus the authorization's who, when and why. The exports themselves are never committed; the signed authorization is kept in `data/external-knowledge-authorizations/`.
+
+**Hackathon galleries.** Only CharlestonHacks' own galleries are accepted, listed one by one in `HACKATHON_GALLERIES` (`assets/js/external-knowledge.js`) with the name shown as the source: `innovation-engine.devpost.com` (Innovation Engine hackathon 2025) and `harborhack-2026.devpost.com` (HarborHack 2026). A new hackathon is added there deliberately; any other Devpost subdomain is rejected.
+
+**Summaries say what the project does.** A summary is the project's "What it does" (or overview, or problem) section. Inspiration and impact stories, where teammates' names and personal stories tend to appear, are only in the longer `detail`, which is published only when that field is authorized.
+
+**Published 2026-12-03** (authorized by Doug Hamilton; basis: public Devpost gallery submissions to CharlestonHacks-run hackathons, shown with a link back to each project page):
+- **15 projects:** 5 from Innovation Engine 2025 and 10 from HarborHack 2026, all gallery-visible. The 4 and 11 hidden or draft submissions were excluded.
+- **Fields:** title, summary and tech only.
+- **No AI processing:** no Gemini concepts.
+- **Review:** the file was checked against every submitter and team-member name, email and school in both exports, and none appear. Submitter, team and email columns are never read.
+- **"Innovation Engine" (2025):** context only, because it shares the platform's name.
+- **Matching:** "ai" and "agent" now count as broad words. Nearly every HarborHack project uses them, so on their own they match nothing. Summary-only records without concepts lean toward showing nothing rather than a weak match. A search's own Gemini concepts, when the member has opted in, widen what can match.
 
 **Monitoring:**
 - **On the pilot member's device**, `DiscoverExternalPilot.report()` in the browser console shows searches, what was shown and on what basis, abstentions, latency (median and maximum), and Useful / Not relevant feedback. It records 0 added Gemini requests. Nothing leaves the device, and `DiscoverExternalPilot.clear()` resets it. The log keeps the last 100 searches, including their text, in this browser's storage, so clear it on a shared browser. `searches` counts each time the results screen is drawn (Back and "show Gemini ideas" redraw it), not distinct searches.
