@@ -526,6 +526,31 @@ try {
       check(focusClear.before > focusClear.limit && focusClear.after <= focusClear.limit, `${name}: a focused control under the bottom bar is brought clear`, JSON.stringify(focusClear));
     }
 
+    // Your steps: the action row wraps as whole buttons and never pushes a
+    // card past its section (it did at 390–699px).
+    const steps = await callInPage(async function () {
+      const id = String(window.__fixtureProfile.id);
+      const now = new Date().toISOString();
+      localStorage.setItem('discover-steps:v1:' + id, JSON.stringify([
+        { id: 'x1', kind: 'person', entityId: 'p1', title: 'Brian S.', action: 'Looked at their profile', status: 'started', at: now, updatedAt: now },
+        { id: 'x2', kind: 'first-move', title: 'I like robots', action: 'Started a first move', status: 'started', at: now, updatedAt: now },
+        { id: 'x3', kind: 'pathway', title: 'Supercalifragilisticexpialidociouscommunitygardenproject2026', action: 'Saved a pathway', status: 'not_yet', at: now, updatedAt: now },
+        { id: 'x4', kind: 'project', entityId: 'p9', title: 'A project that worked out', action: 'Asked to join', status: 'done', at: now, updatedAt: now },
+        { id: 'x5', kind: 'person', entityId: 'p8', title: 'Someone', action: 'Looked at their profile', status: 'didnt', at: now, updatedAt: now },
+      ]));
+      window.dispatchEvent(new CustomEvent('discover-steps-changed'));
+      await new Promise(r => setTimeout(r, 600));
+      const sec = [...document.querySelectorAll('[data-home="steps"]')].find(el => el.getClientRects().length);
+      if (!sec) return { missing: true };
+      const inner = sec.getBoundingClientRect().right - parseFloat(getComputedStyle(sec).paddingRight) - parseFloat(getComputedStyle(sec).borderRightWidth);
+      const cards = [...sec.querySelectorAll('.home-step')];
+      const out = { cards: cards.length, over: cards.map(li => Math.round(li.getBoundingClientRect().right - inner)), spill: cards.filter(li => li.scrollWidth > li.clientWidth + 1).length, split: [...sec.querySelectorAll('.home-step button')].filter(b => b.getClientRects().length > 1 || b.getBoundingClientRect().height > 52).map(b => b.textContent.trim()) };
+      localStorage.removeItem('discover-steps:v1:' + id);
+      window.dispatchEvent(new CustomEvent('discover-steps-changed'));
+      return out;
+    });
+    check(steps.cards === 5 && steps.over.every(x => x <= 0) && !steps.spill && !steps.split.length, `${name}: Your steps stay inside their section, each action on one line`, JSON.stringify(steps));
+
     // Explore keeps working, restyled.
     await callInPage(function () { document.querySelector('#app-nav .app-nav-btn[data-destination="explore"]').click(); return true; });
     await sleep(1500);
