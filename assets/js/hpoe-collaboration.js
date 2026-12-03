@@ -192,6 +192,39 @@
     }, { enabled: true });
   }
 
+  function composeScopedDiscovery(scope, snapshot, candidates, compose, now = Date.now()) {
+    const approved = Date.parse(snapshot?.approved_at);
+    const expiry = Date.parse(snapshot?.expires_at);
+    if (!scope || snapshot?.scope_id !== scope || !snapshot.input || !(approved <= now && expiry > now) || typeof compose !== 'function') return null;
+    const input = snapshot.input;
+    const normalize = value => value.trim().toLowerCase();
+    const terms = values => values.map(normalize);
+    const evidence = (kind, id, availableUntil) => ({
+      id, kind: normalize(kind), evidenceRef: 'pair-attestation:' + snapshot.revision,
+      shared: true, available: true, verifiedAt: snapshot.approved_at, availableUntil
+    });
+    return compose({
+      objective: { id: scope, kind: 'aspiration', shared: true, description: input.aspiration,
+        capabilityGaps: terms(input.capabilities), resources: terms(input.resources),
+        constraints: input.constraints, outputs: terms(input.outputs) },
+      participants: [
+        ...(snapshot.participant_capabilities || []).map(person => ({
+          id: person.own ? 'self' : 'partner', shared: true, capabilities: [...skills(person.skills)]
+        })),
+        ...candidates.map(peer => ({ id: peer.profile_id, shared: true, capabilities: [...skills(peer.skills)] }))
+      ],
+      resources: input.availableResources.map((kind, index) => evidence(kind, 'attested-' + index, snapshot.expires_at)),
+      outcomes: (snapshot.scoped_outcomes || []).filter(resource => Date.parse(resource.expiresAt) > now).map(resource => ({
+        ...evidence(resource.kind, resource.transferId, new Date(Math.min(expiry, Date.parse(resource.expiresAt))).toISOString()),
+        type: resource.outcomeKind, confirmed: true, reuseAuthorized: true, authorizedObjectives: [scope]
+      })),
+      developmentSteps: input.steps.map((step, index) => ({
+        ...step, id: 'step-' + index, objectiveId: scope, shared: true, produces: normalize(step.produces),
+        requires: terms(step.requires), capabilities: terms(step.capabilities)
+      }))
+    }, { enabled: true, now });
+  }
+
   function outcomeFollowUp(defaultAction, outcome) {
     if (outcome?.confirmed !== true) return defaultAction;
     if (outcome.kind === 'asset') {
@@ -241,24 +274,96 @@
     container.append(details);
     let eligible = false;
     let enrolled = false;
+    let availabilityKnown = false;
+    // A collaboration the Daily Brief asked to open ({ id, focus }), focused
+    // after the next refresh. Case headings and each case's outcome controls
+    // by collaboration id, rebuilt on every refresh.
+    let pendingFocus = null;
+    const caseHeadings = new Map();
+    const outcomeControls = new Map();
     async function updateAvailability() {
       const result = await client.rpc('hpoe_status', { p_actor: accountId });
       if (!current() || result.error) return false;
       const state = result.data?.[0];
       eligible = state?.eligible === true;
       enrolled = state?.enrolled === true;
+      availabilityKnown = true;
       details.hidden = !eligible && !enrolled;
       onAvailability(eligible && enrolled);
       label.textContent = state?.pending ? 'Review collaboration invitation'
         : eligible && savedIdea() ? 'Saved idea and collaboration settings' : 'Collaboration settings';
       return true;
     }
+    let refreshDiscovery;
+    let openDiscoveryScope;
+    let openDiscoveryPanel;
     const onFocus = () => {
-      if (!current()) { root.removeEventListener('focus', onFocus); return; }
-      updateAvailability().catch(() => {});
+      if (!current()) {
+        root.removeEventListener('focus', onFocus);
+        root.removeEventListener('profile-loaded', onFocus);
+        return;
+      }
+      updateAvailability().then(() => refreshDiscovery?.()).catch(() => {});
     };
     root.addEventListener('focus', onFocus);
-    updateAvailability().catch(() => {});
+
+    // Open one collaboration (from the Daily Brief): the panel opens, the
+    // list refreshes, and that collaboration's heading is focused. Nothing is
+    // done for members the panel is hidden from.
+    function openCase(id, focus = null) {
+      if (!current() || !availabilityKnown || details.hidden || !id) return false;
+      pendingFocus = { id: String(id), focus: ['propose', 'confirm', 'reuse'].includes(focus) ? focus : null };
+      if (!details.open) details.open = true; // the toggle handler refreshes
+      else if (!busy) {
+        busy = true;
+        updateAvailability().then(() => refresh()).catch(() => {
+          if (current()) status.textContent = 'Collaboration options are unavailable. Close and reopen to retry.';
+        }).finally(() => { busy = false; });
+      }
+      return true;
+    }
+    // Focus the requested step: the outcome form's description ('propose'),
+    // its Confirm button ('confirm') or Report reuse ('reuse'), expanding the
+    // form. If that step is no longer available (someone else acted, it was
+    // withdrawn), the collaboration itself is focused and its current state
+    // is what shows.
+    function focusPending() {
+      if (!pendingFocus || !current()) return;
+      const { id, focus } = pendingFocus;
+      pendingFocus = null;
+      const heading = caseHeadings.get(id);
+      if (!heading) {
+        status.textContent = 'That collaboration is no longer in your list.';
+        label.focus();
+        return;
+      }
+      const controls = outcomeControls.get(id);
+      const target = focus && controls ? controls[focus] : null;
+      if (target) {
+        controls.disclosure.open = true;
+        target.scrollIntoView?.({ block: 'nearest' });
+        target.focus();
+        return;
+      }
+      if (focus) status.textContent = 'That step is no longer available. The collaboration shows where it stands now.';
+      heading.scrollIntoView?.({ block: 'nearest' });
+      heading.focus();
+    }
+    const onOpenRequest = event => {
+      if (!current()) {
+        root.removeEventListener('hpoe-open-collaboration', onOpenRequest);
+        return;
+      }
+      if (openCase(event?.detail?.id, event?.detail?.focus)) root.__hpoePendingOpen = null;
+    };
+    root.addEventListener('hpoe-open-collaboration', onOpenRequest);
+    updateAvailability().then(() => {
+      const request = root.__hpoePendingOpen;
+      if (request && current()) {
+        root.__hpoePendingOpen = null;
+        openCase(request.id, request.focus);
+      }
+    }).catch(() => {});
 
     let busy = false;
     let pageOffset = 0;
@@ -314,6 +419,9 @@
       const heading = document.createElement('h3');
       heading.className = 'home-subheading';
       heading.textContent = recipe.title;
+      heading.tabIndex = -1;
+      heading.dataset.hpoeCollaboration = String(row.id);
+      caseHeadings.set(String(row.id), heading);
       content.append(heading);
       const advance = action => write(client.rpc('hpoe_advance', { p_actor: accountId, p_id: row.id, p_action: action }));
       if (row.phase === 'invited') {
@@ -336,6 +444,7 @@
         else if (ownConfirmed) paragraph(settled ? 'Both members confirmed the first action.' : 'You confirmed the first action.');
         if (settled && canRecordOutcome) renderOutcome(row, outcome);
         if (root.HPOEOutcomeTransfer === true) renderOutcomeTransfer(row, outcome);
+        if (root.HPOESharedDiscovery === true && enrolled && root.HPOECompose?.compose) renderScopedDiscovery(row);
         const followUp = outcomeFollowUp(recipe.followUp, outcome);
         if (eligible && settled) paragraph('Possible next step: ' + followUp);
         if (eligible && row.peer_profile_id && row.phase === 'started') {
@@ -518,18 +627,21 @@
       }));
       const feedback = document.createElement('p');
       feedback.setAttribute('role', 'status');
+      // The controls the Daily Brief can open this form on (see focusPending).
+      const controls = { disclosure, propose: null, confirm: null, reuse: null };
+      outcomeControls.set(String(row.id), controls);
       if (outcome) {
         addText((outcome.kind === 'asset' ? 'Reusable asset: ' : 'Capability practiced: ') + outcome.description);
         addText(outcome.confirmed ? 'Both members confirmed this and agreed to reuse it together.'
           : 'One member reported this and proposed reusing it together.');
         if (eligible && !outcome.confirmed && !outcome.own_proposal) {
-          button('Confirm outcome and agree to reuse together', () =>
+          controls.confirm = button('Confirm outcome and agree to reuse together', () =>
             change('confirm', { p_proposal: outcome.proposal_id }), disclosure, feedback);
         }
         if (outcome.confirmed) {
           if (outcome.joint_reuse) addText('Both members reported using this outcome in a follow-up action.');
           else if (outcome.own_reuse) addText('You reported using this outcome in a follow-up action.');
-          else if (eligible) button('Report that we reused this outcome', () =>
+          else if (eligible) controls.reuse = button('Report that we reused this outcome', () =>
             change('report_reuse', { p_proposal: outcome.proposal_id }), disclosure, feedback);
         }
         button('Withdraw this outcome', () => change('withdraw'), disclosure, feedback);
@@ -549,6 +661,7 @@
         description.maxLength = 180;
         descriptionLabel.append(description);
         disclosure.append(kindLabel, descriptionLabel);
+        controls.propose = description;
         button('Propose for shared reuse', () => {
           if (!description.value.trim()) {
             feedback.textContent = 'Enter a short description of the outcome.';
@@ -559,6 +672,217 @@
         }, disclosure, feedback);
       }
       disclosure.append(feedback);
+    }
+
+    function renderScopedDiscovery(row) {
+      root.addEventListener('profile-loaded', onFocus);
+      const panel = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = 'Shared development plan';
+      const view = document.createElement('div');
+      const feedback = document.createElement('p');
+      feedback.setAttribute('role', 'status');
+      panel.append(summary, view, feedback);
+      content.append(panel);
+      let lastRead = 0;
+      let reading = false;
+      let editing = false;
+      const open = () => current() && details.open && panel.isConnected && panel.open;
+      const copy = (text, target = view) => {
+        const line = document.createElement('p');
+        line.textContent = text;
+        target.append(line);
+      };
+      const change = async (action, snapshot, fields = {}) => {
+        const result = await client.rpc('hpoe_change_discovery_input', {
+          p_collaboration: row.id, p_action: action, p_revision: snapshot?.revision || null, ...fields
+        });
+        if (result.error) throw Error('Shared plan action failed');
+        editing = false;
+        await load(true);
+      };
+      async function load(force = false) {
+        if (!open() || reading || (!force && (editing || Date.now() - lastRead < 1000))) return;
+        reading = true;
+        lastRead = Date.now();
+        try {
+          const result = await client.rpc('hpoe_get_discovery_input', { p_collaboration: row.id });
+          if (!open()) return;
+          if (result.error) throw Error('Shared plan unavailable');
+          const snapshot = result.data?.[0];
+          let plan = null;
+          let candidates = [];
+          if (snapshot?.approved_at && eligible && enrolled) {
+            const peers = await client.rpc('hpoe_candidates', { p_actor: accountId });
+            if (!open()) return;
+            candidates = peers.data || [];
+            plan = composeScopedDiscovery(row.id, snapshot, candidates, root.HPOECompose.compose);
+          }
+          view.replaceChildren();
+          feedback.textContent = '';
+          if (!snapshot) {
+            copy('Share a proposed sequence with this collaborator. You both review it before the planner uses it.');
+            if (eligible && enrolled) button('Write a shared plan', () => edit(snapshot), view, feedback);
+            return;
+          }
+          if (!snapshot.input) {
+            copy('The stored plan is unavailable. You can still withdraw it without removing the collaboration.');
+            if (eligible && enrolled) button('Write a new shared plan', () => edit(null), view, feedback);
+            button('Withdraw the shared plan', () => change('withdraw', snapshot), view, feedback);
+            return;
+          }
+          const staged = snapshot.input;
+          copy(staged.aspiration);
+          copy('Outputs to try: ' + staged.outputs.join(', ') + '.');
+          copy('Capabilities and resources to check: ' + [...staged.capabilities, ...staged.resources].join(', ') + '.');
+          if (staged.availableResources.length) copy('Resources proposed as available: ' + staged.availableResources.join(', ') + '.');
+          if (snapshot.scoped_outcomes?.length) copy('Authorized prior evidence to check: ' + snapshot.scoped_outcomes.map(item => item.kind).join(', ') + '.');
+          for (const step of staged.steps) {
+            const estimates = [step.minutes === undefined ? null : step.minutes + ' minutes',
+              step.cost === undefined ? null : 'cost estimate ' + step.cost].filter(Boolean);
+            copy(step.action + ' → ' + step.produces + ' (needs ' +
+              [...step.requires, ...step.capabilities].join(', ') +
+              (estimates.length ? '; ' + estimates.join(', ') : '') + ').');
+          }
+          const limits = Object.entries(staged.constraints).map(([key, value]) =>
+            ({ maxMinutes: 'Minutes', maxCost: 'Cost', maxParticipants: 'Participants' }[key]) + ': ' + value);
+          if (limits.length) copy('Limits: ' + limits.join(', ') + '.');
+          if (plan) {
+            copy(plan.firstAction.action + ': ' + plan.firstAction.item);
+            if (plan.development?.steps.length) copy('Proposed sequence: ' + plan.development.steps.map(step => step.action).join(' → '));
+            if (plan.development?.missingOutputs.length) copy('Still unresolved: ' + plan.development.missingOutputs.join(', ') + '.');
+            for (const member of plan.team) {
+              const name = member.id === 'self' ? 'You' : member.id === 'partner' ? 'Current collaborator'
+                : candidates.find(peer => peer.profile_id === member.id)?.name || 'An eligible connection';
+              if (member.capabilities.length) copy(name + ' lists ' + member.capabilities.join(', ') + '.');
+            }
+            copy('Confirm resource availability and participant interest before acting.');
+          } else if (snapshot.approved_at) copy('No bounded plan could be composed from the current inputs.');
+          else copy('Waiting for the other member to approve this exact plan.');
+
+          if (eligible && enrolled && !snapshot.approved_at && !snapshot.own_input) {
+            button('Approve this plan revision', () => change('approve', snapshot), view, feedback);
+          }
+          if (eligible && enrolled && snapshot.own_input) button('Edit the shared plan', () => edit(snapshot), view, feedback);
+          button('Withdraw the shared plan', () => change('withdraw', snapshot), view, feedback);
+        } catch {
+          if (open()) {
+            view.replaceChildren();
+            feedback.textContent = 'Shared planning is unavailable.';
+          }
+        } finally {
+          reading = false;
+        }
+      }
+
+      async function edit(snapshot) {
+        editing = true;
+        view.replaceChildren();
+        const input = snapshot?.input || {};
+        const field = (labelText, value = '', parent = view, type = 'text') => {
+          const label = document.createElement('label');
+          label.textContent = labelText + ' ';
+          const control = document.createElement('input');
+          control.type = type;
+          if (type === 'number') { control.min = '0'; control.step = 'any'; }
+          else control.maxLength = 240;
+          control.value = value;
+          label.append(control);
+          parent.append(label, document.createElement('br'));
+          return control;
+        };
+        const split = value => [...new Set(value.split(',').map(term => term.trim()).filter(Boolean))];
+        const aspiration = field('Shared idea', input.aspiration);
+        const outputs = field('Outputs to try, separated by commas', input.outputs?.join(', '));
+        const capabilities = field('Required capabilities, separated by commas', input.capabilities?.join(', '));
+        const resources = field('Resources to check, separated by commas', input.resources?.join(', '));
+        const available = field('Resources you can attest are available', input.availableResources?.join(', '));
+        const maxMinutes = field('Time limit in minutes', input.constraints?.maxMinutes, view, 'number');
+        const maxCost = field('Cost limit in your agreed currency', input.constraints?.maxCost, view, 'number');
+        const maxPeople = field('Maximum team size (1 to 4)', input.constraints?.maxParticipants, view, 'number');
+        const steps = [];
+        const stepList = document.createElement('div');
+        view.append(stepList);
+        const appendStep = (step = {}) => {
+          const group = document.createElement('fieldset');
+          const heading = document.createElement('legend');
+          heading.textContent = 'Proposed action ' + (steps.length + 1);
+          group.append(heading);
+          const fields = {
+            action: field('Action', step.action, group),
+            produces: field('Proposed output', step.produces, group),
+            requires: field('Resources needed', step.requires?.join(', '), group),
+            capabilities: field('Capabilities needed', step.capabilities?.join(', '), group),
+            minutes: field('Estimated minutes', step.minutes, group, 'number'),
+            cost: field('Estimated cost', step.cost, group, 'number')
+          };
+          steps.push(fields);
+          stepList.append(group);
+        };
+        (input.steps?.length ? input.steps : [{}]).forEach(appendStep);
+        const addStep = document.createElement('button');
+        addStep.type = 'button';
+        addStep.textContent = 'Add a proposed action';
+        addStep.addEventListener('click', () => {
+          appendStep();
+          if (steps.length >= 4) addStep.disabled = true;
+          steps.at(-1).action.focus();
+        });
+        addStep.disabled = steps.length >= 4;
+        view.append(addStep);
+        const outcomeFields = [];
+        if (root.HPOEOutcomeTransfer === true) {
+          const transfers = await client.rpc('hpoe_my_outcome_transfers', { p_collaboration: row.id });
+          if (!open() || !editing) return;
+          const incoming = (transfers.data || []).filter(item => item.direction === 'incoming' &&
+            item.source_confirmed && item.target_scope === row.id).slice(0, 12);
+          for (const item of incoming) {
+            const alias = snapshot?.scoped_outcomes?.find(resource => resource.transferId === item.transfer_id)?.kind;
+            outcomeFields.push({ transferId: item.transfer_id,
+              input: field('Resource label for prior evidence: ' + item.description, alias) });
+          }
+        }
+        copy('Share only details you and this collaborator may use. Commas separate lists. A new revision needs fresh approval.');
+        const numeric = fields => Object.fromEntries(Object.entries(fields)
+          .filter(([, field]) => field.value !== '').map(([key, field]) => [key, Number(field.value)]));
+        button('Publish for review', () => change('publish', snapshot, {
+          p_expires: new Date(Date.now() + 7 * 86400000).toISOString(),
+          p_input: {
+            aspiration: aspiration.value.trim(), outputs: split(outputs.value),
+            capabilities: split(capabilities.value), resources: split(resources.value),
+            availableResources: split(available.value),
+            constraints: numeric({ maxMinutes, maxCost, maxParticipants: maxPeople }),
+            steps: steps.filter(fields => fields.action.value.trim()).map(fields => ({
+              action: fields.action.value.trim(), produces: fields.produces.value.trim(),
+              requires: split(fields.requires.value), capabilities: split(fields.capabilities.value),
+              ...numeric({ minutes: fields.minutes, cost: fields.cost })
+            })),
+            outcomeResources: outcomeFields.filter(field => field.input.value.trim()).map(field => ({
+              kind: field.input.value.trim(), transferId: field.transferId
+            }))
+          }
+        }), view, feedback);
+        button('Cancel editing', () => { editing = false; return load(true); }, view, feedback);
+        aspiration.focus();
+      }
+
+      panel.addEventListener('toggle', () => {
+        if (!open()) {
+          editing = false;
+          if (openDiscoveryPanel === panel) {
+            openDiscoveryPanel = undefined;
+            refreshDiscovery = undefined;
+            if (panel.isConnected) openDiscoveryScope = undefined;
+          }
+          return;
+        }
+        if (openDiscoveryPanel && openDiscoveryPanel !== panel) openDiscoveryPanel.open = false;
+        openDiscoveryPanel = panel;
+        openDiscoveryScope = row.id;
+        refreshDiscovery = () => load();
+        load(true);
+      });
+      if (details.open && openDiscoveryScope === row.id) panel.open = true;
     }
 
     function renderAspirationPlanner() {
@@ -636,6 +960,8 @@
       if (!current()) return;
       if (opt.error) throw opt.error;
       content.replaceChildren();
+      caseHeadings.clear();
+      outcomeControls.clear();
       status.textContent = '';
       const saved = eligible && savedIdea();
       if (saved) {
@@ -654,6 +980,7 @@
         pageOffset = 0;
         paragraph('Opt in to explore ideas with connections who also opt in. Your listed skills can help suggest a collaborator. Joining is optional and your draft stays in this tab. Leaving deletes shared collaboration records for both members.');
         if (eligible) button('Opt in to collaboration', () => write(client.from('hpoe_opt_in').insert({ user_id: accountId })));
+        focusPending();
         return;
       }
       const cases = await client.rpc('hpoe_my_collaborations', { p_actor: accountId, p_offset: offset });
@@ -671,6 +998,7 @@
         if (!result.error) outcomes = new Map(result.data.map(outcome => [outcome.collaboration_id, outcome]));
       }
       for (const row of visibleRows) renderCase(row, outcomes?.get(row.id), Boolean(outcomes));
+      focusPending();
       if (offset || rows.length > pageSize) {
         const controls = document.createElement('div');
         controls.setAttribute('role', 'group');
@@ -899,7 +1227,29 @@
     return { explore };
   }
 
-  const engine = Object.freeze({ propose, starterPlan, externalResources, outcomeFollowUp, scopedTransferReferences, composeFollowOn, mount });
+  // Read-only: the display title of a collaboration recipe (used by the Daily Brief).
+  function recipeTitle(key) {
+    return Object.prototype.hasOwnProperty.call(recipes, key) ? recipes[key].title : null;
+  }
+
+  // Daily Brief -> Home: show Home and open one collaboration there. The
+  // action itself is taken with the existing controls (hpoe_advance,
+  // hpoe_change_reusable_outcome), under the same consent checks. If Home
+  // has not mounted the panel yet, it opens the collaboration once it does.
+  // options.focus: 'propose' | 'confirm' | 'reuse' opens the outcome form on
+  // that existing control (otherwise the collaboration's heading).
+  function openCollaboration(id, options = {}) {
+    if (id == null || id === '') return false;
+    const request = { id: String(id), focus: options?.focus || null };
+    root.__hpoePendingOpen = request;
+    try { root.AppNav?.go?.('home'); } catch { /* navigation is best effort */ }
+    try {
+      root.dispatchEvent?.(new CustomEvent('hpoe-open-collaboration', { detail: request }));
+    } catch { /* the panel picks up the pending id when it mounts */ }
+    return true;
+  }
+
+  const engine = Object.freeze({ propose, starterPlan, externalResources, outcomeFollowUp, scopedTransferReferences, composeFollowOn, composeScopedDiscovery, recipeTitle, openCollaboration, mount });
   if (typeof module !== 'undefined' && module.exports) module.exports = engine;
   else root.HPOECollaboration = engine;
 })(globalThis);

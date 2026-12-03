@@ -155,7 +155,7 @@ function _getConciergeCandidate(brief, profile) {
  */
 async function _loadBriefEngine() {
   if (!_briefEnginePromise) {
-    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=home-community-20261027';
+    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=match-needs-20261130';
     _briefEnginePromise = import(url).catch(err => {
       _briefEnginePromise = null;   // allow retry
       throw err;
@@ -489,6 +489,91 @@ async function _renderWhyExpansion(container, why_key) {
  * Build a single ReportItem card.
  * Headline/subhead use textContent; structural chrome uses inline styles only.
  */
+// The evidence sections: the member's own records, shown on Home and in the
+// Next steps panel. Titles match the panel's.
+const EVIDENCE_SECTIONS = [
+  { key: 'collaboration',       title: 'Your collaborations',      icon: '🧩' },
+  { key: 'capability_evidence', title: 'Capability Memory',        icon: '🧭' },
+  { key: 'needs_and_offers',    title: 'Your requests and offers', icon: '🤝' },
+  { key: 'completed_work',      title: 'Work you finished',        icon: '✅' },
+];
+
+/**
+ * A short label for where a brief item comes from, derived only from its
+ * evidence record (assets/js/intelligence/evidence-adapter.js):
+ *   tone 'self'      — the member's own report or statement
+ *   tone 'shared'    — shared by another member (a playbook), or recorded by
+ *                      a project team; not verified
+ *   tone 'confirmed' — confirmed by both members, or verified by the
+ *                      playbook's author
+ * Items without an evidence record (recommendations, invitations) get none,
+ * except an invitation, which says so.
+ */
+// HPOE collaboration stages (daily-brief-engine.js _buildCollaboration):
+// the label follows the stage, so the first action being confirmed is never
+// read as an outcome being confirmed, and a proposed outcome never as a
+// confirmed one.
+const _COLLABORATION_STAGE_LABELS = {
+  invitation:      { tone: 'self', text: 'Invitation · not yet accepted' },
+  start:           { tone: 'self', text: 'Agreed · not started' },
+  confirm:         { tone: 'self', text: 'Started · not yet confirmed by both' },
+  waiting:         { tone: 'self', text: 'Started · not yet confirmed by both' },
+  outcome:         { tone: 'confirmed', text: 'First action confirmed by both · no outcome yet' },
+  outcome_confirm: { tone: 'self', text: 'Outcome proposed · not confirmed by both' },
+  outcome_waiting: { tone: 'self', text: 'Outcome proposed · not confirmed by both' },
+  reuse:           { tone: 'confirmed', text: 'Outcome confirmed by both of you' },
+  reuse_waiting:   { tone: 'confirmed', text: 'Outcome confirmed by both of you' },
+};
+function _collaborationStageLabel(item) {
+  if (item.stage === 'confirmed') {
+    const outcome = (item.supporting_evidence || []).find(record => record?.kind === 'collaboration_outcome');
+    if (outcome?.provenance?.confirmed === true) {
+      return { tone: 'confirmed', text: outcome.provenance.bothReportedReuse === true ? 'Outcome confirmed and reused by both of you' : 'Outcome confirmed by both of you' };
+    }
+    return { tone: 'confirmed', text: 'First action confirmed by both of you' };
+  }
+  return _COLLABORATION_STAGE_LABELS[item.stage] || null;
+}
+
+function _briefEvidenceLabel(item) {
+  const category = String(item?.category || '');
+  if (category.startsWith('collaboration_') && item.stage) return _collaborationStageLabel(item);
+  if (category === 'collaboration_invitation') return { tone: 'self', text: 'Invitation · not yet accepted' };
+  const evidence = item?.evidence;
+  if (!evidence || !evidence.level) return null;
+  const level = evidence.level;
+  switch (evidence.kind) {
+    case 'capability_method':
+      return { tone: 'shared', text: 'Shared playbook · about the method, not about you' };
+    case 'capability_attempt': {
+      // Evidence strength does not encode where the attempt is: use its
+      // recorded outcome and verification status.
+      const outcome = evidence.provenance?.outcomeStatus || 'planned';
+      const verification = evidence.provenance?.verificationStatus || 'self_reported';
+      if (verification === 'verified' && outcome === 'succeeded') return { tone: 'confirmed', text: 'Verified by the playbook\'s author' };
+      if (verification === 'rejected') return { tone: 'self', text: 'Self-reported result · not confirmed by the playbook\'s author' };
+      if (outcome === 'succeeded') return { tone: 'self', text: 'Self-reported result · not verified' };
+      if (outcome === 'not_succeeded') return { tone: 'self', text: 'Self-reported result · did not work out' };
+      if (outcome === 'in_progress') return { tone: 'self', text: 'Self-reported · in progress' };
+      return { tone: 'self', text: 'Self-reported · planned' };
+    }
+    case 'stated_need':
+      return { tone: 'self', text: 'Your request · matches are listed skills, not verified' };
+    case 'stated_offer':
+      return { tone: 'self', text: 'Your offer · matches are listed needs, not commitments' };
+    case 'completed_task':
+      return { tone: 'shared', text: 'Marked done by your project team · not verified' };
+    case 'collaboration':
+      if (level === 'verified_contribution') return { tone: 'confirmed', text: 'Confirmed by both of you' };
+      if (level === 'attempted') return { tone: 'self', text: 'Started · not yet confirmed by both' };
+      return { tone: 'self', text: 'Agreed · not started' };
+    case 'event_presence':
+      return { tone: 'self', text: 'Attendance only' };
+    default:
+      return null;
+  }
+}
+
 function _renderBriefItem(item) {
   const card = document.createElement('div');
   card.style.cssText = [
@@ -514,6 +599,18 @@ function _renderBriefItem(item) {
     card.appendChild(sub);
   }
 
+  // Where this comes from: self-reported, shared or confirmed. Never implies
+  // more than the record does (see evidence-adapter.js).
+  const source = _briefEvidenceLabel(item);
+  if (source) {
+    const badge = document.createElement('span');
+    badge.className = 'ie-brief-source ie-brief-source-' + source.tone;
+    badge.textContent = source.text;
+    badge.style.cssText = 'display:inline-block;margin-top:0.32rem;margin-right:0.35rem;padding:0.05rem 0.42rem;border-radius:999px;font-size:0.66rem;font-weight:600;letter-spacing:0.01em;border:1px solid ' +
+      (source.tone === 'confirmed' ? 'rgba(0,255,136,0.45);color:#74ffb2' : source.tone === 'shared' ? 'rgba(0,224,255,0.35);color:#8beeff' : 'rgba(255,255,255,0.22);color:rgba(255,255,255,0.66)') + ';';
+    card.appendChild(badge);
+  }
+
   const ref = Array.isArray(item.primary_refs) && item.primary_refs[0];
   if (ref && ['person', 'project', 'theme', 'organization', 'opportunity'].includes(ref.nodeType) && ref.nodeId) {
     const viewButton = document.createElement('button');
@@ -525,6 +622,22 @@ function _renderBriefItem(item) {
       selectReflectionEntity(ref.nodeType, ref.nodeId, ref.label);
     });
     card.appendChild(viewButton);
+  }
+
+  // One next step for a collaboration: opens that collaboration on Home,
+  // where the existing consent-checked controls take the action.
+  if (item.action && item.action.type === 'hpoe_open' && item.action.collaborationId &&
+      typeof window.HPOECollaboration?.openCollaboration === 'function') {
+    const actionButton = document.createElement('button');
+    actionButton.type = 'button';
+    actionButton.className = 'ie-brief-action';
+    actionButton.textContent = String(item.action.label || 'Open collaboration');
+    actionButton.style.cssText = 'background:rgba(0,224,255,0.12);border:1px solid rgba(0,224,255,0.45);border-radius:4px;color:#00e0ff;font-size:0.72rem;padding:0.17rem 0.5rem;cursor:pointer;margin-top:0.38rem;margin-right:0.35rem;';
+    actionButton.addEventListener('click', function (event) {
+      event.stopPropagation();
+      window.HPOECollaboration.openCollaboration(item.action.collaborationId, { focus: item.action.focus || null });
+    });
+    card.appendChild(actionButton);
   }
 
   // Why? toggle — lazy-loads explanation on first click.
@@ -632,6 +745,12 @@ function renderDailyBriefBlock(brief, excludePersonId = null) {
     { key: 'people_worth_knowing',  title: 'People to meet',         icon: '👥' },
     { key: 'signals_moving',        title: 'Recently Active',       icon: '⚡' },
     { key: 'your_pattern',          title: 'Your Pattern (this device)', icon: '📊' },
+    // Labelled by evidence level (self-reported vs verified); see
+    // assets/js/intelligence/evidence-adapter.js.
+    { key: 'capability_evidence',   title: 'Capability Memory',     icon: '🧭' },
+    { key: 'needs_and_offers',      title: 'Your requests and offers', icon: '🤝' },
+    { key: 'completed_work',        title: 'Work you finished',     icon: '✅' },
+    { key: 'collaboration',         title: 'Your collaborations',   icon: '🧩' },
   ];
 
   const wrapper = document.createElement('div');
@@ -1872,6 +1991,7 @@ function _homeInvitations(brief, ownProjectIds) {
       type,
       name: ref.label || 'Something worth exploring',
       reason: item.invitation_reason,
+      needs: Array.isArray(item.needs) ? item.needs.map(String) : [],
       until: item.available_until || null,
       score: Number(item.score) || 0,
     };
@@ -1890,13 +2010,14 @@ function _pickJoinIn(items) {
 }
 
 // What is open in the community (the brief's non-personalized summary),
-// without anything Home already suggests, anything the member set aside
-// today ("Not now" holds across Home's sections) or their own projects.
-function _homeCommunity(brief, { ownProjectIds, joinIn }) {
+// without anything the member set aside today ("Not now" holds across
+// Home's sections) or their own projects. The member's matches (joinIn) are
+// not removed here: Home decides what is actually on screen, and shows each
+// match once, as the next step or in Ways to get involved (home-view.js).
+function _homeCommunity(brief, { ownProjectIds }) {
   const community = brief?.community || {};
-  const shown = new Set((joinIn || []).map(item => item.id));
   const own = new Set([...(ownProjectIds || [])].map(String));
-  const open = id => !shown.has(id) && !_conciergeDismissed.has(id);
+  const open = id => !_conciergeDismissed.has(id);
   return {
     projects: (community.projects || []).filter(item => open(`project:${item.id}`) && !own.has(String(item.id))),
     opportunities: (community.opportunities || []).filter(item => open(`opportunity:${item.id}`)),
@@ -1925,7 +2046,7 @@ function _homeSuggestions({ ownProjectIds } = {}) {
     status: 'ready',
     person,
     joinIn,
-    community: _homeCommunity(brief, { ownProjectIds, joinIn }),
+    community: _homeCommunity(brief, { ownProjectIds }),
   };
 }
 
@@ -1938,6 +2059,59 @@ function _setAsideSuggestion(id) {
 }
 
 window.StartDailyDigest.homeSuggestions = _homeSuggestions;
+
+/**
+ * Home: the member's evidence sections (collaborations, Capability Memory,
+ * requests and offers, finished work) from the brief already generated for
+ * the Next steps panel. Nothing is fetched or recomputed here, so Home shows
+ * exactly what the brief allows; empty sections are left out. Returns the
+ * number of sections rendered (0 when the brief is not ready or is for
+ * another account).
+ */
+window.StartDailyDigest.renderHomeSignals = function (root, options) {
+  if (!root) return 0;
+  root.textContent = '';
+  const brief = _lastDailyBrief;
+  if (!_briefIsCurrent(brief)) return 0;
+  // Items Home already shows under Needs your attention are not repeated.
+  const skip = new Set(Array.from(options?.skipIds || [], String));
+  let rendered = 0;
+  EVIDENCE_SECTIONS.forEach(function (meta) {
+    const items = ((brief.sections && brief.sections[meta.key]) || []).filter(item => !skip.has(String(item?.id)));
+    const section = _renderBriefSection(meta, items);
+    if (section) {
+      section.classList?.add('ie-home-signal-section');
+      section.dataset && (section.dataset.briefSection = meta.key);
+      root.appendChild(section);
+      rendered++;
+    }
+  });
+  return rendered;
+};
+// Needs your attention: the two collaboration steps another member is
+// waiting on, from the brief's collaboration section (pair-private, built by
+// _buildCollaboration from the member's own HPOE rows): an invitation they
+// received, and an outcome their collaborator proposed for them to confirm.
+// Every other stage is the member's own next step and stays where it is.
+// Only items with an action (the member is eligible to act) are returned;
+// the action opens that collaboration through the existing #443 controls.
+const _ATTENTION_COLLABORATION_STAGES = new Set(['invitation', 'outcome_confirm']);
+window.StartDailyDigest.collaborationAttention = function () {
+  const brief = _lastDailyBrief;
+  if (!_briefIsCurrent(brief)) return [];
+  return ((brief.sections && brief.sections.collaboration) || [])
+    .filter(item => item && _ATTENTION_COLLABORATION_STAGES.has(item.stage) &&
+      item.action && item.action.type === 'hpoe_open' && item.action.collaborationId)
+    .map(item => ({
+      key: 'collaboration:' + item.id,
+      itemId: String(item.id),
+      stage: item.stage,
+      collaborationId: String(item.action.collaborationId),
+      focus: item.action.focus || null,
+      text: String(item.headline || ''),
+      action: String(item.action.label || 'Open collaboration'),
+    }));
+};
 window.StartDailyDigest.setAsideSuggestion = _setAsideSuggestion;
 window.StartDailyDigest.inboundAttention = data => _reflectionAttentionActions(data?.immediate_actions || {});
 window.StartDailyDigest.renderIntroduction = function (root, candidate, onEmpty) {

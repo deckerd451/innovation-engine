@@ -171,6 +171,75 @@ for f in \
   "${PSQL[@]}" -d ie_zork_events -f "$ROOT/$f" >/dev/null
 done
 echo "   ok (including rollback)"
+echo "Capability Journey steps in product_events"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_capability_journey" >/dev/null
+CJ=("${PSQL[@]}" -d ie_capability_journey)
+"${CJ[@]}" -f "$ROOT/scripts/tests/fixtures/capability-journey-events-bootstrap.sql" >/dev/null
+if "${CJ[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a','capability_saved')" >/dev/null 2>&1; then
+  echo "   FAIL: fixture accepts capability_saved before the migration"; exit 1; fi
+"${CJ[@]}" -f "$ROOT/supabase/sql/migrations/20261129c_capability_journey_event_types.sql" >/dev/null
+"${CJ[@]}" -f "$ROOT/supabase/sql/migrations/20261129c_capability_journey_event_types.sql" >/dev/null
+"${CJ[@]}" -f "$ROOT/scripts/tests/capability-journey-events-db.sql" >/dev/null
+kept_before="$("${CJ[@]}" -At -c "SELECT count(*) FROM product_events WHERE event_type LIKE 'capability\_%'")"
+"${CJ[@]}" -f "$ROOT/supabase/sql/rollback/20261129c_capability_journey_event_types_rollback.sql" >/dev/null
+[ "$("${CJ[@]}" -At -c "SELECT count(*) FROM product_events WHERE event_type LIKE 'capability\_%'")" = "$kept_before" ] || { echo "   FAIL: rollback removed recorded rows"; exit 1; }
+if "${CJ[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a','capability_saved')" >/dev/null 2>&1; then
+  echo "   FAIL: rollback still accepts new capability rows"; exit 1; fi
+"${CJ[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a','message_sent')" >/dev/null
+echo "   ok (idempotent; rollback keeps $kept_before recorded rows and refuses new ones)"
+echo "award_xp is server-side only (I1); XP stays member-editable display data"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_award_xp" >/dev/null
+AX=("${PSQL[@]}" -d ie_award_xp)
+ax_award() { "${AX[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='aaaaaaaa-0000-4000-8000-00000000000a'; SET LOCAL ROLE authenticated; SELECT new_xp FROM public.award_xp(1000000, 'forged_action', NULL); ROLLBACK;" 2>/dev/null | grep -E '^[0-9]+$' || echo denied; }
+ax_acls() { "${AX[@]}" -At -c "SELECT string_agg(p.oid::regprocedure::text || ' ' || coalesce(p.proacl::text,'-'), E'\n' ORDER BY 1) FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'auth'::regnamespace) AND p.oid <> 'public.award_xp(integer, text, jsonb)'::regprocedure"; }
+"${AX[@]}" -f "$ROOT/scripts/tests/fixtures/award-xp-bootstrap.sql" >/dev/null
+[ "$(ax_award)" = "1000000" ] || { echo "   FAIL: fixture does not reproduce the self-award"; exit 1; }
+others_before="$(ax_acls)"
+"${AX[@]}" -f "$ROOT/supabase/sql/migrations/20261129d_award_xp_execute_revoke.sql" >/dev/null
+"${AX[@]}" -f "$ROOT/supabase/sql/migrations/20261129d_award_xp_execute_revoke.sql" >/dev/null
+[ "$(ax_award)" = "denied" ] || { echo "   FAIL: member can still call award_xp"; exit 1; }
+[ "$(ax_acls)" = "$others_before" ] || { echo "   FAIL: another function's privilege changed"; exit 1; }
+"${AX[@]}" -f "$ROOT/scripts/tests/award-xp-db.sql" >/dev/null
+"${AX[@]}" -f "$ROOT/supabase/sql/rollback/20261129d_award_xp_execute_revoke_rollback.sql" >/dev/null
+[ "$(ax_award)" = "1000000" ] || { echo "   FAIL: rollback did not restore the original privilege"; exit 1; }
+"${AX[@]}" -c "GRANT EXECUTE ON FUNCTION public.award_xp(integer, text, jsonb) TO anon" >/dev/null
+if "${AX[@]}" -f "$ROOT/supabase/sql/migrations/20261129d_award_xp_execute_revoke.sql" >/dev/null 2>&1; then
+  echo "   FAIL: migration ran against an unexpected privilege state"; exit 1; fi
+echo "   ok (self-award reproduced, closed, idempotent, XP feature preserved, rollback exact, unexpected state refused)"
+echo "Unread-notification count is server-side only (S1)"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_notification_count" >/dev/null
+NC=("${PSQL[@]}" -d ie_notification_count)
+nc_leak() { "${NC[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='aaaaaaaa-0000-4000-8000-00000000000a'; SET LOCAL ROLE authenticated; SELECT public.get_unread_notification_count('bbbbbbbb-0000-4000-8000-00000000000b'); COMMIT;" 2>/dev/null | grep -E '^[0-9]+$' || echo denied; }
+nc_acls() { "${NC[@]}" -At -c "SELECT string_agg(p.oid::regprocedure::text || ' ' || coalesce(p.proacl::text,'-'), E'\n' ORDER BY 1) FROM pg_proc p WHERE p.pronamespace IN ('public'::regnamespace,'auth'::regnamespace) AND p.oid <> 'public.get_unread_notification_count(uuid)'::regprocedure"; }
+"${NC[@]}" -f "$ROOT/scripts/tests/fixtures/notification-count-bootstrap.sql" >/dev/null
+[ "$(nc_leak)" = "3" ] || { echo "   FAIL: fixture does not reproduce the leak"; exit 1; }
+others_before="$(nc_acls)"
+"${NC[@]}" -f "$ROOT/supabase/sql/migrations/20261129b_notification_count_execute_revoke.sql" >/dev/null
+"${NC[@]}" -f "$ROOT/supabase/sql/migrations/20261129b_notification_count_execute_revoke.sql" >/dev/null
+[ "$(nc_leak)" = "denied" ] || { echo "   FAIL: member A still reads member B's count"; exit 1; }
+[ "$(nc_acls)" = "$others_before" ] || { echo "   FAIL: another function's privilege changed"; exit 1; }
+"${NC[@]}" -f "$ROOT/scripts/tests/notification-count-db.sql" >/dev/null
+"${NC[@]}" -f "$ROOT/supabase/sql/rollback/20261129b_notification_count_execute_revoke_rollback.sql" >/dev/null
+[ "$(nc_leak)" = "3" ] || { echo "   FAIL: rollback did not restore the original privilege"; exit 1; }
+"${NC[@]}" -c "GRANT EXECUTE ON FUNCTION public.get_unread_notification_count(uuid) TO anon" >/dev/null
+if "${NC[@]}" -f "$ROOT/supabase/sql/migrations/20261129b_notification_count_execute_revoke.sql" >/dev/null 2>&1; then
+  echo "   FAIL: migration ran against an unexpected privilege state"; exit 1; fi
+echo "   ok (leak reproduced, closed, idempotent, rollback exact, unexpected state refused)"
+echo "activity_log write and read rules"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_activity_log" >/dev/null
+AL=("${PSQL[@]}" -d ie_activity_log)
+al_state() { "${AL[@]}" -At -c "SELECT string_agg(x, E'\n' ORDER BY x) FROM (SELECT 'policy ' || policyname || ' ' || cmd || ' ' || array_to_string(roles, ',') || ' ' || coalesce(qual, '') || ' ' || coalesce(with_check, '') AS x FROM pg_policies WHERE tablename = 'activity_log' UNION ALL SELECT 'grant ' || grantee || ' ' || privilege_type FROM information_schema.role_table_grants WHERE table_name = 'activity_log' AND grantee IN ('anon','authenticated','service_role')) s"; }
+al_try() { "${AL[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='$1'; SET LOCAL ROLE $2; $3; ROLLBACK;" >/dev/null 2>&1 && echo ok || echo denied; }
+"${AL[@]}" -f "$ROOT/scripts/tests/fixtures/activity-log-integrity-bootstrap.sql" >/dev/null
+[ "$(al_try '' anon "INSERT INTO activity_log (auth_user_id, action_type) VALUES ('a0000000-0000-4000-8000-000000000001','task_completed')")" = "ok" ] || { echo "   FAIL: fixture does not reproduce signed-out fabrication"; exit 1; }
+[ "$("${AL[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='d0000000-0000-4000-8000-000000000004'; SET LOCAL ROLE authenticated; UPDATE community SET role='admin' WHERE user_id=auth.uid(); SELECT count(*) FROM activity_log; ROLLBACK;" | grep -E '^[0-9]+$')" = "1" ] || { echo "   FAIL: fixture does not reproduce the role-based read"; exit 1; }
+before="$(al_state)"
+"${AL[@]}" -f "$ROOT/supabase/sql/migrations/20261129e_activity_log_integrity.sql" >/dev/null
+"${AL[@]}" -f "$ROOT/supabase/sql/migrations/20261129e_activity_log_integrity.sql" >/dev/null
+"${AL[@]}" -f "$ROOT/scripts/tests/activity-log-integrity-db.sql" >/dev/null
+"${AL[@]}" -f "$ROOT/supabase/sql/rollback/20261129e_activity_log_integrity_rollback.sql" >/dev/null
+[ "$(al_state)" = "$before" ] || { echo "   FAIL: rollback did not restore the original rules and privileges"; diff <(echo "$before") <(al_state) | head; exit 1; }
+echo "   ok (fabrication and role-based read reproduced, closed, idempotent, writers preserved, rollback exact)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"
@@ -184,10 +253,26 @@ echo "   ok (including rollback)"
 
 echo "HPOE voluntary collaboration authorization"
 "${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_hpoe" >/dev/null
-for f in scripts/tests/fixtures/supabase-minimal-bootstrap.sql scripts/tests/hpoe-collaboration-bootstrap.sql supabase/sql/migrations/20261128_hpoe_collaboration.sql supabase/sql/migrations/20261201_hpoe_reusable_outcomes.sql scripts/tests/hpoe-collaboration-db.sql supabase/sql/migrations/20261202_hpoe_outcome_transfer.sql scripts/tests/hpoe-outcome-transfer-db.sql supabase/sql/migrations/20261203_hpoe_follow_on_invitation.sql scripts/tests/hpoe-follow-on-db.sql scripts/tests/hpoe-propagation-graph-db.sql supabase/sql/rollback/20261203_hpoe_follow_on_invitation_rollback.sql supabase/sql/rollback/20261202_hpoe_outcome_transfer_rollback.sql supabase/sql/rollback/20261201_hpoe_reusable_outcomes_rollback.sql supabase/sql/rollback/20261128_hpoe_collaboration_rollback.sql; do
+for f in scripts/tests/fixtures/supabase-minimal-bootstrap.sql scripts/tests/hpoe-collaboration-bootstrap.sql supabase/sql/migrations/20261128_hpoe_collaboration.sql supabase/sql/migrations/20261201_hpoe_reusable_outcomes.sql scripts/tests/hpoe-collaboration-db.sql supabase/sql/migrations/20261202_hpoe_outcome_transfer.sql scripts/tests/hpoe-outcome-transfer-db.sql supabase/sql/migrations/20261203_hpoe_follow_on_invitation.sql scripts/tests/hpoe-follow-on-db.sql scripts/tests/hpoe-propagation-graph-db.sql supabase/sql/migrations/20261204_hpoe_discovery_inputs.sql scripts/tests/hpoe-discovery-input-db.sql supabase/sql/migrations/20261205_hpoe_experience_foundation.sql scripts/tests/hpoe-experience-foundation-db.sql supabase/sql/rollback/20261205_hpoe_experience_foundation_rollback.sql supabase/sql/rollback/20261204_hpoe_discovery_inputs_rollback.sql supabase/sql/rollback/20261203_hpoe_follow_on_invitation_rollback.sql supabase/sql/rollback/20261202_hpoe_outcome_transfer_rollback.sql supabase/sql/rollback/20261201_hpoe_reusable_outcomes_rollback.sql supabase/sql/rollback/20261128_hpoe_collaboration_rollback.sql; do
   "${PSQL[@]}" -d ie_hpoe -f "$ROOT/$f" >/dev/null
 done
 echo "   ok (including rollback)"
+
+echo "Collaboration outcome workflow, both participants (real HPOE functions -> real brief engine)"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_hpoe_journey" >/dev/null
+HJ=("${PSQL[@]}" -d ie_hpoe_journey)
+for f in scripts/tests/fixtures/supabase-minimal-bootstrap.sql scripts/tests/hpoe-collaboration-bootstrap.sql supabase/sql/migrations/20261128_hpoe_collaboration.sql supabase/sql/migrations/20261201_hpoe_reusable_outcomes.sql supabase/sql/migrations/20261202_hpoe_outcome_transfer.sql supabase/sql/migrations/20261203_hpoe_follow_on_invitation.sql supabase/sql/migrations/20261204_hpoe_discovery_inputs.sql supabase/sql/migrations/20261205_hpoe_experience_foundation.sql; do
+  "${HJ[@]}" -f "$ROOT/$f" >/dev/null
+done
+# The functions under test are the ones production runs: their source
+# (whitespace-normalized) matches production's, read-only, on 2026-11-30.
+hj_sources="$("${HJ[@]}" -At -c "SELECT string_agg(p.proname || ':' || md5(regexp_replace(p.prosrc, '\s+', ' ', 'g')), ' ' ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('hpoe_advance', 'hpoe_change_reusable_outcome', 'hpoe_invite', 'hpoe_my_collaborations', 'hpoe_my_reusable_outcomes', 'hpoe_status')")"
+hj_production="hpoe_advance:a666825735a112b507182086d6c38c70 hpoe_change_reusable_outcome:6e802b2e1b826fc2ed32f34f93e4062c hpoe_invite:b43650696e3c7164b28d03aa0220d8ce hpoe_my_collaborations:88dcd7493fe652e541985c067f5843a4 hpoe_my_reusable_outcomes:00b7b3d19cd6eedea4b0bd54d15d37b2 hpoe_status:23e4651966f5a31d6e2381e1f68cfb87"
+[ "$hj_sources" = "$hj_production" ] || { echo "   FAIL: HPOE functions differ from production"; echo "   here:       $hj_sources"; echo "   production: $hj_production"; exit 1; }
+hj_snapshots="$WORK/hpoe-outcome-journey.json"
+"${HJ[@]}" -At -v snapshot_file="$hj_snapshots" -f "$ROOT/scripts/tests/hpoe-outcome-journey-db.sql" >/dev/null
+node "$ROOT/scripts/tests/hpoe-outcome-journey-check.js" "$hj_snapshots" | sed 's/^/   /'
+echo "   ok (server refuses: self-acceptance, outsiders, outcomes before joint confirmation, self-confirmation, reuse before confirmation, a second outcome, stale and withdrawn proposals, a mismatched account)"
 
 echo "HPOE synthetic inference quota"
 "${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_hpoe_quota" >/dev/null
@@ -232,3 +317,13 @@ done
 [[ "$("${QUOTA_PSQL[@]}" -c "SET ROLE service_role; SELECT public.hpoe_reserve_generation('${quota_actors[1]}')")" == f ]]
 "${QUOTA_PSQL[@]}" -f "$ROOT/supabase/sql/rollback/20261129_hpoe_generative_limits_rollback.sql" >/dev/null
 echo "   ok (including concurrent reservations and rollback)"
+
+
+echo "Explicitly published community-need feed"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_public_needs" >/dev/null
+PN=( "${PSQL[@]}" -d ie_public_needs )
+"${PN[@]}" -f "$ROOT/scripts/tests/fixtures/public-community-needs-bootstrap.sql" >/dev/null
+"${PN[@]}" -f "$ROOT/supabase/sql/migrations/20261201_public_community_needs.sql" >/dev/null
+"${PN[@]}" -f "$ROOT/scripts/tests/public-community-needs-db.sql" >/dev/null
+"${PN[@]}" -f "$ROOT/supabase/sql/rollback/20261201_public_community_needs_rollback.sql" >/dev/null
+echo "   ok (owner-only drafts, explicit publication, public-field allowlist, expiry, withdrawal and rollback)"

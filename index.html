@@ -32,7 +32,7 @@
   </script>
 
  <link rel="stylesheet" href="assets/css/base.css?v=email-lock-20261029" />
-<link rel="stylesheet" href="assets/css/design-system.css?v=logout-confirm-20261015" />
+<link rel="stylesheet" href="assets/css/design-system.css?v=projects-layer-20261201" />
 <link rel="stylesheet" href="assets/css/engine.css" />
 <link rel="stylesheet" href="assets/css/overlays.css" />
 <link rel="stylesheet" href="assets/css/connections.css" />
@@ -46,7 +46,7 @@
 <link rel="stylesheet" href="assets/css/admin-panel.css?v=guided-campaigns-20261121" />
 
 <!-- Login styles (must be last to override others) -->
-<link rel="stylesheet" href="assets/css/login/login.css?v=value-preview-20261112" />
+<link rel="stylesheet" href="assets/css/login/login.css?v=mobile-alignment-20261201" />
 
 <link
   rel="stylesheet"
@@ -75,17 +75,23 @@
       </div>
 
       <h1 class="ie-login-title">Innovation Engine</h1>
-      <p class="ie-login-supporting">Connect with people, projects, and opportunities in Charleston’s innovation community.</p>
+      <p class="ie-login-supporting">What do you want to make possible?</p>
 
-      <section class="ie-login-preview" aria-labelledby="login-preview-title">
-        <p class="ie-login-preview-label">Illustrative example</p>
-        <h2 id="login-preview-title">Help map local flood risks</h2>
-        <p>A community project needs Python and mapping skills.</p>
-        <p class="ie-login-preview-match">If you list Python, you could help.</p>
+      <section class="ie-login-preview" id="ie-login-preview" aria-label="A community need and ways people can contribute" hidden>
+        <p class="ie-login-preview-label">Inside Innovation Engine</p>
+        <a class="ie-login-preview-link" id="ie-login-preview-link" href="#" target="_blank" rel="noopener noreferrer">
+          <span class="ie-login-preview-kicker" id="ie-login-preview-kicker">A community need</span>
+          <strong class="ie-login-preview-title" id="ie-login-preview-title"></strong>
+          <span class="ie-login-preview-org" id="ie-login-preview-org"></span>
+          <span class="ie-login-preview-bridge" id="ie-login-preview-bridge">One shared need. Different ways to contribute.</span>
+          <span class="ie-login-preview-ways-label">Ways people can help</span>
+          <span class="ie-login-preview-ways" id="ie-login-preview-ways"></span>
+          <span class="ie-login-preview-action">Explore the ways in <span aria-hidden="true">→</span></span>
+        </a>
       </section>
 
       <div class="ie-login-module">
-        <div class="ie-login-module-label">Sign in to explore your community</div>
+        <p class="ie-login-module-label">Find people and opportunities. Make things happen in Charleston.</p>
 
         <div class="ie-oauth-buttons">
           <button id="github-login" class="ie-oauth-btn ie-oauth-btn--github" type="button">
@@ -99,7 +105,6 @@
             </span>
             <span class="ie-oauth-copy">
               <strong>Continue with GitHub</strong>
-              <small>For builders and collaborators</small>
             </span>
           </button>
 
@@ -114,7 +119,6 @@
             </span>
             <span class="ie-oauth-copy">
               <strong>Continue with Google</strong>
-              <small>Fast sign-in</small>
             </span>
           </button>
         </div>
@@ -127,14 +131,12 @@
           <i class="fas fa-shield-alt"></i>
           <span>Your profile stays under your control</span>
         </div>
-        <div class="ie-login-footer-item">
-          <i class="fas fa-bolt"></i>
-          <span>See relevant people and projects as they change</span>
-        </div>
       </div>
     </div>
   </div>
 </div>
+  <script type="module" src="assets/js/login-preview.js?v=live-preview-20261201"></script>
+  <script type="module" src="assets/js/community-need-publishing.js?v=20261201"></script>
   <div
     class="unified-main"
     id="main-content"
@@ -467,6 +469,9 @@
         <button onclick="if(typeof showEnhancedProjectCreation==='function'){showEnhancedProjectCreation();}else{showCreateProjectForm();}" class="btn btn-primary">
           <i class="fas fa-plus"></i> New Project
         </button>
+        <button type="button" id="community-need-publish-open" class="btn btn-primary" style="margin-left:.5rem;">
+          <i class="fas fa-bullhorn"></i> Publish a Community Need
+        </button>
       </div>
 
       <div
@@ -759,11 +764,11 @@
   <link rel="stylesheet" href="assets/css/mobile-goal-discovery.css?v=compact-explore-20261112">
   <link rel="stylesheet" href="assets/css/mobile-project-scroll.css?v=email-lock-20261029">
   <script src="assets/js/project-tasks.js?v=inline-completion-20261112" defer></script>
-  <script src="assets/js/capability-journey.js?v=1" defer></script>
+  <script src="assets/js/capability-journey.js?v=20261129" defer></script>
   <script src="assets/js/capability-memory.js?v=project-resource-discovery-20261030" defer></script>
-  <script src="assets/js/assistance-interventions.js?v=project-resource-discovery-20261030-innovation-engine" defer></script>
+  <script src="assets/js/assistance-interventions.js?v=project-resource-discovery-20261030-innovation-engine-plan-20261201" defer></script>
   <script src="assets/js/mobile-goal-discovery.js?v=project-resource-discovery-20261030" defer></script>
-  <link rel="stylesheet" href="assets/css/home-view.css?v=intent-first-20261121-starter-plan">
+  <link rel="stylesheet" href="assets/css/home-view.css?v=intent-first-20261121-steps">
   <link rel="stylesheet" href="assets/css/screen-system.css?v=20261121-direct-value" />
   <script>
     window.HPEPersistentConsent = true;
@@ -771,16 +776,27 @@
     window.HPOECollaborationPilot = true;
     window.HPOESyntheticPilot = true;
     window.HPOEReusableOutcomes = true;
+    // Gemini ideas in Discover: off until the owner approves (also needs the
+    // discover-intelligence function, its server switches and the quota migration).
+    window.DiscoverIntelligence = true;
+    // Past CharlestonHacks projects in Discover: pilot for the listed members
+    // only (reads data/external-knowledge.json; adds no Gemini requests).
+    // Roll back: set members to [] (or delete this line).
+    window.DiscoverExternalKnowledge = { members: ['11484362-de0b-4774-8482-0f8d9581c8fc'] };
   </script>
-  <script src="assets/js/hpoe-collaboration.js?v=12" defer></script>
-  <script src="assets/js/hpoe-compose.js?v=3" defer></script>
-  <script src="assets/js/home-view.js?v=intent-first-20261121-starter-plan" defer></script>
+  <script src="assets/js/hpoe-collaboration.js?v=15-collab-outcome" defer></script>
+  <script src="assets/js/hpoe-compose.js?v=4" defer></script>
+  <link rel="stylesheet" href="assets/css/discover.css?v=20261201-external-pilot">
+  <script src="assets/js/community-intelligence.js?v=20261201-start" defer></script>
+  <script src="assets/js/external-knowledge.js?v=20261203-harbor" defer></script>
+  <script src="assets/js/discover.js?v=20261201-external-pilot" defer></script>
+  <script src="assets/js/home-view.js?v=intent-first-20261121-launchpad-intention" defer></script>
   <link rel="stylesheet" href="assets/css/mobile-you.css?v=project-resource-discovery-20261030">
   <link rel="stylesheet" href="assets/css/mobile-task-assistance.css?v=project-resource-discovery-20261030">
   <link rel="stylesheet" href="assets/css/assistance-interventions.css?v=project-resource-discovery-20261030">
   <script src="assets/js/mobile-you.js?v=project-resource-discovery-20261030" defer></script>
   <script type="module" src="assets/js/node-panel.js?v=a11y-20261112-direct-value"></script>
-  <script src="assets/js/mobile-task-assistance.js?v=a11y-20261112-innovation-engine" defer></script>
+  <script src="assets/js/mobile-task-assistance.js?v=a11y-20261112-innovation-engine-plan-20261201" defer></script>
   <script src="assets/js/node-panel-fixes.js?v=email-lock-20261029" defer></script>
   <script src="assets/js/dashboard-actions.js?v=screen-system-20261121" defer></script>
 
@@ -930,7 +946,7 @@
   <script src="assets/js/start-sequence-report.js?v=email-lock-20261029" defer></script>
   <script src="assets/js/start-onboarding.js?v=3" defer></script>
   <script src="assets/js/project-semantics.js?v=active-project-count-20260821a" defer></script>
-  <script src="assets/js/start-daily-digest.js?v=home-flow-20261121-innovation-engine" defer></script>
+  <script src="assets/js/start-daily-digest.js?v=match-needs-20261130" defer></script>
   <script src="assets/js/start-ui-enhanced.js?v=email-lock-20261029" defer></script>
 
   <!-- Unified Notification System (realtime-collaboration DEFERRED UNTIL AUTH) -->
@@ -939,7 +955,7 @@
   <!-- Daily Suggestions Engine (DEFERRED UNTIL AUTH) -->
 
   <script src="assets/js/graph-controller.js" defer></script>
-  <script src="assets/js/command-dashboard.js?v=a11y-20261112-direct-value" defer></script>
+  <script src="assets/js/command-dashboard.js?v=a11y-20261112-match-needs" defer></script>
 
   <script>
     window.closeStartModal = function () {
@@ -1229,6 +1245,15 @@
       <i class="fas fa-user-circle" aria-hidden="true"></i><span>You</span>
     </button>
   </nav>
+  <!-- Experience Presentation 0.3.3: presentation only, off by default.
+       Turn on for listed members (community ids) after release authorization.
+       Roll back: set members to [] (or delete this line). -->
+  <script>window.ExperiencePresentationV033 = { members: ["11484362-de0b-4774-8482-0f8d9581c8fc"] };</script>
+  <link rel="stylesheet" href="assets/css/experience-v033.css?v=20261203-unified2">
+  <link rel="stylesheet" href="assets/css/experience-v033-app.css?v=20261203-unified2">
+  <link rel="stylesheet" href="assets/css/experience-v034-editorial.css?v=20261203-editorial">
+  <script src="assets/js/editorial-photos.js?v=20261203-editorial" defer></script>
+  <script src="assets/js/experience-v033.js?v=20261203-editorial" defer></script>
 <script src="./assets/js/portal-deck-bridge.js?v=1"></script>
   <script src="./assets/js/portal-event-context.js?v=3"></script>
 <script src="assets/js/campaign-destination.js?v=people-20261121" defer></script>

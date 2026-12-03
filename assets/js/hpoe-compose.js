@@ -144,7 +144,7 @@
     if (!['project', 'organization', 'aspiration'].includes(objective.kind) || terms(objective.outputs).size > 4) return null;
     const reusableAssets = (Array.isArray(input.outcomes) ? input.outcomes : []).slice(0, 100)
       .filter(outcome => outcome?.confirmed === true && outcome.reuseAuthorized === true &&
-        outcome.type === 'asset' && Array.isArray(outcome.authorizedObjectives) &&
+        ['asset', 'capability'].includes(outcome.type) && Array.isArray(outcome.authorizedObjectives) &&
         outcome.authorizedObjectives.includes(objective.id));
     const resources = (Array.isArray(input.resources) ? input.resources : []).slice(0, 100);
     const needs = (Array.isArray(input.needs) ? input.needs : []).filter(need =>

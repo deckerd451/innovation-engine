@@ -23,3 +23,7 @@ Linking accounts does not itself connect two people or authorize messaging.
 See [Relationship ownership](docs/RELATIONSHIP_OWNERSHIP.md) for the state map,
 legacy ingestion exception, and consolidation scope. Repository definitions
 and migration comments are not proof that a migration is deployed.
+
+XP, level, streaks and quests are untrusted, member-editable display data and
+never evidence, reputation or recommendation input; see
+[XP is untrusted display data](docs/XP_UNTRUSTED_DISPLAY_DATA.md).

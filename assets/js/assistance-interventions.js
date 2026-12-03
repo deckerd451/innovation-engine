@@ -477,6 +477,11 @@
    * input: { objective, source: 'task'|'member', projectTitle, state }
    * state (optional, persisted): { playbook, obstacle, step, values, overridden }
    */
+  // A suggested plan is only ever a short list of plain steps.
+  function planSteps(plan) {
+    return Array.isArray(plan?.steps) ? plan.steps.filter(step => typeof step === 'string' && step.trim()).slice(0, 5) : [];
+  }
+
   function decide(input = {}) {
     const objective = String(input.objective || '').trim();
     const state = input.state || {};
@@ -508,6 +513,13 @@
       decision.obstacleKey = obstacleKey;
       decision.step = { title: obstacle.title, obstacle: obstacle.obstacle, inferred: false };
       decision.intervention = { kind: `obstacle:${obstacleKey}`, blocks: obstacle.blocks(ctx, values, deriveFromValues(classified, values)) };
+      // A plan suggested from the member's own words (Discover) adds its
+      // steps as editable fields right after "Make the result concrete".
+      const steps = obstacleKey === 'start' ? planSteps(state.plan) : [];
+      if (steps.length) {
+        const at = decision.intervention.blocks.findIndex(block => block.id === 'shape') + 1;
+        decision.intervention.blocks.splice(at, 0, { type: 'fields', id: 'plan', label: 'Steps to try (suggested by Gemini, change anything)', items: steps.map((_, index) => ({ key: `s${index + 1}`, label: `Step ${index + 1}`, value: '' })) });
+      }
     } else if (classified) {
       decision.stepCount = classified.steps.length;
       const stepIndex = Math.min(Math.max(Number(state.step) || 0, 0), classified.steps.length);

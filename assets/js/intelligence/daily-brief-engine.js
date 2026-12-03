@@ -65,6 +65,23 @@ import {
   getRelationshipEvidence,
 } from '../relationship-evidence.js';
 
+import {
+  capabilityPackageEvidence,
+  capabilityAttemptEvidence,
+  evidenceRank,
+  PACKAGE_EVIDENCE_LABEL,
+  communityIntentEvidence,
+  listedSkillEvidence,
+  statedNeedEvidence,
+  completedTaskEvidence,
+  hpoeCollaborationEvidence,
+  hpoeOutcomeEvidence,
+  nearifyPresenceEvidence,
+} from './evidence-adapter.js?v=match-needs-20261130';
+// The adapter's version must match the engine's (start-daily-digest.js and
+// command-dashboard.js load the engine with the same ?v= value), so a
+// browser never pairs a new engine with a cached older adapter.
+
 // ================================================================
 // INTERNAL TESTS (lightweight — run once on module load in debug)
 // ================================================================
@@ -230,7 +247,7 @@ function _availabilityMatch(userBucket, commitmentText) {
  *
  * Signals used:
  *   - Recency of updated_at / created_at / last_activity_at
- *   - activity_log hit counts for the entity in the window
+ *   - activity_log hit counts: no longer read (untrusted; the map is empty)
  *   - Engagement proxies:
  *       projects:      view_count, upvote_count, bid_count
  *       orgs:          follower_count, opportunity_count
@@ -636,8 +653,7 @@ async function _fetchUserProfileByAuthId(supabase, userAuthId) {
  * Fetch the full graph snapshot in parallel batches.
  * Returns a raw data object.  All queries are read-only.
  */
-async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }) {
-  const cutoffDate = new Date(now.getTime() - windowDays * 86400000).toISOString();
+async function _fetchCoreGraph(supabase, { communityId, userAuthId, windowDays, now, debug }) {
   const usedSources = [];
 
   // Helper: safe fetch with error logging
@@ -672,6 +688,10 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
     community,
     nearifyEventPresence,
     opportunityInterests,
+    capabilityPackages,
+    capabilityAttempts,
+    myIntents,
+    myCompletedTasks,
   ] = await Promise.all([
     _safe('connections', () => supabase
       .from('connections')
@@ -713,13 +733,11 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
       .limit(1000)
     ),
     [],
-    _safe('activity_log', () => supabase
-      .from('activity_log')
-      .select('action_type, created_at, project_id, community_user_id, auth_user_id')
-      .gte('created_at', cutoffDate)
-      .order('created_at', { ascending: false })
-      .limit(1000)
-    ),
+    // activity_log is not read. It is a self-authored client log whose rows
+    // have not been reliably bound to their author, so it must not change
+    // momentum, ranking or eligibility.
+    // Momentum uses recency and the entities' own counters only.
+    [],
     _safe('daily_suggestions', () => supabase
       .from('daily_suggestions')
       .select('id, score, why, target_id, suggestion_type, source, created_at')
@@ -742,16 +760,23 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
       .or('is_hidden.is.null,is_hidden.eq.false')
       .limit(500)
     ),
-    // Nearify event presence (who's currently at the same real-world event).
-    // RLS on this table already scopes visibility to the caller's own rows
-    // plus co-attendees at events the caller is currently joined to — this
-    // query can never leak a global roster.
-    _safe('nearify_event_presence', () => supabase
-      .from('nearify_event_presence')
-      .select('community_id, nearify_event_id, event_name, status')
-      .eq('status', 'joined')
-      .limit(500)
-    ),
+    // Nearify event presence. Read only while the member's Nearify
+    // authorization is active (the same gate as nearify-mobile-context.js):
+    // after revocation not even the member's own retained presence is used.
+    // RLS returns only the member's own rows, so no co-attendee is visible.
+    _safe('nearify_event_presence', async () => {
+      const { data: authorization, error: authorizationError } = await supabase.rpc('get_nearify_authorization_status');
+      let status = null;
+      try { status = (typeof authorization === 'string' ? JSON.parse(authorization) : authorization)?.status || null; } catch (_) { status = null; }
+      if (authorizationError || status !== 'authorized') {
+        return { data: null, error: { message: 'Nearify authorization is not active' } };
+      }
+      return supabase
+        .from('nearify_event_presence')
+        .select('community_id, nearify_event_id, event_name, status')
+        .eq('status', 'joined')
+        .limit(500);
+    }),
     // Opportunities the member has already said they're interested in are
     // not new invitations. RLS shows a member only their own interest rows.
     _safe('opportunity_interests', () => supabase
@@ -760,7 +785,59 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
       .eq('community_id', communityId)
       .limit(500)
     ),
+    // Capability Memory, read under the member's own permissions: packages
+    // their authors shared with the community, plus the member's own. RLS
+    // enforces the same rule; the filter keeps the request to what is used.
+    // Only labelling columns are read (no steps, notes, costs or tools).
+    _safe('capability_packages', () => supabase
+      .from('capability_packages')
+      .select('id, title, goal, summary, creator_id, project_id, permission_mode, evidence_status, updated_at')
+      .or(`permission_mode.eq.community,creator_id.eq.${communityId}`)
+      .order('updated_at', { ascending: false })
+      .limit(200)
+    ),
+    // The member's own attempts only (status columns; no goal, notes, hours
+    // or costs).
+    _safe('capability_attempts', () => supabase
+      .from('capability_attempts')
+      .select('id, capability_id, member_id, project_id, task_ids, outcome_status, verification_status, updated_at')
+      .eq('member_id', communityId)
+      .order('updated_at', { ascending: false })
+      .limit(50)
+    ),
+    // The member's own active needs and offers. The function returns only
+    // the caller's rows; other members' intents are not readable here.
+    _safe('community_intents', async () => {
+      const { data, error } = await supabase.rpc('get_my_community_intents');
+      return { data: data?.success && Array.isArray(data.intents) ? data.intents : [], error };
+    }),
+    // Tasks assigned to the member that their project marked done recently
+    // (team-only RLS). Title only: no description or completion note.
+    _safe('project_tasks_completed', () => supabase
+      .from('project_tasks')
+      .select('id, project_id, title, owner_id, completed_at')
+      .eq('owner_id', communityId)
+      .not('completed_at', 'is', null)
+      .gte('completed_at', new Date(now.getTime() - COMPLETED_WORK_WINDOW_DAYS * 86400000).toISOString())
+      .order('completed_at', { ascending: false })
+      .limit(100)
+    ),
   ]);
+
+  // Completion state of the tasks in the member's open Capability Memory
+  // attempts (ids and completion time only; RLS limits rows to the team).
+  const openAttemptTaskIds = [...new Set((capabilityAttempts || [])
+    .filter(attempt => attempt?.outcome_status === 'planned' || attempt?.outcome_status === 'in_progress')
+    .flatMap(attempt => Array.isArray(attempt.task_ids) ? attempt.task_ids.map(String) : []))].slice(0, 200);
+  const attemptTasks = openAttemptTaskIds.length
+    ? await _safe('project_tasks_for_attempts', () => supabase
+      .from('project_tasks')
+      .select('id, completed_at')
+      .in('id', openAttemptTaskIds)
+    )
+    : [];
+
+  const hpoe = await _fetchHpoe(_safe, supabase, userAuthId);
 
   // Opportunities: query public.opportunities directly (opportunities_with_org view does not exist).
   // Visibility: status=open, is_public=true, application_deadline null or in the future.
@@ -812,8 +889,47 @@ async function _fetchCoreGraph(supabase, { communityId, windowDays, now, debug }
     community,
     nearifyEventPresence,
     opportunityInterests,
+    capabilityPackages,
+    capabilityAttempts,
+    myIntents,
+    myCompletedTasks,
+    attemptTasks,
+    hpoe,
     usedSources,
   };
+}
+
+/**
+ * HPOE voluntary collaboration, read only through its consent-checked
+ * functions and only when the pilot is switched on in this page (the same
+ * flags the collaboration panel uses). Nothing is read for members who have
+ * not opted in, and nothing here invites anyone to opt in.
+ */
+async function _fetchHpoe(_safe, supabase, userAuthId) {
+  const empty = { status: null, collaborations: [], outcomes: [], outcomesEnabled: false };
+  const root = typeof window !== 'undefined' ? window : {};
+  if (root.HPOECollaborationPilot !== true || !userAuthId) return empty;
+  const statusRows = await _safe('hpoe_status', () => supabase.rpc('hpoe_status', { p_actor: userAuthId }));
+  const status = Array.isArray(statusRows) ? statusRows[0] || null : statusRows || null;
+  if (!status?.enrolled) return { ...empty, status };
+  const collaborations = await _safe('hpoe_my_collaborations', () => supabase.rpc('hpoe_my_collaborations', { p_actor: userAuthId, p_offset: 0 }));
+  const confirmedIds = (collaborations || []).filter(row => row?.jointly_confirmed === true).map(row => row.id).slice(0, 20);
+  // Outcome prompts are shown only when outcomes are on and were read: a
+  // failed read must not look like "no outcome yet".
+  let outcomes = [];
+  let outcomesEnabled = false;
+  if (root.HPOEReusableOutcomes === true) {
+    if (!confirmedIds.length) outcomesEnabled = true;
+    else {
+      const read = await _safe('hpoe_my_reusable_outcomes', async () => {
+        const result = await supabase.rpc('hpoe_my_reusable_outcomes', { p_collaborations: confirmedIds });
+        if (!result?.error && Array.isArray(result?.data)) outcomesEnabled = true;
+        return result;
+      });
+      outcomes = Array.isArray(read) ? read : [];
+    }
+  }
+  return { status, collaborations: collaborations || [], outcomes, outcomesEnabled };
 }
 
 // ================================================================
@@ -1267,12 +1383,12 @@ function _buildPeopleWorthKnowing({ userProfile, community, projects, organizati
 
   // Nearify co-presence: which event(s) is the current user currently
   // joined to, and who else (by community_id) is at each of those same
-  // events right now? Physical co-presence at a live event is a strong,
-  // time-sensitive signal, weighted above the static graph-membership
-  // signals above. RLS on nearify_event_presence already restricts what
-  // rows this query can even see (own rows + co-attendees), so this map
-  // can never reveal a global roster beyond what the user is entitled to.
+  // events right now? Rows are read only while the member's Nearify
+  // authorization is active, and RLS returns only the member's own rows, so
+  // today no co-attendee is ever visible here and this signal stays inert;
+  // it never reveals a roster. Proximity is not consent to connect.
   const myEventsByPersonId = new Map(); // personId -> event_name (first match)
+  const userId0Str = String(userProfile.id);
   if (Array.isArray(nearifyEventPresence) && nearifyEventPresence.length) {
     const userId0 = String(userProfile.id);
     const myEventIds = new Set(
@@ -1339,10 +1455,12 @@ function _buildPeopleWorthKnowing({ userProfile, community, projects, organizati
     // surfaces people at the same event you haven't met yet.
     const sharedEventName = myEventsByPersonId.get(personId);
     if (sharedEventName && connectionStatus !== 'accepted') {
+      const ownPresence = (nearifyEventPresence || []).find(row => String(row.community_id) === userId0Str && row.event_name === sharedEventName) || null;
       meaningful.push({
         category: 'shared_nearify_event',
         label: 'At the same event',
         detail: `You're both at ${sharedEventName}`,
+        evidence: ownPresence ? nearifyPresenceEvidence(ownPresence, { viewerId: userId0Str }) : null,
       });
     }
 
@@ -1385,7 +1503,7 @@ function _buildPeopleWorthKnowing({ userProfile, community, projects, organizati
       subhead: summaries.join(' · '),
       // The same evidence as the subhead, labelled, so Home can say which
       // kind of reason it is ("Shared interest: …").
-      reasons: meaningful.slice(0, 2).map(reason => ({ category: reason.category, label: reason.label || null, detail: reason.detail || null })),
+      reasons: meaningful.slice(0, 2).map(reason => ({ category: reason.category, label: reason.label || null, detail: reason.detail || null, ...(reason.evidence ? { evidence: reason.evidence } : {}) })),
       confidence: _clamp01(0.45 + Math.min(score, 10) * 0.05),
       score,
       primary_refs: [{ nodeType: 'person', nodeId: personId, label }],
@@ -1422,6 +1540,12 @@ function _listedTermMatches(userProfile, entityText) {
   const listed = new Set(_tokenize([userProfile?.skills, userProfile?.interests].flat().filter(Boolean).join(' ')));
   if (!listed.size) return [];
   return [...new Set(_tokenize(entityText))].filter(term => listed.has(term));
+}
+
+// The skills a project or opportunity lists as needed, as Home shows them
+// (the community list and the member's matches use the same rule).
+function _listedNeeds(value) {
+  return (Array.isArray(value) ? value : []).map(skill => String(skill).trim()).filter(Boolean).slice(0, 3);
 }
 
 function _connectedCount(memberships, ids) {
@@ -1500,6 +1624,9 @@ function _buildProjectsForYou({ userProfile, projects, memberships, maxItems }) 
         headline: `"${_trunc(label, 55)}" could use you.`,
         subhead: reasons[0],
         invitation_reason: reasons.join(' · '),
+        // What the project lists as needed, as the community list gives it,
+        // so Home can say which of them the member lists ("You list Python").
+        needs: _listedNeeds(project.required_skills),
         confidence: _clamp01(0.4 + score * 0.55),
         score,
         primary_refs: [{ nodeType: 'project', nodeId: String(project.id), label }],
@@ -1507,6 +1634,579 @@ function _buildProjectsForYou({ userProfile, projects, memberships, maxItems }) 
         created_at: new Date().toISOString(),
       };
     });
+}
+
+/**
+ * 4d) capability_evidence — what Capability Memory records, labelled.
+ *
+ * Two kinds of item, both built through evidence-adapter.js so each carries
+ * its evidence level, source, permission basis, visibility and expiry:
+ *   - the member's own attempts (at most 2): what they tried and whether the
+ *     result is self-reported or verified by the package's author
+ *   - shared playbooks (capability packages) that match terms the member
+ *     listed, labelled by the package's own evidence status
+ * A package is evidence about a method, not about its author; a match on
+ * listed terms is a declared-interest match, not a capability claim. Other
+ * members' attempts and private packages never appear here.
+ */
+const CAPABILITY_ATTEMPT_ITEMS = 2;
+
+function _attemptTasksAllDone(attempt, attemptTasks) {
+  if (attempt?.outcome_status !== 'planned' && attempt?.outcome_status !== 'in_progress') return false;
+  const taskIds = Array.isArray(attempt.task_ids) ? attempt.task_ids.map(String) : [];
+  if (!taskIds.length) return false;
+  const done = new Set((attemptTasks || []).filter(task => task?.id && task.completed_at).map(task => String(task.id)));
+  return taskIds.every(id => done.has(id));
+}
+
+const _ATTEMPT_COPY = {
+  planned:       (title) => ({ headline: `You planned to try "${title}".`, subhead: 'Not started · self-reported' }),
+  in_progress:   (title) => ({ headline: `You're trying "${title}".`, subhead: 'In progress · self-reported' }),
+  not_succeeded: (title) => ({ headline: `You tried "${title}"; it didn't work out this time.`, subhead: 'Self-reported result' }),
+};
+
+function _attemptCopy(attempt, title) {
+  const outcome = attempt.outcome_status;
+  const verification = attempt.verification_status;
+  if (verification === 'rejected') {
+    return { headline: `Your result with "${title}" was not confirmed.`, subhead: "The playbook's author did not verify it" };
+  }
+  if (outcome === 'succeeded') {
+    return verification === 'verified'
+      ? { headline: `Your success with "${title}" was verified.`, subhead: "Verified by the playbook's author" }
+      : { headline: `You reported success with "${title}".`, subhead: "Self-reported · not yet verified by the playbook's author" };
+  }
+  return (_ATTEMPT_COPY[outcome] || _ATTEMPT_COPY.planned)(title);
+}
+
+function _buildCapabilityEvidence({ userProfile, capabilityPackages, capabilityAttempts, attemptTasks, community, projects, maxItems }) {
+  if (!userProfile?.id) return [];
+  const me = String(userProfile.id);
+  const projectTitles = new Map((projects || []).filter(project => project?.id).map(project => [String(project.id), project.title || null]));
+  const projectRef = (projectId) => (projectId ? [{ nodeType: 'project', nodeId: String(projectId), label: projectTitles.get(String(projectId)) || null }] : []);
+  const visiblePackages = new Map();
+  for (const pkg of capabilityPackages || []) {
+    const evidence = capabilityPackageEvidence(pkg, { viewerId: me });
+    if (evidence) visiblePackages.set(String(pkg.id), { pkg, evidence });
+  }
+  const memberNames = new Map((community || []).filter(person => person?.id).map(person => [String(person.id), person.name]));
+  const createdAt = new Date().toISOString();
+  const items = [];
+
+  // Own attempts: newest first, one per package.
+  const triedPackageIds = new Set();
+  for (const attempt of capabilityAttempts || []) {
+    const evidence = capabilityAttemptEvidence(attempt, { viewerId: me });
+    if (!evidence) continue;
+    const packageId = String(attempt.capability_id);
+    if (triedPackageIds.has(packageId)) continue;
+    triedPackageIds.add(packageId);
+    const visible = visiblePackages.get(packageId);
+    if (!visible) continue; // the package is no longer visible to the member
+    // An open attempt whose tasks are all done is shown once, in
+    // completed_work ("Record how it went"), not here as well.
+    if (_attemptTasksAllDone(attempt, attemptTasks)) continue;
+    if (items.length >= CAPABILITY_ATTEMPT_ITEMS) continue;
+    const title = _trunc(visible.pkg.title, 48);
+    const { headline, subhead } = _attemptCopy(attempt, title);
+    const why_key = registerWhy({
+      label: 'capability_attempt',
+      factors: [
+        `Evidence level: ${evidence.level.replace(/_/g, ' ')}`,
+        `Outcome: ${evidence.provenance.outcomeStatus.replace(/_/g, ' ')}`,
+        `Verification: ${evidence.provenance.verificationStatus.replace(/_/g, ' ')}`,
+        'Source: your Capability Memory attempt',
+        'Visible to you and the playbook\'s author',
+      ],
+      keywords: [],
+      paths: ['capability_memory'],
+      signals: { level: evidence.level },
+      scores: {},
+    });
+    items.push({
+      id: _itemId('capability_attempt', String(attempt.id)),
+      category: 'capability_attempt',
+      headline,
+      subhead,
+      evidence,
+      confidence: 1,
+      score: 1 + evidenceRank(evidence.level),
+      primary_refs: projectRef(attempt.project_id),
+      why_key,
+      created_at: createdAt,
+    });
+  }
+
+  // Shared playbooks that match what the member listed, strongest evidence
+  // first. Never the member's own packages or ones they already tried.
+  const suggestions = [];
+  for (const [packageId, { pkg, evidence }] of visiblePackages) {
+    if (evidence.permissionBasis !== 'shared_by_author') continue;
+    if (triedPackageIds.has(packageId)) continue;
+    const terms = _listedTermMatches(userProfile, [pkg.title, pkg.goal, pkg.summary].filter(Boolean).join(' '));
+    if (!terms.length) continue;
+    suggestions.push({ pkg, evidence, terms });
+  }
+  suggestions.sort((a, b) =>
+    evidenceRank(b.evidence.level) - evidenceRank(a.evidence.level)
+    || b.terms.length - a.terms.length
+    || String(a.pkg.title).localeCompare(String(b.pkg.title)));
+
+  for (const { pkg, evidence, terms } of suggestions) {
+    if (items.length >= maxItems) break;
+    const evidenceLabel = PACKAGE_EVIDENCE_LABEL[evidence.level] || PACKAGE_EVIDENCE_LABEL.declared;
+    const author = memberNames.get(String(pkg.creator_id)) || 'a member';
+    const why_key = registerWhy({
+      label: 'capability_package',
+      factors: [
+        `Matches what you listed: ${terms.join(', ')}`,
+        `Evidence: ${evidenceLabel} (about the playbook, not about any person)`,
+        `Shared with the community by ${author}`,
+        'Source: Capability Memory',
+      ],
+      keywords: terms.slice(0, 5),
+      paths: ['capability_memory'],
+      signals: { level: evidence.level },
+      scores: {},
+    });
+    items.push({
+      id: _itemId('capability_package', String(pkg.id)),
+      category: 'capability_package',
+      headline: `A shared playbook may help: "${_trunc(pkg.title, 50)}"`,
+      subhead: `${evidenceLabel} · Matches what you listed: ${terms.slice(0, 3).join(', ')}`,
+      evidence,
+      confidence: _clamp01(0.3 + evidenceRank(evidence.level) * 0.1),
+      score: evidenceRank(evidence.level) + Math.min(terms.length, 3) / 3,
+      primary_refs: projectRef(pkg.project_id),
+      why_key,
+      created_at: createdAt,
+    });
+  }
+  return items.slice(0, maxItems);
+}
+
+/**
+ * 4e) needs_and_offers — the member's own stated needs and offers, matched
+ * against things the brief already reads under their permissions:
+ *   seeking  -> members who list that skill (declared, not verified) and
+ *               shared playbooks (Capability Memory)
+ *   offering -> open projects and opportunities that list it as a need
+ * Only the member's own intents are used (get_my_community_intents); an
+ * intent's expiry is carried into the item and expired intents are dropped.
+ * A listed skill is a declaration, never presented as capability.
+ */
+const NEEDS_MATCH_NAMES = 2;
+
+function _listedPhrases(value) {
+  if (!value) return [];
+  const list = Array.isArray(value) ? value : String(value).split(/[,;|\n]+/);
+  return list.map(item => String(item || '').trim()).filter(Boolean);
+}
+
+// A phrase matches a subject when one's meaningful words all appear in the
+// other ("Product design" matches "product design", "UX and product design").
+function _phraseMatches(subjectTokens, phrase) {
+  const phraseTokens = _tokenize(phrase);
+  if (!subjectTokens.length || !phraseTokens.length) return false;
+  const words = new Set(phraseTokens);
+  const subject = new Set(subjectTokens);
+  return subjectTokens.every(token => words.has(token)) || phraseTokens.every(token => subject.has(token));
+}
+
+function _textContains(subjectTokens, text) {
+  if (!subjectTokens.length) return false;
+  const words = new Set(_tokenize(text));
+  return subjectTokens.every(token => words.has(token));
+}
+
+function _buildNeedsAndOffers({ userProfile, myIntents, community, projects, opportunities, capabilityPackages, memberships, now = new Date(), maxItems }) {
+  if (!userProfile?.id || !Array.isArray(myIntents) || !myIntents.length) return [];
+  const me = String(userProfile.id);
+  const myAuth = userProfile.user_id != null ? String(userProfile.user_id) : null;
+  const createdAt = new Date().toISOString();
+  const items = [];
+
+  for (const intent of myIntents) {
+    const evidence = communityIntentEvidence(intent, { viewerId: me, now });
+    if (!evidence) continue;
+    const label = String(intent.subject_label || '').trim();
+    const subjectTokens = _tokenize(label);
+    if (!subjectTokens.length) continue;
+    const matches = [];
+
+    if (intent.intent_type === 'seeking') {
+      for (const person of community || []) {
+        if (!person?.id || String(person.id) === me || (myAuth && String(person.user_id) === myAuth)) continue;
+        const skill = _listedPhrases(person.skills).find(phrase => _phraseMatches(subjectTokens, phrase));
+        if (!skill) continue;
+        matches.push({ type: 'person', id: String(person.id), label: person.name || 'A member', evidence: listedSkillEvidence(person, skill),
+          connected: !!memberships?.connectedCommunityIds?.has(String(person.id)) });
+      }
+      matches.sort((a, b) => Number(b.connected) - Number(a.connected) || a.label.localeCompare(b.label));
+      for (const pkg of capabilityPackages || []) {
+        const pkgEvidence = capabilityPackageEvidence(pkg, { viewerId: me });
+        if (!pkgEvidence || pkgEvidence.permissionBasis !== 'shared_by_author') continue;
+        if (!_textContains(subjectTokens, [pkg.title, pkg.goal, pkg.summary].filter(Boolean).join(' '))) continue;
+        matches.push({ type: 'capability_package', id: String(pkg.id), label: pkg.title, evidence: pkgEvidence });
+      }
+    } else {
+      for (const project of projects || []) {
+        if (!project?.id || !project.title || !_JOINABLE_PROJECT_STATUSES.has(project.status)) continue;
+        if (project.creator_id != null && String(project.creator_id) === me) continue;
+        if (memberships?.userProjectIds?.has(String(project.id))) continue;
+        const need = _listedPhrases(project.required_skills).find(phrase => _phraseMatches(subjectTokens, phrase))
+          || (_textContains(subjectTokens, [project.title, project.description].filter(Boolean).join(' ')) ? label : null);
+        if (!need) continue;
+        matches.push({ type: 'project', id: String(project.id), label: project.title, evidence: statedNeedEvidence(project, { table: 'projects', need }) });
+      }
+      for (const opp of opportunities || []) {
+        if (!opp?.id || !opp.title) continue;
+        if (opp.posted_by != null && String(opp.posted_by) === me) continue;
+        if (opp.organization_id && memberships?.userManagedOrgIds?.has(String(opp.organization_id))) continue;
+        const need = _listedPhrases(opp.skills).find(phrase => _phraseMatches(subjectTokens, phrase))
+          || (_textContains(subjectTokens, [opp.title, opp.description].filter(Boolean).join(' ')) ? label : null);
+        if (!need) continue;
+        matches.push({ type: 'opportunity', id: String(opp.id), label: opp.title, evidence: statedNeedEvidence(opp, { table: 'opportunities', need }) });
+      }
+    }
+    if (!matches.length) continue;
+
+    const people = matches.filter(m => m.type === 'person');
+    const parts = [];
+    if (people.length) {
+      const names = people.slice(0, NEEDS_MATCH_NAMES).map(m => m.label);
+      const more = people.length - names.length;
+      parts.push(`${names.join(', ')}${more > 0 ? ` and ${more} more` : ''} list${people.length === 1 ? 's' : ''} it as a skill (not verified)`);
+    }
+    const pkg = matches.find(m => m.type === 'capability_package');
+    if (pkg) parts.push(`Shared playbook: "${_trunc(pkg.label, 40)}" (${PACKAGE_EVIDENCE_LABEL[pkg.evidence.level] || PACKAGE_EVIDENCE_LABEL.declared})`);
+    const project = matches.find(m => m.type === 'project');
+    if (project) parts.push(`Project that lists it: "${_trunc(project.label, 40)}"`);
+    const opp = matches.find(m => m.type === 'opportunity');
+    if (opp) parts.push(`Open opportunity: "${_trunc(opp.label, 40)}"`);
+    if (evidence.expiresAt) parts.push(`Your ${intent.intent_type === 'seeking' ? 'request' : 'offer'} is open until ${String(evidence.expiresAt).slice(0, 10)}`);
+
+    const top = matches.find(m => m.type === 'person' || m.type === 'project' || m.type === 'opportunity');
+    const why_key = registerWhy({
+      label: intent.intent_type === 'seeking' ? 'stated_need' : 'stated_offer',
+      factors: [
+        `You said: ${intent.intent_type === 'seeking' ? 'looking for' : 'can help with'} ${label}`,
+        ...matches.slice(0, 4).map(m => `${m.label}: ${m.evidence.kind.replace(/_/g, ' ')} (${m.evidence.level.replace(/_/g, ' ')})`),
+        'Uses only your own request or offer; others’ requests are not read',
+        evidence.expiresAt ? `Expires: ${evidence.expiresAt}` : 'No expiry set',
+      ],
+      keywords: subjectTokens.slice(0, 5),
+      paths: ['community_intents'],
+      signals: { matches: matches.length },
+      scores: {},
+    });
+    items.push({
+      id: _itemId(evidence.kind, String(intent.id)),
+      category: evidence.kind,
+      headline: intent.intent_type === 'seeking' ? `You're looking for ${_trunc(label, 50)}.` : `You offered to help with ${_trunc(label, 45)}.`,
+      subhead: parts.slice(0, 2).join(' · '),
+      evidence,
+      matches: matches.slice(0, 6).map(({ type, id, label: matchLabel, evidence: matchEvidence }) => ({ type, id, label: matchLabel, evidence: matchEvidence })),
+      expires_at: evidence.expiresAt,
+      confidence: 0.5,
+      score: matches.length,
+      primary_refs: top ? [{ nodeType: top.type, nodeId: top.id, label: top.label }] : [],
+      why_key,
+      created_at: createdAt,
+    });
+  }
+  return items.sort((a, b) => b.score - a.score).slice(0, maxItems);
+}
+
+/**
+ * 4f) completed_work — work the member's projects marked done.
+ *   - an open Capability Memory attempt whose tasks are all done: a prompt
+ *     to record how it went (closing the loop the attempt started)
+ *   - per project, tasks assigned to the member and marked done in the last
+ *     COMPLETED_WORK_WINDOW_DAYS days
+ * Source: project_tasks only (completed_at is set by the database). A
+ * completed task is "completed" evidence recorded by the team, never a
+ * verified contribution; activity_log is never used.
+ */
+const COMPLETED_WORK_WINDOW_DAYS = 30;
+
+function _buildCompletedWork({ userProfile, myCompletedTasks, attemptTasks, capabilityAttempts, capabilityPackages, projects, maxItems }) {
+  if (!userProfile?.id) return [];
+  const me = String(userProfile.id);
+  const projectTitles = new Map((projects || []).filter(project => project?.id).map(project => [String(project.id), project.title || null]));
+  const createdAt = new Date().toISOString();
+  const items = [];
+
+  // 1. Attempts ready for an outcome.
+  const packageTitles = new Map();
+  for (const pkg of capabilityPackages || []) {
+    if (capabilityPackageEvidence(pkg, { viewerId: me })) packageTitles.set(String(pkg.id), pkg.title);
+  }
+  const seenPackages = new Set();
+  for (const attempt of capabilityAttempts || []) {
+    const evidence = capabilityAttemptEvidence(attempt, { viewerId: me });
+    if (!evidence) continue;
+    if (attempt.outcome_status !== 'planned' && attempt.outcome_status !== 'in_progress') continue;
+    if (!_attemptTasksAllDone(attempt, attemptTasks)) continue;
+    const taskIds = attempt.task_ids.map(String);
+    const packageId = String(attempt.capability_id);
+    const title = packageTitles.get(packageId);
+    if (!title || seenPackages.has(packageId)) continue;
+    seenPackages.add(packageId);
+    const why_key = registerWhy({
+      label: 'capability_attempt_ready',
+      factors: [
+        `All ${taskIds.length} task${taskIds.length === 1 ? '' : 's'} from this attempt are marked done on the project`,
+        'Your attempt is still open in Capability Memory (self-reported)',
+        'Recording the outcome is how a playbook gains evidence',
+      ],
+      keywords: [],
+      paths: ['capability_memory', 'project_tasks'],
+      signals: { tasks: taskIds.length },
+      scores: {},
+    });
+    items.push({
+      id: _itemId('capability_attempt_ready', String(attempt.id)),
+      category: 'capability_attempt_ready',
+      headline: `Every task from "${_trunc(title, 45)}" is done. Record how it went.`,
+      subhead: `${taskIds.length} task${taskIds.length === 1 ? '' : 's'} marked done · your result stays self-reported until the playbook's author verifies it`,
+      evidence,
+      confidence: 1,
+      score: 10,
+      primary_refs: attempt.project_id ? [{ nodeType: 'project', nodeId: String(attempt.project_id), label: projectTitles.get(String(attempt.project_id)) || null }] : [],
+      why_key,
+      created_at: createdAt,
+    });
+  }
+
+  // 2. Completed tasks assigned to the member, grouped by project.
+  const byProject = new Map();
+  for (const task of myCompletedTasks || []) {
+    const evidence = completedTaskEvidence(task, { viewerId: me });
+    if (!evidence || task.project_id == null) continue;
+    const key = String(task.project_id);
+    if (!byProject.has(key)) byProject.set(key, []);
+    byProject.get(key).push({ task, evidence });
+  }
+  const groups = [...byProject.entries()]
+    .map(([projectId, rows]) => ({ projectId, rows: rows.sort((a, b) => String(b.task.completed_at).localeCompare(String(a.task.completed_at))) }))
+    .sort((a, b) => b.rows.length - a.rows.length || String(b.rows[0].task.completed_at).localeCompare(String(a.rows[0].task.completed_at)));
+  for (const { projectId, rows } of groups) {
+    const projectTitle = projectTitles.get(projectId);
+    const count = rows.length;
+    const where = projectTitle ? `on "${_trunc(projectTitle, 45)}"` : 'on a project';
+    const why_key = registerWhy({
+      label: 'completed_work',
+      factors: [
+        `${count} task${count === 1 ? '' : 's'} assigned to you marked done in the last ${COMPLETED_WORK_WINDOW_DAYS} days`,
+        'Source: the project’s task list (completion time set by the database)',
+        'Any project team member can mark a task done, so this is not independent verification',
+        'Visible to the project team',
+      ],
+      keywords: [],
+      paths: ['project_tasks'],
+      signals: { completed: count },
+      scores: {},
+    });
+    items.push({
+      id: _itemId('completed_work', projectId),
+      category: 'completed_work',
+      headline: `You finished ${count} task${count === 1 ? '' : 's'} ${where} in the last ${COMPLETED_WORK_WINDOW_DAYS} days.`,
+      subhead: `Latest: "${_trunc(rows[0].task.title || 'a task', 50)}" · marked done on the project's task list`,
+      evidence: rows[0].evidence,
+      supporting_evidence: rows.slice(1, 10).map(row => row.evidence),
+      confidence: 1,
+      score: count,
+      primary_refs: [{ nodeType: 'project', nodeId: projectId, label: projectTitle || null }],
+      why_key,
+      created_at: createdAt,
+    });
+  }
+  return items.slice(0, maxItems);
+}
+
+/**
+ * 4g) collaboration — the member's own HPOE collaborations (pair-private),
+ * one item per collaboration at its current stage, each with the one next
+ * step and an action that opens that collaboration on Home:
+ *   invited (incoming)            -> review the invitation
+ *   accepted                      -> record that you started
+ *   started, you have not confirmed -> confirm the first action
+ *   started, you confirmed         -> waiting for your collaborator
+ *   both confirmed, no outcome     -> record what came out of it
+ *   outcome proposed by the other  -> confirm the outcome
+ *   outcome proposed by you        -> waiting for your collaborator
+ *   outcome confirmed by both      -> done (bilateral confirmation)
+ * Built only from the consent-checked HPOE functions (see _fetchHpoe).
+ * Never aggregated, never in the community summary, never about anyone
+ * other than the member and their collaborator; outcome descriptions are
+ * never copied into the brief.
+ */
+function _hpoeRecipeTitle(key) {
+  const title = typeof window !== 'undefined' ? window.HPOECollaboration?.recipeTitle?.(key) : null;
+  return title || 'a collaboration idea';
+}
+
+// The outcome to act on for one collaboration: a confirmed one, else the
+// first proposal.
+function _hpoeOutcomeFor(outcomes, collaborationId) {
+  const rows = (outcomes || []).filter(outcome => outcome?.proposal_id && String(outcome.collaboration_id) === String(collaborationId));
+  return rows.find(outcome => outcome.confirmed === true) || rows[0] || null;
+}
+
+function _buildCollaboration({ userProfile, hpoe, community, maxItems }) {
+  if (!userProfile?.id || !hpoe?.status?.enrolled) return [];
+  const me = String(userProfile.id);
+  const canAct = hpoe.status.eligible === true;
+  const outcomesEnabled = hpoe.outcomesEnabled === true;
+  const names = new Map((community || []).filter(person => person?.id).map(person => [String(person.id), person.name]));
+  const createdAt = new Date().toISOString();
+  const items = [];
+  const why = (factors, level) => registerWhy({
+    label: 'collaboration',
+    factors: [...factors, 'Source: your voluntary collaboration (HPOE pilot)', 'Visible only to you and your collaborator'],
+    keywords: [],
+    paths: ['hpoe'],
+    signals: { level },
+    scores: {},
+  });
+  // focus: which existing control the collaboration panel focuses: 'propose'
+  // (the outcome description), 'confirm' (Confirm outcome) or 'reuse' (Report
+  // reuse). Without it, the collaboration's heading.
+  const open = (row, label, focus = null) => (canAct ? { type: 'hpoe_open', collaborationId: String(row.id), label, ...(focus ? { focus } : {}) } : null);
+
+  for (const row of hpoe.collaborations || []) {
+    if (!row?.id) continue;
+    const title = _trunc(_hpoeRecipeTitle(row.recipe), 45);
+    const peerName = row.peer_profile_id != null ? names.get(String(row.peer_profile_id)) || null : null;
+    const withPeer = peerName ? `With ${peerName} · ` : '';
+    const refs = row.peer_profile_id != null ? [{ nodeType: 'person', nodeId: String(row.peer_profile_id), label: peerName }] : [];
+    const push = (stage, fields) => items.push({
+      id: _itemId(`collaboration_${stage}`, String(row.id)),
+      category: `collaboration_${stage}`,
+      stage,
+      collaboration_id: String(row.id),
+      confidence: 1,
+      created_at: createdAt,
+      ...fields,
+    });
+
+    if (row.phase === 'invited') {
+      if (row.incoming !== true) continue; // your own sent invitation needs nothing from you
+      push('invitation', {
+        headline: `A connection invited you to explore "${title}".`,
+        subhead: 'Review it to accept or decline · accepting opens contact with them',
+        evidence: null,
+        provenance: { source: 'hpoe', sourceTable: 'hpoe_collaboration', sourceId: String(row.id), permissionBasis: 'hpoe_pilot_opt_in', visibility: 'you_and_collaborator', expiresAt: null },
+        action: open(row, 'Review invitation'),
+        score: 6,
+        primary_refs: [], // nobody is named before the invitation is accepted
+        why_key: why(['You were invited by a connection who also opted in'], null),
+      });
+      continue;
+    }
+
+    const evidence = hpoeCollaborationEvidence(row, { viewerId: me });
+    if (!evidence) continue; // declined or unknown stages need nothing
+
+    if (row.phase === 'accepted') {
+      push('start', {
+        headline: `You both agreed to explore "${title}". When you begin, record that you started.`,
+        subhead: `${withPeer}agreed, not started yet`,
+        evidence,
+        action: open(row, 'Record that we started'),
+        score: 5,
+        primary_refs: refs,
+        why_key: why(['You and your collaborator both accepted', 'Nobody has recorded starting yet'], evidence.level),
+      });
+    } else if (row.phase === 'started' && row.jointly_confirmed !== true && row.own_confirmed !== true) {
+      push('confirm', {
+        headline: `When the first action of "${title}" is done, confirm it.`,
+        subhead: `${withPeer}it counts once you both confirm`,
+        evidence,
+        action: open(row, 'Confirm the first action'),
+        score: 4,
+        primary_refs: refs,
+        why_key: why(['You both started this collaboration', 'You have not confirmed the first action yet'], evidence.level),
+      });
+    } else if (row.phase === 'started' && row.jointly_confirmed !== true) {
+      push('waiting', {
+        headline: `You confirmed the first action of "${title}".`,
+        subhead: `${withPeer}waiting for ${peerName || 'your collaborator'} to confirm too`,
+        evidence,
+        action: null,
+        score: 1,
+        primary_refs: refs,
+        why_key: why(['You confirmed the first action', 'Your collaborator has not confirmed yet'], evidence.level),
+      });
+    } else if (row.jointly_confirmed === true) {
+      const outcome = outcomesEnabled ? _hpoeOutcomeFor(hpoe.outcomes, row.id) : null;
+      const outcomeEvidence = outcome ? hpoeOutcomeEvidence(outcome, { viewerId: me }) : null;
+      const both = `You${peerName ? ` and ${peerName}` : ' and your collaborator'} both confirmed the first action of "${_trunc(title, 40)}".`;
+      const base = { evidence, primary_refs: refs, supporting_evidence: outcomeEvidence ? [outcomeEvidence] : [] };
+      if (outcomesEnabled && !outcome) {
+        push('outcome', {
+          ...base,
+          headline: both,
+          subhead: 'Next: record what came out of it, a reusable asset or a capability you practiced',
+          action: open(row, 'Record what came out of it', 'propose'),
+          score: 3,
+          why_key: why(['Each of you confirmed the first action separately', 'No outcome has been recorded yet'], evidence.level),
+        });
+      } else if (outcome && outcome.confirmed !== true && outcome.own_proposal !== true) {
+        push('outcome_confirm', {
+          ...base,
+          headline: `${peerName || 'Your collaborator'} proposed an outcome of "${_trunc(title, 40)}". Confirm it if you agree.`,
+          subhead: 'An outcome counts once you both confirm it',
+          action: open(row, 'Review the outcome', 'confirm'),
+          // Someone is waiting on you: ranked just after an invitation and
+          // above your own next steps, so the section's cap keeps it.
+          score: 5.5,
+          why_key: why(['Your collaborator proposed a reusable outcome', 'You have not confirmed it yet'], outcomeEvidence?.level || evidence.level),
+        });
+      } else if (outcome && outcome.confirmed !== true) {
+        push('outcome_waiting', {
+          ...base,
+          headline: `You proposed an outcome of "${_trunc(title, 40)}".`,
+          subhead: `Waiting for ${peerName || 'your collaborator'} to confirm it`,
+          action: null,
+          score: 1,
+          why_key: why(['You proposed a reusable outcome', 'Your collaborator has not confirmed it yet'], outcomeEvidence?.level || evidence.level),
+        });
+      } else if (outcome && outcome.own_reuse !== true) {
+        // Confirmed by both: each of you reports reusing it, separately.
+        push('reuse', {
+          ...base,
+          headline: `You${peerName ? ` and ${peerName}` : ' and your collaborator'} confirmed an outcome of "${_trunc(title, 40)}".`,
+          subhead: `Confirmed outcome: ${String(outcome.kind || 'recorded').replace(/_/g, ' ')} · report it when you use it in a follow-up`,
+          action: open(row, 'Report that you reused it', 'reuse'),
+          score: 0.8,
+          why_key: why(['You both confirmed this outcome', 'You have not reported reusing it yet'], outcomeEvidence?.level || evidence.level),
+        });
+      } else if (outcome && outcome.joint_reuse !== true) {
+        push('reuse_waiting', {
+          ...base,
+          headline: `You reported reusing the outcome of "${_trunc(title, 40)}".`,
+          subhead: `Waiting for ${peerName || 'your collaborator'} to report reusing it too`,
+          action: null,
+          score: 0.6,
+          why_key: why(['You both confirmed this outcome', 'You reported reusing it'], outcomeEvidence?.level || evidence.level),
+        });
+      } else {
+        push('confirmed', {
+          ...base,
+          headline: both,
+          subhead: outcome
+            ? `Confirmed outcome: ${String(outcome.kind || 'recorded').replace(/_/g, ' ')} · both reported reusing it`
+            : 'Confirmed by both of you',
+          action: null,
+          score: 0.5,
+          why_key: why(['Each of you confirmed the first action separately', outcome ? 'You both confirmed a reusable outcome' : null].filter(Boolean), evidence.level),
+        });
+      }
+    }
+  }
+  return items.sort((a, b) => b.score - a.score).slice(0, maxItems);
 }
 
 /**
@@ -1553,7 +2253,7 @@ function _buildCommunityOpen({ userProfile, projects, opportunities, organizatio
     .map(project => ({
       id: String(project.id),
       title: project.title,
-      needs: (Array.isArray(project.required_skills) ? project.required_skills : []).map(skill => String(skill).trim()).filter(Boolean).slice(0, 3),
+      needs: _listedNeeds(project.required_skills),
       about: _communityAbout(project.description, project.title),
       // The people on it: its creator and accepted members (a pending
       // request is not), from the membership rows the brief already read.
@@ -1574,7 +2274,7 @@ function _buildCommunityOpen({ userProfile, projects, opportunities, organizatio
       deadline: opp.application_deadline || null,
       about: _communityAbout(opp.description, opp.title),
       kind: opp.opportunity_type ? String(opp.opportunity_type).trim() || null : null,
-      needs: (Array.isArray(opp.skills) ? opp.skills : []).map(skill => String(skill).trim()).filter(Boolean).slice(0, 3),
+      needs: _listedNeeds(opp.skills),
     }));
 
   // Distinct members per skill, the member themselves not counted.
@@ -1673,6 +2373,8 @@ function _buildOpportunitiesForYou({ userProfile, opportunities, opportunityInte
       id: _itemId('opportunity', String(opp.id)),
       category: 'opportunity',
       invitation_reason: _opportunityInvitationReason({ opp, orgLabel, matchedKeywords, memberships }),
+      // What the opportunity lists as needed, as the community list gives it.
+      needs: _listedNeeds(opp.skills),
       available_until: opp.application_deadline || null,
       headline: hasSkillEvidence
         ? `"${_trunc(label, 55)}" matches your skills: ${matchedKeywords.slice(0, 3).join(', ')}.`
@@ -1807,7 +2509,7 @@ export async function generateDailyBrief({
   if (debug) console.log('[IE] Community id:', communityId);
 
   if (debug) console.log('[IE] Fetching core graph…');
-  const graph = await _fetchCoreGraph(supabase, { communityId, windowDays, now, debug });
+  const graph = await _fetchCoreGraph(supabase, { communityId, userAuthId, windowDays, now, debug });
 
   // Build supporting data structures
   const memberships = _buildMembershipMaps({
@@ -1850,6 +2552,12 @@ export async function generateDailyBrief({
     dailySuggestions: graph.dailySuggestions,
     nearifyEventPresence: graph.nearifyEventPresence,
     opportunityInterests: graph.opportunityInterests,
+    capabilityPackages: graph.capabilityPackages,
+    capabilityAttempts: graph.capabilityAttempts,
+    myIntents:       graph.myIntents,
+    myCompletedTasks: graph.myCompletedTasks,
+    attemptTasks:    graph.attemptTasks,
+    hpoe:            graph.hpoe,
     memberships,
     activityHitMap,
     now,
@@ -1864,6 +2572,10 @@ export async function generateDailyBrief({
     people_worth_knowing:       _buildPeopleWorthKnowing(sectionCtx),
     opportunities_for_you:      _buildOpportunitiesForYou(sectionCtx),
     projects_for_you:           _buildProjectsForYou(sectionCtx),
+    capability_evidence:        _buildCapabilityEvidence(sectionCtx),
+    needs_and_offers:           _buildNeedsAndOffers(sectionCtx),
+    completed_work:             _buildCompletedWork(sectionCtx),
+    collaboration:              _buildCollaboration(sectionCtx),
   };
 
   const elapsed = Date.now() - t0;
@@ -1907,3 +2619,5 @@ export { _buildPeopleWorthKnowing as __testBuildPeopleWorthKnowing };
 export { _buildProjectsForYou as __testBuildProjectsForYou, _buildOpportunitiesForYou as __testBuildOpportunitiesForYou, _buildMembershipMaps as __testBuildMembershipMaps };
 // Test-only export of Home's "Happening in the community" builder.
 export { _buildCommunityOpen as __testBuildCommunityOpen, COMMUNITY_SKILL_MIN_MEMBERS };
+// Test-only export of the Capability Memory evidence builder.
+export { _buildCapabilityEvidence as __testBuildCapabilityEvidence, _buildNeedsAndOffers as __testBuildNeedsAndOffers, _buildCompletedWork as __testBuildCompletedWork, _buildCollaboration as __testBuildCollaboration };
