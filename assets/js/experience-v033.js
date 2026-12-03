@@ -775,6 +775,7 @@
     window.visualViewport?.addEventListener('scroll', onViewport);
     measure();
     schedule();
+    document.dispatchEvent(new CustomEvent('experience-presentation-change', { detail: { on: true } }));
   }
 
   function stop() {
@@ -800,6 +801,7 @@
     document.querySelectorAll('.xp-rel').forEach(el => { el.classList.remove('xp-rel'); delete el.dataset.rel; });
     root.style.removeProperty('--xp-desktop-nav-w');
     photoGen += 1; photoQuery = null; photoRetryAt = 0; photoCache.clear(); navShown = null;
+    queueMicrotask(() => document.dispatchEvent(new CustomEvent('experience-presentation-change', { detail: { on: false } })));
     document.querySelectorAll('[data-xp-limited]').forEach(el => { el.classList.remove('xp-limited', 'xp-open'); delete el.dataset.xpLimited; });
     document.querySelectorAll('.xp-way-promoted').forEach(el => el.classList.remove('xp-way-promoted'));
     document.querySelectorAll('[data-xp-level]').forEach(el => { el.removeAttribute('aria-level'); delete el.dataset.xpLevel; });
