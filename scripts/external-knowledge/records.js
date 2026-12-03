@@ -155,13 +155,32 @@ function describingText(about) {
   return String(about || '').trim().split(/\n\s*\n/)[0] || '';
 }
 
-function fromDevpostRow(row, { gallery = 'CharlestonHacks Devpost' } = {}) {
+// The section that says what the project does (not why): "what it does",
+// overview, the problem. Empty when the text has no such heading.
+function describingSection(aboutText) {
+  let current = null;
+  for (const line of String(aboutText || '').replace(/\r\n?/g, '\n').split('\n')) {
+    const title = heading(line);
+    if (title !== null) {
+      if (current && current.lines.join('').trim()) return current.lines.join('\n').trim();
+      const name = title.replace(/^(the )?problem .*/i, 'problem');
+      current = KEEP_SECTION.test(name) && !/inspiration|why|impact/i.test(name) ? { lines: [] } : null;
+    } else if (current) current.lines.push(line);
+  }
+  return current ? current.lines.join('\n').trim() : '';
+}
+
+function fromDevpostRow(row, { gallery = null } = {}) {
   if (!row || typeof row !== 'object' || !devpostVisible(row)) return null;
   const title = scrubContacts(plain(pick(row, DEVPOST_COLUMNS.title), 120));
   const url = canonicalDevpostUrl(pick(row, DEVPOST_COLUMNS.url));
   const tagline = scrubContacts(plain(pick(row, DEVPOST_COLUMNS.tagline), 200));
   const about = scrubContacts(plain(describingText(pick(row, DEVPOST_COLUMNS.about)), 700));
-  const summary = tagline || plain(about, 320);
+  // The summary is what the project does: the first describing section only.
+  // Inspiration and impact stories (where teammates' names and personal
+  // stories tend to be) stay in the longer detail, which is shown only when
+  // separately authorized.
+  const summary = tagline || plain(scrubContacts(plain(describingSection(pick(row, DEVPOST_COLUMNS.about)), 700)) || about, 320);
   if (!title || !url || !summary) return null;
   const builtWith = [...new Set(String(pick(row, DEVPOST_COLUMNS.builtWith) || '').split(/[,;\n]/)
     .map(item => plain(item, 40).toLowerCase()).filter(item => item && /^[a-z0-9][a-z0-9 .+#/-]*$/.test(item) && scrubContacts(item) === item && !item.includes('/')))].slice(0, 12);
@@ -173,7 +192,8 @@ function fromDevpostRow(row, { gallery = 'CharlestonHacks Devpost' } = {}) {
     summary,
     detail: about && about !== summary ? about : '',
     builtWith,
-    source: { name: gallery, url },
+    // Each project names its own hackathon (from its gallery host).
+    source: { name: gallery || shared.galleryName(url) || 'CharlestonHacks Devpost', url },
     facts: { submittedAt: Number.isFinite(submitted) ? new Date(submitted).toISOString() : null },
   });
 }

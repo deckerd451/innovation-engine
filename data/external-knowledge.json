@@ -1,0 +1,497 @@
+{
+  "schemaVersion": 1,
+  "publishedAt": "2026-12-03T12:11:18.562Z",
+  "authorization": {
+    "source": "CharlestonHacks Devpost galleries (Innovation Engine 2025, HarborHack 2026)",
+    "authorizedBy": "Doug Hamilton",
+    "authorizedAt": "2026-12-03",
+    "basis": "Public Devpost gallery submissions to CharlestonHacks-run hackathons, shown with a link back to each project page.",
+    "scope": "production"
+  },
+  "records": [
+    {
+      "id": "devpost:https://innovation-engine.devpost.com/submissions/681322-sc-innovation-hub",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "Innovation Engine hackathon 2025 (CharlestonHacks)",
+        "url": "https://innovation-engine.devpost.com/submissions/681322-sc-innovation-hub"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2025-06-01T22:53:43.000Z"
+      },
+      "title": "SC Innovation Hub",
+      "summary": "We built SC Innovation Hub as a digital platform that unites South Carolina’s tech, AI, cyber, and innovation communities in one centralized, searchable, and scalable hub. The goal is to connect people to opportunities, highlight companies doing incredible work in the community.",
+      "detail": "",
+      "builtWith": [
+        "react",
+        "next.js",
+        "tailwind",
+        "css",
+        "api",
+        "routes",
+        "node.js",
+        "zod",
+        "postgresql",
+        "prisma",
+        "orm",
+        "nextauth"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": true
+      }
+    },
+    {
+      "id": "devpost:https://innovation-engine.devpost.com/submissions/691078-innovation-engine",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "Innovation Engine hackathon 2025 (CharlestonHacks)",
+        "url": "https://innovation-engine.devpost.com/submissions/691078-innovation-engine"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2025-06-05T20:32:11.000Z"
+      },
+      "title": "Innovation Engine",
+      "summary": "Connects startups with stakeholders and resources using AI-powered matching to help them grow. There are two separate onboarding paths / login journeys, as a startup and as a stakeholder. On the startup portion of the app, there is an AI powered bot that can serve as a virtual concierge to answer questions and steer…",
+      "detail": "",
+      "builtWith": [
+        "typescript",
+        "node.js",
+        "botpress",
+        "clerk",
+        "vercel"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": false
+      },
+      "contextReason": "Shares the name of the Innovation Engine platform: shown as context, never as a competing recommendation"
+    },
+    {
+      "id": "devpost:https://innovation-engine.devpost.com/submissions/719893-build-carolina-graduate-showcase",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "Innovation Engine hackathon 2025 (CharlestonHacks)",
+        "url": "https://innovation-engine.devpost.com/submissions/719893-build-carolina-graduate-showcase"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2025-06-23T21:59:23.000Z"
+      },
+      "title": "Build Carolina Graduate Showcase",
+      "summary": "GradShowcase is a platform designed to bridge the gap between recent graduates and potential employers. The problem we aimed to solve is the difficulty new grads often face when trying to display their work in a professional, searchable way. Our solution is an interactive showcase platform that allows graduates to…",
+      "detail": "",
+      "builtWith": [
+        "html",
+        "css",
+        "tailwind",
+        "typescript",
+        "javascript",
+        "firebase",
+        "node.js",
+        "github",
+        "figma"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": true
+      }
+    },
+    {
+      "id": "devpost:https://innovation-engine.devpost.com/submissions/720674-volunteerfinder-charleston-parks-conservancy",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "Innovation Engine hackathon 2025 (CharlestonHacks)",
+        "url": "https://innovation-engine.devpost.com/submissions/720674-volunteerfinder-charleston-parks-conservancy"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2025-06-24T13:10:20.000Z"
+      },
+      "title": "VolunteerFinder (Charleston Parks Conservancy)",
+      "summary": "VolunteerFinder allows administrators from the Charleston Parks Conservancy to easily identify and contact local organizations that can provide resources in the form of project volunteers. It automates data collection (free text → keyword → Google Places scrape → website identification → website scraping → volunteer…",
+      "detail": "",
+      "builtWith": [
+        "railway",
+        "replit",
+        "claude",
+        "python",
+        "javascript",
+        "html",
+        "css",
+        "openai",
+        "sqlite",
+        "chromadb"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": true
+      }
+    },
+    {
+      "id": "devpost:https://innovation-engine.devpost.com/submissions/726550-social-connection-web-app",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "Innovation Engine hackathon 2025 (CharlestonHacks)",
+        "url": "https://innovation-engine.devpost.com/submissions/726550-social-connection-web-app"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2025-06-27T23:30:38.000Z"
+      },
+      "title": "Social Connection web app",
+      "summary": "\"Imagine if your neighborhood was as connected as your online world. Our project, [App Name], is a hyper-local social media platform designed to bring communities closer together. Whether you're looking to find a jogging buddy, or discover events around the corner — our app makes it easy to connect with people nearby…",
+      "detail": "",
+      "builtWith": [
+        "python",
+        "react",
+        "hibernate",
+        "h2"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": true
+      }
+    },
+    {
+      "id": "devpost:https://harborhack-2026.devpost.com/submissions/1258634-milly-bays",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "HarborHack 2026 (CharlestonHacks)",
+        "url": "https://harborhack-2026.devpost.com/submissions/1258634-milly-bays"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2026-10-23T23:17:00.000Z"
+      },
+      "title": "Milly Bays",
+      "summary": "When someone uploads an image to our site, an agent calculates a price for the item and then generates a Billy Mays style advertisement for the item.",
+      "detail": "",
+      "builtWith": [
+        "python"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": true
+      }
+    },
+    {
+      "id": "devpost:https://harborhack-2026.devpost.com/submissions/1258635-disastermaps",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "HarborHack 2026 (CharlestonHacks)",
+        "url": "https://harborhack-2026.devpost.com/submissions/1258635-disastermaps"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2026-10-23T23:17:12.000Z"
+      },
+      "title": "DisasterMaps",
+      "summary": "DisasterMaps is an AI-powered disaster response platform that connects communities, emergency responders, and relief organizations through a single real-time coordination network. Using agentic AI, DisasterMaps identifies hazards, tracks shelter needs, inventories donated supplies through image recognition, and…",
+      "detail": "",
+      "builtWith": [
+        "flask",
+        "gemini",
+        "claude",
+        "codex",
+        "psycopg",
+        "server-sent-events",
+        "gunicorn",
+        "gevent",
+        "docker",
+        "digitalocean",
+        "cloudflare",
+        "github"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": true
+      }
+    },
+    {
+      "id": "devpost:https://harborhack-2026.devpost.com/submissions/1258636-kinetech-ai",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "HarborHack 2026 (CharlestonHacks)",
+        "url": "https://harborhack-2026.devpost.com/submissions/1258636-kinetech-ai"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2026-10-23T23:17:38.000Z"
+      },
+      "title": "Kinetech AI",
+      "summary": "Throwing-arm overuse is one of the most common problems in youth and amateur baseball. The tools that actually measure pitching mechanics are motion-capture labs that cost hundreds of thousands of dollars, or phone apps that print a single black-box \"score\" with no evidence behind it. Most coaches, parents and…",
+      "detail": "",
+      "builtWith": [
+        "nextjs",
+        "typescript",
+        "postgresql",
+        "mediapipe",
+        "opencv",
+        "ffmpeg",
+        "vercel",
+        "fly.io",
+        "mux",
+        "elevenlabs",
+        "openai",
+        "three.js"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": true
+      }
+    },
+    {
+      "id": "devpost:https://harborhack-2026.devpost.com/submissions/1258668-hydra",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "HarborHack 2026 (CharlestonHacks)",
+        "url": "https://harborhack-2026.devpost.com/submissions/1258668-hydra"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2026-10-24T00:36:47.000Z"
+      },
+      "title": "Hydra",
+      "summary": "Hydra is a macOS app that puts those sessions on a Kanban board. Each card is a live Claude Code session in its own git worktree. You work one card at a time in the cockpit. Its headline shows the goal, the progress, and Claude's last message. When you answer or approve, Hydra moves you to the next session that needs…",
+      "detail": "",
+      "builtWith": [
+        "electron",
+        "node.js",
+        "claude"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": true
+      }
+    },
+    {
+      "id": "devpost:https://harborhack-2026.devpost.com/submissions/1259959-positive-pairry",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "HarborHack 2026 (CharlestonHacks)",
+        "url": "https://harborhack-2026.devpost.com/submissions/1259959-positive-pairry"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2026-10-24T14:46:33.000Z"
+      },
+      "title": "Positive pAIrry",
+      "summary": "Desktop app that takes in incoming audio, detects negative or toxic words and phrases, and automatically formulates a response on your behalf.",
+      "detail": "",
+      "builtWith": [
+        "grok",
+        "deepspace",
+        "elevenlabs",
+        "electron",
+        "auth0",
+        "amazon-web-services",
+        "figma",
+        "gemini",
+        "bedrock",
+        "toxic-bert"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": true
+      }
+    },
+    {
+      "id": "devpost:https://harborhack-2026.devpost.com/submissions/1263820-unclaimed-ai",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "HarborHack 2026 (CharlestonHacks)",
+        "url": "https://harborhack-2026.devpost.com/submissions/1263820-unclaimed-ai"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2026-10-25T16:04:30.000Z"
+      },
+      "title": "Unclaimed.ai",
+      "summary": "Enter your name and Found Money searches all 50 state unclaimed property sites at once. It then highlights every name variation that could be yours (nicknames, middle initials, last-name-first, maiden names) and scores each match HIGH, MEDIUM or LOW based on name and location. Every result links straight to the…",
+      "detail": "",
+      "builtWith": [
+        "replit",
+        "elevenlabs",
+        "claudecode",
+        "cursor",
+        "playwright"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": true
+      }
+    },
+    {
+      "id": "devpost:https://harborhack-2026.devpost.com/submissions/1263865-kite",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "HarborHack 2026 (CharlestonHacks)",
+        "url": "https://harborhack-2026.devpost.com/submissions/1263865-kite"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2026-10-25T16:17:17.000Z"
+      },
+      "title": "Kite",
+      "summary": "Kite is one AI companion that follows a kid from 1st to 12th grade. One brain serves four screens: Kite OS, a full-screen shell for the school Chromebook. Kite is one app next to Classroom, Quizzes, Calendar, Story time, and My creations, and Ask Kite sits in the dock on every screen. Hold the diamond and talk. A…",
+      "detail": "",
+      "builtWith": [
+        "python",
+        "azure",
+        "elevenlabs",
+        "claude",
+        "typescript",
+        "docker",
+        "microsoft-decision-1"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": true
+      }
+    },
+    {
+      "id": "devpost:https://harborhack-2026.devpost.com/submissions/1263971-second-seating",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "HarborHack 2026 (CharlestonHacks)",
+        "url": "https://harborhack-2026.devpost.com/submissions/1263971-second-seating"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2026-10-25T16:55:40.000Z"
+      },
+      "title": "Second Seating",
+      "summary": "Second Seating is a free, phone-first web app for three people: - Donors post tonight's surplus in two screens, tapping dishes from their own menu. The app suggests a category and allergens; the donor confirms each one. They can follow the offer to the door. - Pantries see what they still need this week, with the…",
+      "detail": "",
+      "builtWith": [
+        "next.js",
+        "react",
+        "typescript",
+        "supabase",
+        "postgresql",
+        "vercel",
+        "google-maps",
+        "tailwindcss",
+        "zod",
+        "vitest",
+        "python"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": true
+      }
+    },
+    {
+      "id": "devpost:https://harborhack-2026.devpost.com/submissions/1264235-sloppy-or-not-gituationship",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "HarborHack 2026 (CharlestonHacks)",
+        "url": "https://harborhack-2026.devpost.com/submissions/1264235-sloppy-or-not-gituationship"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2026-10-25T19:02:46.000Z"
+      },
+      "title": "Sloppy Or Not & Gituationship",
+      "summary": "Sloppy or Not proves whether a product is good. A builder pastes a live link, automated checks test speed, accessibility, and mobile, and Dot, our agent, reviews the project against four researched criteria: Theory of Change, Harm Awareness, Necessity & Novelty, and Merit. The builder answers nine questions about…",
+      "detail": "",
+      "builtWith": [
+        "cloudflare-workers",
+        "cloudflare-kv",
+        "cloudflare-pages",
+        "claude-api",
+        "claude-code",
+        "google-pagespeed-insights-api",
+        "figma",
+        "html",
+        "css",
+        "javascript"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": true
+      }
+    },
+    {
+      "id": "devpost:https://harborhack-2026.devpost.com/submissions/1264257-habor",
+      "kind": "historical-project",
+      "label": "Past hackathon project",
+      "source": {
+        "name": "HarborHack 2026 (CharlestonHacks)",
+        "url": "https://harborhack-2026.devpost.com/submissions/1264257-habor"
+      },
+      "facts": {
+        "activity": "unknown",
+        "makersAvailable": "unknown",
+        "localEligibility": "unknown",
+        "submittedAt": "2026-10-25T19:19:18.000Z"
+      },
+      "title": "HABOR",
+      "summary": "HARBOR is an AI-powered emergency response platform that combines live incident mapping, artificial intelligence, and LoRa mesh networking. Users can report emergencies through a web interface or send messages using Meshtastic-compatible LoRa devices. These messages can be processed by FORGE , my custom-built AI agent…",
+      "detail": "",
+      "builtWith": [
+        "python",
+        "fastapi",
+        "react",
+        "javascript",
+        "html",
+        "css",
+        "forge",
+        "ai",
+        "chatgpt",
+        "ollama",
+        "hermes",
+        "agent"
+      ],
+      "rights": {
+        "reuse": true,
+        "recommend": true
+      }
+    }
+  ]
+}

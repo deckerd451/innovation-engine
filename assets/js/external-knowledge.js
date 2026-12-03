@@ -26,11 +26,19 @@
 const KINDS = Object.freeze({ HISTORICAL: 'historical-project', EVENT: 'upcoming-event' });
 // Canonical Devpost project pages (rules from PR #469): no credentials,
 // lowercase, query and hash dropped.
+// CharlestonHacks' own hackathon galleries, by Devpost host, with the name
+// shown as the source. A new hackathon is added here on purpose; any other
+// Devpost subdomain is rejected.
+const HACKATHON_GALLERIES = Object.freeze({
+  'innovation-engine.devpost.com': 'Innovation Engine hackathon 2025 (CharlestonHacks)',
+  'harborhack-2026.devpost.com': 'HarborHack 2026 (CharlestonHacks)',
+});
+const galleryName = (url) => { try { return HACKATHON_GALLERIES[new URL(url).hostname] || null; } catch { return null; } };
 function canonicalDevpostUrl(value) {
   try {
     const u = new URL(String(value || '').trim());
     const standard = u.origin === 'https://devpost.com' && /^\/software\/[a-z0-9-]+\/?$/i.test(u.pathname);
-    const submission = u.origin === 'https://innovation-engine.devpost.com' && /^\/submissions\/[0-9]+-[a-z0-9_-]+\/?$/i.test(u.pathname);
+    const submission = u.protocol === 'https:' && !u.port && Object.hasOwn(HACKATHON_GALLERIES, u.hostname) && /^\/submissions\/[0-9]+-[a-z0-9_-]+\/?$/i.test(u.pathname);
     if (u.username || u.password || !(standard || submission)) return null;
     return u.origin + u.pathname.replace(/\/$/, '').toLowerCase();
   } catch { return null; }
@@ -46,7 +54,9 @@ const STOP = new Set(['a', 'an', 'the', 'and', 'or', 'but', 'of', 'in', 'on', 't
 
 // Words too broad to be a reason on their own (they can add to a match that
 // has specific evidence).
-const BROAD = new Set(['community', 'communities', 'app', 'apps', 'application', 'platform', 'tool', 'tools', 'system', 'website', 'site', 'web', 'online', 'digital',
+// "ai" and "agent" joined this list with HarborHack 2026 ("Agent In The
+// Loop"): nearly every project says them, so alone they match nothing.
+const BROAD = new Set(['ai', 'agent', 'agents', 'agentic', 'community', 'communities', 'app', 'apps', 'application', 'platform', 'tool', 'tools', 'system', 'website', 'site', 'web', 'online', 'digital',
   'project', 'projects', 'help', 'helping', 'helps', 'people', 'person', 'local', 'charleston', 'city', 'build', 'building', 'create', 'creating', 'start', 'starting',
   'idea', 'ideas', 'solution', 'solutions', 'support', 'service', 'services', 'connect', 'connecting', 'connection', 'together', 'everyone', 'user', 'users', 'data',
   'technology', 'tech', 'innovation', 'hackathon', 'team', 'world', 'life', 'easy', 'easier', 'simple', 'smart', 'better', 'improve', 'improving', 'make', 'making',
@@ -96,7 +106,7 @@ const normTitle = (text) => words(text).map(stem).join(' ');
 
 // Devpost pages a native project names, canonicalised exactly as records are,
 // so /software/tidewatch-v2 is never mistaken for /software/tidewatch.
-const DEVPOST_LINK = /(?:https?:\/\/)?(?:innovation-engine\.)?devpost\.com\/(?:software|submissions)\/[a-z0-9_-]+/gi;
+const DEVPOST_LINK = /(?:https?:\/\/)?(?:(?:innovation-engine|harborhack-2026)\.)?devpost\.com\/(?:software|submissions)\/[a-z0-9_-]+/gi;
 function linkedPages(project) {
   const text = `${project.description || ''} ${project.website || ''}`;
   return new Set((text.match(DEVPOST_LINK) || []).map(link => canonicalDevpostUrl(/^https?:/i.test(link) ? link.replace(/^http:/i, 'https:') : `https://${link}`)).filter(Boolean));
@@ -190,5 +200,5 @@ function retrieve(query, { records = [], queryConcepts = [], nativeProjects = []
   return { results: [...historical, ...events], context: context.slice(0, 3), suppressed, abstained: historical.length + events.length === 0 };
 }
 
-  return { retrieve, duplicateOf, stem, words, specific, reusable, canonicalDevpostUrl, KINDS, BROAD, DEFAULTS };
+  return { retrieve, duplicateOf, stem, words, specific, reusable, canonicalDevpostUrl, galleryName, HACKATHON_GALLERIES, KINDS, BROAD, DEFAULTS };
 });

@@ -46,6 +46,26 @@ assert.ok(Object.isFrozen(tide) && Object.isFrozen(tide.facts));
 assert.equal(R.canonicalDevpostUrl('https://user:pw@devpost.com/software/x'), null);
 assert.equal(R.canonicalDevpostUrl('https://unknown.devpost.com/submissions/1-x'), null);
 assert.equal(R.canonicalDevpostUrl('https://innovation-engine.devpost.com/admin/1'), null);
+// CharlestonHacks hackathon galleries are listed one by one; each project
+// names its own hackathon. Other Devpost subdomains, ports and http stay out.
+assert.equal(R.canonicalDevpostUrl('https://harborhack-2026.devpost.com/submissions/1258635-disastermaps/'), 'https://harborhack-2026.devpost.com/submissions/1258635-disastermaps');
+for (const bad of ['http://harborhack-2026.devpost.com/submissions/1-x', 'https://harborhack-2026.devpost.com:8443/submissions/1-x', 'https://harborhack-2027.devpost.com/submissions/1-x', 'https://harborhack-2026.devpost.com.evil.example/submissions/1-x', 'https://harborhack-2026.devpost.com/software/x'])
+  assert.equal(R.canonicalDevpostUrl(bad), null, `rejected: ${bad}`);
+const harbor = R.importDevpostCsv([
+  'Project Title,Submission Url,Project Status,About The Project,Built With,Submitter First Name,Submitter Last Name,Submitter Email,Team Member 1 First Name,Team Member 1 Last Name,Team Member 1 Email',
+  '"Tide Relay","https://harborhack-2026.devpost.com/submissions/9-tide-relay","Submitted (Gallery/Visible)","## What it does\n\nRoutes flood reports to responders.","python","Ann","Example","ann@example.org","Bo","Sample","bo@example.org"',
+  '"Quiet","https://harborhack-2026.devpost.com/submissions/10-quiet","Submitted (Hidden)","## What it does\n\nHidden thing","python","Cy","Hidden","cy@example.org","","",""',
+].join('\n'));
+assert.equal(harbor.records.length, 1, 'HarborHack gallery projects import; hidden ones do not');
+assert.equal(harbor.records[0].source.name, 'HarborHack 2026 (CharlestonHacks)');
+// Teammates' names in an inspiration story never reach the summary.
+const story = R.importDevpostCsv('Project Title,Submission Url,Project Status,About The Project\n"Q","https://harborhack-2026.devpost.com/submissions/11-q","Submitted (Gallery/Visible)","## Inspiration\n\nZed Example wanted to sell his stuff.\n\n## What it does\n\nPrices an item from a photo."').records[0];
+assert.equal(story.summary, 'Prices an item from a photo.');
+// Words every AI-themed project uses don't make a match on their own.
+for (const word of ['ai', 'agent', 'agents', 'agentic']) assert.equal(require('../../assets/js/external-knowledge.js').specific(word), false, `${word} is too common to match on`);
+for (const leaked of ['Ann', 'Example', 'ann@example.org', 'Bo', 'Sample', 'bo@example.org', 'Cy', 'Hidden'])
+  assert.ok(!JSON.stringify(harbor.records).includes(leaked), `submitter and team columns never copied: ${leaked}`);
+assert.equal(R.importDevpostCsv('Project Title,Submission Url,Project Status,About The Project\n"P","https://innovation-engine.devpost.com/submissions/1-p","Submitted (Gallery/Visible)","Does a thing."').records[0].source.name, 'Innovation Engine hackathon 2025 (CharlestonHacks)');
 
 // Devpost's real export format: "Project Status" visibility, and free-text
 // "About The Project" with team, contact and cost sections (synthetic rows).
@@ -59,7 +79,7 @@ const devpostExport = [
 const exported = R.importDevpostCsv(devpostExport);
 assert.deepEqual(plainObj(exported.counts), { rows: 4, hidden: 2, invalid: 0, duplicate: 0, imported: 2 }, 'only "Submitted (Gallery/Visible)" rows are imported');
 const pantry = exported.records.find(r => r.title === 'Pantry Path');
-assert.match(pantry.summary, /^Shows which pantries are open now and what they need\. We saw long lines at food pantries\.$/, 'what it does first, then why');
+assert.match(pantry.summary, /^Shows which pantries are open now and what they need\.$/, 'the summary says what it does; the why (inspiration) stays out of it');
 const exportedText = JSON.stringify(exported.records);
 for (const leaked of ['Ann Example', 'Pat Example', 'pat@example.org', '843-555', '$5', 'Example University', 'Secret thing', 'Quiet One', 'Unfinished', 'team@example.org', 'three students']) {
   assert.ok(!exportedText.includes(leaked), `never in a record: ${leaked}`);
