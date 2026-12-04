@@ -1260,6 +1260,10 @@
     html.xp-v033 .xp-eyebrow.xp-nearify {
       color: var(--xp-muted); font-weight: 500; letter-spacing: normal; text-transform: none;
     }
+    @media (max-width: 1023px) {
+      /* Keep the attribution clear of the floating Actions button. */
+      html.xp-v033 .xp-eyebrow.xp-nearify { margin-inline-end: 40px; }
+    }
     html.xp-v033 .xp-nearify-name {
       display: flex; align-items: center; gap: 8px; margin-bottom: 2px;
       color: var(--xp-ink); font-size: 18px; font-weight: 700;

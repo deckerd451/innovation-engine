@@ -527,6 +527,17 @@ async function verifyNearify() {
     await sleep(150);
     check(!brandRequests.length, `${width}px: applying branding makes no HTTP requests`, JSON.stringify(brandRequests));
     brandRequests = null;
+    const actionsClear = await callInPage(function (selector) {
+      const label = document.querySelector(selector);
+      document.activeElement.blur();
+      label.scrollIntoView({ block: 'start' });
+      const actions = document.querySelector('#btn-actions-mobile').getBoundingClientRect();
+      const attribution = document.createRange();
+      attribution.selectNode(label.lastChild);
+      return !actions.width || [...attribution.getClientRects()].every(line =>
+        line.right <= actions.left || line.top >= actions.bottom || line.bottom <= actions.top);
+    }, brand);
+    check(actionsClear, `${width}px: attribution clears the floating Actions button`);
     const on = await state();
     check(on.title === 'Nearify | CharlestonHacks' && on.text.includes('Stewarded by CharlestonHacks, a nonprofit. Powered by Innovation Engine.') && on.mark && on.clear && on.fits,
       `${width}px: Nearify identity, attribution and composer clearance`, JSON.stringify(on));
