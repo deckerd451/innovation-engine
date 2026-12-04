@@ -78,12 +78,15 @@ const socket = new WebSocket(targets.find(t => t.type === 'page').webSocketDebug
 await new Promise(resolve => socket.addEventListener('open', resolve));
 let seq = 0;
 const pending = new Map();
+let brandRequests = null;
 socket.addEventListener('message', event => {
   const msg = JSON.parse(event.data);
   if (msg.id && pending.has(msg.id)) { const { resolve, reject } = pending.get(msg.id); pending.delete(msg.id); msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result); }
   if (msg.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
   if (msg.method === 'Fetch.requestPaused') {
-    const local = msg.params.request.url.startsWith(base);
+    const url = msg.params.request.url;
+    if (/^https?:/.test(url)) brandRequests?.push(url);
+    const local = url.startsWith(base);
     send(local ? 'Fetch.continueRequest' : 'Fetch.failRequest', local ? { requestId: msg.params.requestId } : { requestId: msg.params.requestId, errorReason: 'BlockedByClient' }).catch(() => {});
   }
 });
@@ -472,6 +475,85 @@ const axeOverlay = async () => {
   return evaluate(`axe.run(document.querySelector('.dsc-overlay'), { runOnly: { type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa'] } }).then(r => r.violations.map(v => v.id + ':' + v.nodes.length))`);
 };
 
+async function verifyNearify() {
+  const viewports = [...Object.values(XP_VIEWPORTS), { ...VIEWPORTS.tablet, width: 768 }];
+  const setBrand = enabled => callInPage(function (value) {
+    window.NearifyBranding = value;
+    return window.ExperiencePresentation.apply();
+  }, enabled);
+  for (const viewport of viewports) {
+    await loadHome('established', viewport);
+    const width = viewport.width;
+    const originalTitle = await evaluate('document.title');
+    const brand = `${rootSel()} .xp-nearify`;
+    const eyebrow = `${rootSel()} .xp-eyebrow`;
+    const state = () => callInPage(function (sel) {
+      const goal = document.querySelector(sel + ' [data-home="goal"]');
+      const brand = goal.querySelector('.xp-nearify');
+      const name = brand?.querySelector('.xp-nearify-name');
+      const mark = name && getComputedStyle(name, '::before').backgroundImage;
+      const form = goal.querySelector('.home-idea-form');
+      const nav = document.querySelector('#app-nav').getBoundingClientRect();
+      const submit = form.querySelector('button[type="submit"]');
+      submit.scrollIntoView({ block: 'center' });
+      submit.focus({ preventScroll: true });
+      const rect = submit.getBoundingClientRect();
+      const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      return {
+        title: document.title,
+        text: goal.querySelector('.xp-eyebrow')?.textContent,
+        mark: mark?.startsWith('url("data:image/png;'),
+        fits: goal.scrollWidth <= goal.clientWidth + 1,
+        clear: rect.bottom <= (nav.width > nav.height ? nav.top : innerHeight)
+          && submit.contains(target) && document.activeElement === submit,
+      };
+    }, rootSel());
+
+    check(await evaluate('window.NearifyBranding === false'), `${width}px: Nearify defaults off`);
+    await setBrand(true);
+    check(!(await isOn()) && (await state()).title === originalTitle, `${width}px: branding does not enable Experience Presentation`);
+    await setBrand(false);
+    await setFlag([await evaluate('window.__fixtureProfile.id')]);
+    await waitFor(`document.querySelector('${eyebrow}')`, 'unbranded Experience Presentation');
+    const off = await state();
+    check(off.title === originalTitle && off.text === 'CharlestonHacks · Innovation Engine' && off.clear && off.fits,
+      `${width}px: branding off preserves the existing title, eyebrow and composer clearance`, JSON.stringify(off));
+
+    // Let focus scrolling and Experience Presentation's lazy assets settle first.
+    await sleep(500);
+    brandRequests = [];
+    await setBrand(true);
+    await waitFor(`document.querySelector('${brand}')`, 'Nearify wordmark');
+    await sleep(150);
+    check(!brandRequests.length, `${width}px: applying branding makes no HTTP requests`, JSON.stringify(brandRequests));
+    brandRequests = null;
+    const on = await state();
+    check(on.title === 'Nearify | CharlestonHacks' && on.text.includes('Stewarded by CharlestonHacks, a nonprofit. Powered by Innovation Engine.') && on.mark && on.clear && on.fits,
+      `${width}px: Nearify identity, attribution and composer clearance`, JSON.stringify(on));
+    if (!(await evaluate('!!window.axe'))) await evaluate(axeSource + ';true');
+    const violations = await evaluate(`axe.run(document.querySelector('${brand}'), {
+      runOnly: { type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa'] }
+    }).then(r => r.violations.map(v => v.id))`);
+    check(!violations.length, `${width}px: Nearify attribution passes axe WCAG 2.2 AA`, JSON.stringify(violations));
+
+    for (const destination of ['explore', 'inbox', 'you', 'home']) {
+      await click(`#app-nav [data-destination="${destination}"]`);
+      await waitFor(`document.body.dataset.destination === '${destination}'`, destination);
+      check(await evaluate(`document.querySelector('#app-nav [aria-current="page"]').dataset.destination === '${destination}' && document.title === 'Nearify | CharlestonHacks'`),
+        `${width}px: ${destination} opens with its original navigation control`);
+    }
+
+    await setBrand(false);
+    await waitFor(`document.querySelector('${eyebrow}') && !document.querySelector('${brand}')`, 'branding rollback');
+    check((await state()).title === originalTitle && await isOn(), `${width}px: branding rolls back independently`);
+    await setBrand(true);
+    await waitFor(`document.querySelector('${brand}')`, 'Nearify before logout');
+    await evaluate("window.dispatchEvent(new Event('user-logged-out')); true");
+    check(await evaluate(`document.title === ${JSON.stringify(originalTitle)} && !document.querySelector('.xp-nearify')`),
+      `${width}px: sign-out removes Nearify`);
+  }
+}
+
 try {
   await send('Page.enable');
   await send('Runtime.enable');
@@ -479,6 +561,8 @@ try {
   await send('Page.addScriptToEvaluateOnNewDocument', { source: boot });
   // Behave like a focused tab, so focus events fire as they do for members.
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+
+  await verifyNearify();
 
   for (const name of (process.env.XP_ONLY ? process.env.XP_ONLY.split(',') : ['phone', 'narrow', 'desktop'])) {
     console.log(`\nExperience Presentation, ${name}`);
