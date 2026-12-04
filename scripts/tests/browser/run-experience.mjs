@@ -531,13 +531,23 @@ async function verifyNearify() {
       const label = document.querySelector(selector);
       document.activeElement.blur();
       label.scrollIntoView({ block: 'start' });
-      const actions = document.querySelector('#btn-actions-mobile').getBoundingClientRect();
+      const admin = document.querySelector('#btn-admin-mobile');
+      const actions = document.querySelector('#btn-actions-mobile');
       const attribution = document.createRange();
       attribution.selectNode(label.lastChild);
-      return !actions.width || [...attribution.getClientRects()].every(line =>
-        line.right <= actions.left || line.top >= actions.bottom || line.bottom <= actions.top);
+      const clears = button => {
+        const rect = button.getBoundingClientRect();
+        return !rect.width || [...attribution.getClientRects()].every(line =>
+          line.right <= rect.left || line.top >= rect.bottom || line.bottom <= rect.top);
+      };
+      const actionsClear = clears(actions);
+      const display = admin.style.display;
+      admin.style.display = 'flex';
+      const adminClear = clears(admin) && clears(actions);
+      admin.style.display = display;
+      return actionsClear && adminClear;
     }, brand);
-    check(actionsClear, `${width}px: attribution clears the floating Actions button`);
+    check(actionsClear, `${width}px: attribution clears floating Actions and Admin buttons`);
     const on = await state();
     check(on.title === 'Nearify | CharlestonHacks' && on.text.includes('Stewarded by CharlestonHacks, a nonprofit. Powered by Innovation Engine.') && on.mark && on.clear && on.fits,
       `${width}px: Nearify identity, attribution and composer clearance`, JSON.stringify(on));
