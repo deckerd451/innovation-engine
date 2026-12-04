@@ -145,3 +145,8 @@ body[data-destination=explore] #command-dashboard #cd-explore{border-top:0;margi
 #node-side-panel .direct-value-action{display:block;box-sizing:border-box;width:100%;min-height:44px;padding:.8rem 1rem;border:0;border-radius:10px;background:var(--bs-accent);color:#061018;text-align:center;text-decoration:none;font:inherit;font-weight:750;cursor:pointer}
 #node-side-panel .direct-value-action:disabled{opacity:.65;cursor:wait}
 #node-side-panel .direct-value-action:focus-visible{outline:2px solid var(--bs-accent);outline-offset:3px}
+
+/* A note sent with a connection request (connection-notes.js), wherever it shows. */
+.connection-request-note{margin:0 0 .75rem;padding:.6rem .8rem;border-left:3px solid var(--bs-accent,#00e0ff);border-radius:6px;background:rgba(255,255,255,.04);display:grid;gap:.2rem}
+.connection-request-note-label{font-size:.8rem;font-weight:700;color:var(--bs-muted,#9aa)}
+.connection-request-note-text{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--bs-text,#fff)}

@@ -1831,11 +1831,15 @@ window.CommandDashboard = (() => {
       const why = row.querySelector('.udc-resource-meta')?.textContent || '';
       const form = document.createElement('form');
       form.className = 'udc-person-note';
-      // Requests carry no note: the connections table only stores notes for
-      // collaboration invitations, which are a different thing. The member
-      // confirms exactly what is sent and who sees it.
+      // An optional note goes with the request (only the two of them can
+      // read it, and it can't be changed once sent). The member confirms
+      // exactly what is sent and who sees it.
+      const noteId = `udc-person-note-${String(btn.dataset.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;
+      const max = window.ConnectionNotes?.MAX || 280;
       form.innerHTML = `
         <p class="udc-person-note-hint">Send ${_escapeHtml(person)} a connection request? They see your profile and can accept or decline. Once connected, you can message each other.</p>
+        ${window.ConnectionNotes ? `<label class="udc-person-note-label" for="${noteId}">Add a note <span>(optional, only ${_escapeHtml(person)} sees it)</span></label>
+        <textarea id="${noteId}" class="udc-person-note-text" rows="2" maxlength="${max}" placeholder="Why you’d like to connect"></textarea>` : ''}
         <div class="udc-person-note-actions"><button type="submit">Send request</button><button type="button" class="udc-person-note-cancel">Cancel</button></div>
         <p class="udc-person-note-status" role="status"></p>`;
       row.append(form);
@@ -1849,7 +1853,8 @@ window.CommandDashboard = (() => {
         const status = form.querySelector('.udc-person-note-status');
         if (send.disabled) return;
         send.disabled = true; status.textContent = 'Sending…';
-        const result = await _sendConnectionRequest(btn.dataset.id);
+        const sent = await _sendConnectionRequest(btn.dataset.id, form.querySelector('.udc-person-note-text')?.value || '');
+        const result = sent.result;
         if (result === 'accepted') {
           // Connected meanwhile (another tab or device): show Message, not a request.
           if (!(_enrichedData.acceptedConnections || []).some(p => String(p.id) === String(btn.dataset.id))) {
@@ -1860,7 +1865,9 @@ window.CommandDashboard = (() => {
           $id('udc-resource-list')?.querySelector(`.udc-resource-item[data-id="${CSS.escape(btn.dataset.id)}"] .udc-person-message`)?.focus();
         } else if (result === 'sent' || result === 'pending') {
           _enrichedData.pendingConnections = [...(_enrichedData.pendingConnections || []), { id: btn.dataset.id, name: person }];
-          window.showToast?.(result === 'sent' ? `Request sent to ${person}.` : `You already have a request with ${person}.`, 'success');
+          window.showToast?.(result === 'sent'
+            ? (sent.noteDropped ? `Request sent to ${person}, without your note (notes aren’t available yet).` : `Request sent to ${person}.`)
+            : `You already have a request with ${person}.`, 'success');
           _renderResources(_currentTier);
           $id('udc-resource-list')?.querySelector(`.udc-resource-item[data-id="${CSS.escape(btn.dataset.id)}"] .udc-person-profile`)?.focus();
         } else {
@@ -1873,20 +1880,22 @@ window.CommandDashboard = (() => {
 
   // A plain pending request, as the profile panel sends. Row rules decide who
   // may insert; an existing request or connection is reported, not duplicated.
-  async function _sendConnectionRequest(toId) {
-    if (!window.supabase || !_userId || !toId || String(toId) === String(_userId)) return 'failed';
+  async function _sendConnectionRequest(toId, note = '') {
+    const done = (result, noteDropped = false) => ({ result, noteDropped });
+    if (!window.supabase || !_userId || !toId || String(toId) === String(_userId)) return done('failed');
     try {
       const { data: existing } = await window.supabase.from('connections').select('id, status')
         .or(`and(from_user_id.eq.${_userId},to_user_id.eq.${toId}),and(from_user_id.eq.${toId},to_user_id.eq.${_userId})`)
         .in('status', ['pending', 'accepted']);
-      if (existing?.some(row => row.status === 'accepted')) return 'accepted';
-      if (existing?.length) return 'pending';
-      const { error } = await window.supabase.from('connections').insert({
-        from_user_id: _userId, to_user_id: toId, status: 'pending', type: 'generic',
-      });
-      if (!error) { window.Telemetry?.logEvent?.('connection_requested', { entityType: 'person', entityId: toId }); return 'sent'; }
-      return error.code === '23505' ? 'pending' : 'failed';
-    } catch (_) { return 'failed'; }
+      if (existing?.some(row => row.status === 'accepted')) return done('accepted');
+      if (existing?.length) return done('pending');
+      const row = { from_user_id: _userId, to_user_id: toId, status: 'pending', type: 'generic' };
+      const { error, noteDropped } = window.ConnectionNotes
+        ? await window.ConnectionNotes.insertRequest(row, note)
+        : { error: (await window.supabase.from('connections').insert(row)).error, noteDropped: false };
+      if (!error) { window.Telemetry?.logEvent?.('connection_requested', { entityType: 'person', entityId: toId }); return done('sent', noteDropped); }
+      return done(error.code === '23505' ? 'pending' : 'failed');
+    } catch (_) { return done('failed'); }
   }
 
   // The direct path to people (hybrid decision, 2026-12-03): pilot members

@@ -1840,6 +1840,12 @@ async function renderPersonPanel(nodeData) {
     .toUpperCase();
   const visibleSkillList = hasFullAccess ? profileSkillList : profileSkillList.slice(0, 3);
   const actionColumns = (hasFullAccess || (connectionStatus === 'pending' && connectionDirection === 'incoming')) ? 2 : 1;
+  // A note sent with a pending request: only the two members can read it.
+  let requestNoteHtml = '';
+  if (connectionStatus === 'pending' && connectionId && window.ConnectionNotes) {
+    const note = (await window.ConnectionNotes.notesFor([connectionId])).get(String(connectionId));
+    requestNoteHtml = window.ConnectionNotes.html(note, { mine: connectionDirection === 'outgoing', name: String(profile.name || '').split(/\s+/)[0] });
+  }
 
   // Pre-compute skills HTML to avoid nested IIFE inside template literal (browser parse risk)
   const relationshipEvidence = getRelationshipEvidence({
@@ -2079,6 +2085,7 @@ async function renderPersonPanel(nodeData) {
         <!-- Own Profile - Action bar hidden for own profile -->
         <div style="display: none;"></div>
       ` : `
+        ${requestNoteHtml}
         <!-- Other User Actions -->
         <div style="display: grid; grid-template-columns: repeat(${actionColumns}, minmax(0, 1fr)); gap: 0.75rem; margin-bottom: 0.75rem;">
           <!-- Message button - always available -->

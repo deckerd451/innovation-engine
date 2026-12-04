@@ -617,16 +617,37 @@ try {
     check(confirmShown.inside && !confirmShown.overlaps, `${name}: the Connect confirmation stays inside its card and covers no other person`, JSON.stringify(confirmShown));
     check(confirmShown.shown && /can accept or decline/.test(confirmShown.text) && confirmShown.focus === 'Send request' && confirmShown.expanded && afterOpen === insertsBefore,
       `${name}: Connect shows what will happen and sends nothing yet`, JSON.stringify({ ...confirmShown, insertsBefore, afterOpen }));
+    // An optional note, labelled with who sees it, goes with the request.
+    const noteField = await callInPage(function () {
+      const form = document.querySelector('#udc-resource-list .udc-person-note');
+      const area = form?.querySelector('textarea.udc-person-note-text');
+      const label = area && form.querySelector(`label[for="${area.id}"]`)?.textContent.replace(/\s+/g, ' ').trim();
+      if (area) area.value = '  Loved your talk on   civic data.  ';
+      return { area: !!area, label, max: area?.maxLength };
+    });
+    check(noteField.area && /^Add a note \(optional, only R\S* .*sees it\)$/.test(noteField.label || '') && noteField.max === 280,
+      `${name}: an optional note, labelled with who sees it, up to 280 characters`, JSON.stringify(noteField));
     await callInPage(function () { document.querySelector('#udc-resource-list .udc-person-note button[type="submit"]').click(); return true; });
     await waitFor(`[...document.querySelectorAll('#udc-resource-list .udc-resource-item')].find(r => /^Riley/.test(r.querySelector('.udc-resource-name')?.textContent))?.querySelector('.udc-resource-meta')?.textContent === 'Connection request'`, 'pending after send', 4000).catch(() => {});
     const sent = await callInPage(function () {
       const r = [...document.querySelectorAll('#udc-resource-list .udc-resource-item')].find(x => /^Riley/.test(x.querySelector('.udc-resource-name')?.textContent));
       const ins = (window.supabase.__log || []).filter(e => e.table === 'connections' && e.mode === 'insert');
       const last = ins[ins.length - 1]?.payload || {};
-      return { status: r?.querySelector('.udc-resource-meta')?.textContent, connectGone: !r?.querySelector('.udc-person-connect'), inserts: ins.length, payload: { status: last.status, type: last.type, hasContext: 'context_type' in last }, focus: document.activeElement?.getAttribute('aria-label') };
+      return { status: r?.querySelector('.udc-resource-meta')?.textContent, connectGone: !r?.querySelector('.udc-person-connect'), inserts: ins.length, payload: { status: last.status, type: last.type, hasContext: 'context_type' in last, note: last.request_note }, focus: document.activeElement?.getAttribute('aria-label') };
     });
     check(sent.status === 'Connection request' && sent.connectGone && sent.inserts === insertsBefore + 1 && sent.payload.status === 'pending' && sent.payload.type === 'generic' && !sent.payload.hasContext && /^View profile of R/.test(sent.focus || ''),
       `${name}: Send request creates one plain pending request; the row shows it and keeps focus nearby`, JSON.stringify(sent));
+    check(sent.payload.note === 'Loved your talk on civic data.', `${name}: the note is sent with the request, tidied`, JSON.stringify(sent.payload));
+    // Before the database has the note column, the request still goes, without it.
+    const fallback = await callInPage(async function () {
+      const real = window.supabase.from;
+      const inserts = [];
+      window.supabase.from = (table) => ({ insert: async (row) => { inserts.push(row); return 'request_note' in row ? { data: null, error: { code: 'PGRST204', message: "Could not find the 'request_note' column of 'connections'" } } : { data: [row], error: null }; } });
+      try { return { result: await window.ConnectionNotes.insertRequest({ from_user_id: 'a', to_user_id: 'b', status: 'pending', type: 'generic' }, 'Hello'), inserts }; }
+      finally { window.supabase.from = real; }
+    });
+    check(!fallback.result.error && fallback.result.noteDropped && fallback.inserts.length === 2 && !('request_note' in fallback.inserts[1]),
+      `${name}: without the note column yet, the request is sent without the note and that is said`, JSON.stringify(fallback));
     // Connected meanwhile (another tab): Connect → Send request shows Message, not a request.
     const morgan = await callInPage(async function () {
       const row = [...document.querySelectorAll('#udc-resource-list .udc-resource-item')].find(r => r.querySelector('.udc-person-connect'));
@@ -642,6 +663,25 @@ try {
     });
     check(morgan.skipped || (morgan.message && morgan.meta === 'Connected' && morgan.focus === 'Message'), `${name}: someone connected meanwhile shows Message, not a request`, JSON.stringify(morgan));
 
+    // A pending request's note shows in the person panel, as text, to the two members.
+    const notePanel = await callInPage(async function () {
+      const me = String(window.__fixtureProfile.id);
+      const row = [...document.querySelectorAll('#udc-resource-list .udc-resource-item')].find(r => /^Jordan/.test(r.querySelector('.udc-resource-name')?.textContent));
+      const conn = window.supabase.__db.connections.find(c => c.status === 'pending' && [c.from_user_id, c.to_user_id].map(String).includes(String(row?.dataset.id)) && [c.from_user_id, c.to_user_id].map(String).includes(me));
+      if (!row || !conn) return { skipped: true };
+      if (!conn.id) conn.id = '61000000-0000-4000-8000-0000000000aa';
+      conn.request_note = 'Hi <b>there</b>, saw your workshop.';
+      row.querySelector('.udc-person-profile').click();
+      for (let i = 0; i < 40 && !document.querySelector('#node-side-panel [data-connection-note]'); i++) await new Promise(r => setTimeout(r, 100));
+      const note = document.querySelector('#node-side-panel [data-connection-note]');
+      const out = { label: note?.querySelector('.connection-request-note-label')?.textContent, text: note?.querySelector('.connection-request-note-text')?.textContent, html: !!note?.querySelector('b'), mine: String(conn.from_user_id) === me };
+      window.closeNodePanel?.();
+      delete conn.request_note;
+      await new Promise(r => setTimeout(r, 300));
+      return out;
+    });
+    check(notePanel.skipped || (notePanel.text === 'Hi <b>there</b>, saw your workshop.' && !notePanel.html && (notePanel.mine ? notePanel.label === 'Your note' : /^\S+’s note$/.test(notePanel.label || ''))),
+      `${name}: a request's note shows in the person panel, as plain text`, JSON.stringify(notePanel));
     if (name === 'desktop') check(ex.cols >= 2, `${name}: people fill the width as cards`, String(ex.cols));
     bad = await legacy('#main-content, #network-reflection');
     check(!bad.length, `${name}: Explore has no legacy palette`, JSON.stringify(bad));
