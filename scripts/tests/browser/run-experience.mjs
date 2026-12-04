@@ -509,7 +509,8 @@ async function verifyNearify() {
       };
     }, rootSel());
 
-    check(await evaluate('window.NearifyBranding === false'), `${width}px: Nearify defaults off`);
+    check(await evaluate("typeof window.NearifyBranding === 'boolean' && !document.documentElement.classList.contains('xp-nearify-branding')"),
+      `${width}px: the shipped branding flag leaves unlisted members unbranded`);
     await setBrand(true);
     check(!(await isOn()) && (await state()).title === originalTitle, `${width}px: branding does not enable Experience Presentation`);
     await setBrand(false);
