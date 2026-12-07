@@ -18,6 +18,7 @@ const AUTH = 'auth-me';
 const calls = [];
 const eqCalls = [];
 let authorization = { data: { status: 'authorized' }, error: null };
+let permissions = { data: null, error: { message: 'function get_nearify_permissions does not exist' } };
 
 function query(table) {
   const chain = {};
@@ -42,6 +43,7 @@ global.window = {
     rpc: (name) => {
       calls.push(`rpc ${name}`);
       if (name === 'get_nearify_authorization_status') return Promise.resolve(authorization);
+      if (name === 'get_nearify_permissions') return Promise.resolve(permissions);
       if (name === 'get_my_community_intents') return Promise.resolve({ data: { success: true, intents: [] }, error: null });
       return Promise.resolve({ data: null, error: null });
     },
@@ -69,6 +71,23 @@ global.window = {
     assert.equal(calls.includes('nearify_event_presence'), expectRead, `${label}: presence ${expectRead ? 'is' : 'is not'} requested`);
     assert.equal(brief.meta.used_sources.includes('nearify_event_presence'), expectRead, `${label}: used_sources`);
   }
+
+  // Separate choices (20261207d): the member's own "share my Nearify
+  // activity" choice decides, not the single status.
+  authorization = { data: { status: 'authorized' }, error: null };
+  for (const [label, value, expectRead] of [
+    ['sharing on', { success: true, status: 'authorized', share_presence: true, use_context: true, discoverable: false }, true],
+    ['sharing off', { success: true, status: 'authorized', share_presence: false, use_context: true, discoverable: true }, false],
+    ['sharing on but asked to reconfirm', { success: true, status: 'needs_reconfirmation', share_presence: true }, false],
+    ['disconnected', { success: true, status: 'revoked', share_presence: false }, false],
+  ]) {
+    permissions = { data: value, error: null };
+    const brief = await run();
+    assert.equal(calls.includes('nearify_event_presence'), expectRead, `${label}: presence ${expectRead ? 'is' : 'is not'} requested`);
+    assert.equal(calls.includes('rpc get_nearify_authorization_status'), false, `${label}: the choice decides, not the single status`);
+    assert.equal(brief.meta.used_sources.includes('nearify_event_presence'), expectRead, `${label}: used_sources`);
+  }
+  permissions = { data: null, error: { message: 'function get_nearify_permissions does not exist' } };
   console.debug = originalDebug;
 
   // Adapter: own, joined presence only; observed participation.

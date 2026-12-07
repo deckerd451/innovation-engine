@@ -76,7 +76,7 @@ import {
   completedTaskEvidence,
   hpoeCollaborationEvidence,
   hpoeOutcomeEvidence,
-} from './evidence-adapter.js?v=nearify-reads-20261207';
+} from './evidence-adapter.js?v=nearify-permissions-20261207';
 // The adapter's version must match the engine's (start-daily-digest.js and
 // command-dashboard.js load the engine with the same ?v= value), so a
 // browser never pairs a new engine with a cached older adapter.
@@ -765,12 +765,22 @@ async function _fetchCoreGraph(supabase, { communityId, userAuthId, windowDays, 
     // retained presence is used. RLS also limits members to their own rows;
     // the community_id filter keeps it that way if a policy ever widens.
     // Other members' attendance is never used here.
+    // With separate Nearify choices (20261207d) the member's own "share my
+    // Nearify activity" choice decides; where the server cannot answer
+    // that yet, the single authorization status decides, as before.
     _safe('nearify_event_presence', async () => {
-      const { data: authorization, error: authorizationError } = await supabase.rpc('get_nearify_authorization_status');
-      let status = null;
-      try { status = (typeof authorization === 'string' ? JSON.parse(authorization) : authorization)?.status || null; } catch (_) { status = null; }
-      if (authorizationError || status !== 'authorized') {
-        return { data: null, error: { message: 'Nearify authorization is not active' } };
+      const parse = (value) => { try { return typeof value === 'string' ? JSON.parse(value) : value; } catch (_) { return null; } };
+      const { data: permissions, error: permissionsError } = await supabase.rpc('get_nearify_permissions');
+      const choices = permissionsError ? null : parse(permissions);
+      let allowed;
+      if (choices?.success) {
+        allowed = choices.status === 'authorized' && choices.share_presence === true;
+      } else {
+        const { data: authorization, error: authorizationError } = await supabase.rpc('get_nearify_authorization_status');
+        allowed = !authorizationError && parse(authorization)?.status === 'authorized';
+      }
+      if (!allowed) {
+        return { data: null, error: { message: 'Nearify sharing is not on' } };
       }
       return supabase
         .from('nearify_event_presence')
