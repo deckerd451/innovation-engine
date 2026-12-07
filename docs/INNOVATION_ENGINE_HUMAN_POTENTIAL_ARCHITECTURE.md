@@ -162,6 +162,12 @@ The owner chose the **hybrid**:
   - pointing out past work to build on;
   - learning only from confirmed outcomes.
 
+**Shipped under the hybrid decision (2026-12-03 to 12-07).**
+- **Explore's direct path** (#481, #482): why-this-person, then Message or Connect from the row.
+- **A lighter idea flow on Home** (#483): it goes straight to results, and "Change what I heard" stays one tap away. Gemini is still asked for consent first.
+- **Notes on connection requests** (#486, migration `20261207_connection_request_note` applied): optional, up to 280 characters, readable only by the two members, and fixed once sent.
+- **The Experience Presentation for every signed-in member** (#489): Nearify branding stays with the one pilot member.
+
 Inbox and You stay as they are. The Home redesign sequence agreed on Nov 30 (A–G) maps directly:
 
 | Step | Description | Status | Experience |
@@ -561,6 +567,10 @@ Client flags in `index.html`:
 | `HPOEStructuredDiscovery` | unset |
 | `HPOESharedDiscovery` | unset |
 | `HPOECompositionalPilot` | unset |
+| `ExperiencePresentationV033` | `{ allMembers: true }` (since #489, 2026-12-07) |
+| `NearifyBranding` | one pilot member |
+| `DiscoverExternalKnowledge` | one pilot member (#472) |
+| `DiscoverIntelligence` | `true` (Gemini, asked per member) |
 
 ---
 
