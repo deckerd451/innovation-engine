@@ -18,6 +18,12 @@ through SQL exports and an iOS smoke test, not direct database access by Codex.
 - Linked iOS account joined Show & Tell and checked in: BUILDSPACE stored
   joined/true. Finish Event then produced joined/false, as intended.
 - RSVP withdrawal has NOT been verified. Do not describe Finish Event as unjoin.
+- Update 2026-12-07 (code review only, not a device test): nearify-ios
+  `EventJoinService.withdrawJoinedEvent` (ef5e267) now withdraws one event's
+  RSVP and, after Nearify confirms it, sends `left` and live off to IE. The
+  device test is still outstanding.
+- Disconnecting (unlink_nearify_account) deletes the member's
+  nearify_event_presence rows from 20261207c on.
 - The database function mentioning legacy interaction ingestion did so in a
   comment only. No actual SQL caller was established by that search.
 - Reviewed source did not establish an active legacy ingestion caller in the
