@@ -751,7 +751,7 @@
   <script src="assets/js/comprehensive-fixes.js?v=server-notifications-20261013" defer></script>
   <script src="assets/js/critical-ux-fixes.js?v=fc09b39b-17701461543" defer></script>
 
-  <script src="assets/js/settings-modal.js?v=email-lock-20261029" defer></script>
+  <script src="assets/js/settings-modal.js?v=email-lock-20261029-settle" defer></script>
   <script src="assets/js/nearify-mobile-context.js?v=1" defer></script>
   <script src="assets/js/mobile-nav.js?v=project-resource-discovery-20261030-direct-value" defer></script>
   <script src="assets/js/app-nav.js?v=usability-20261121" defer></script>
@@ -946,7 +946,7 @@
   <script src="assets/js/start-sequence-report.js?v=email-lock-20261029" defer></script>
   <script src="assets/js/start-onboarding.js?v=3" defer></script>
   <script src="assets/js/project-semantics.js?v=active-project-count-20260821a" defer></script>
-  <script src="assets/js/start-daily-digest.js?v=match-needs-20261130" defer></script>
+  <script src="assets/js/start-daily-digest.js?v=match-needs-20261130-contrast" defer></script>
   <script src="assets/js/start-ui-enhanced.js?v=email-lock-20261029" defer></script>
 
   <!-- Unified Notification System (realtime-collaboration DEFERRED UNTIL AUTH) -->
@@ -1248,13 +1248,13 @@
   <!-- Experience Presentation 0.3.3: presentation only, off by default.
        Turn on for listed members (community ids) after release authorization.
        Roll back: set members to [] (or delete this line). -->
-  <script>window.ExperiencePresentationV033 = { members: ["11484362-de0b-4774-8482-0f8d9581c8fc"] };</script>
+  <script>window.ExperiencePresentationV033 = { allMembers: true, members: ["11484362-de0b-4774-8482-0f8d9581c8fc"] };</script>
   <link rel="stylesheet" href="assets/css/experience-v033.css?v=20261203-lighter">
-  <link rel="stylesheet" href="assets/css/experience-v033-app.css?v=20261203-direct2">
-  <link rel="stylesheet" href="assets/css/experience-v034-editorial.css?v=20261203-editorial">
+  <link rel="stylesheet" href="assets/css/experience-v033-app.css?v=20261207-all-members">
+  <link rel="stylesheet" href="assets/css/experience-v034-editorial.css?v=20261207-attention">
   <script src="assets/js/editorial-photos.js?v=20261203-editorial" defer></script>
-  <script>window.NearifyBranding = true;</script>
-  <script src="assets/js/experience-v033.js?v=20261204-nearify" defer></script>
+  <script>window.NearifyBranding = { members: ["11484362-de0b-4774-8482-0f8d9581c8fc"] };</script>
+  <script src="assets/js/experience-v033.js?v=20261207-all-members" defer></script>
   <style>
     /* Nearify mark from CharlestonHacks' footer. Embedded to avoid an asset request. */
     html.xp-v033 .xp-eyebrow.xp-nearify {

@@ -6,7 +6,9 @@ import os from 'node:os';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {waitForChromeEndpoint} from './chrome-startup.mjs';
-export async function appHarness() {
+// { presentation: false } pins the Experience Presentation off (the legacy
+// screens, which stay as its rollback); by default the page runs as shipped.
+export async function appHarness({ presentation } = {}) {
   const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
   const root = process.env.A11Y_TEST_ROOT || here;
   // Reuse the established discovery fixture rather than inventing another data model.
@@ -60,7 +62,7 @@ export async function appHarness() {
     async function wait(expression,label,timeout=20000){const start=Date.now();while(Date.now()-start<timeout){if(await evaluate(`Boolean(${expression})`).catch(()=>false))return;await sleep(100);}throw Error('Timed out: '+label);}
     async function key(key,shift=false){const codes={Tab:9,Escape:27,Enter:13,ArrowLeft:37,ArrowRight:39,ArrowUp:38,ArrowDown:40,Home:36,End:35};for(const type of ['keyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:codes[key],modifiers:shift?8:0});}
     async function load(width=1280,height=800){await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<1024});await send('Page.navigate',{url:base+'/index.html?scenario=established'});await wait("document.readyState==='complete'",'document');await sleep(1500);if(!await evaluate('Boolean(window.currentUserProfile?.id)'))await evaluate(`window.currentUserProfile=window.__fixtureProfile;document.querySelectorAll('#login-section,.login-overlay,#auth-container').forEach(el=>el.style.display='none');window.dispatchEvent(new CustomEvent('profile-loaded',{detail:{user:{id:'auth-me'},profile:window.__fixtureProfile}}));true`);await wait('window.AppNav&&window.HomeView&&document.querySelector(".home-view")','member Home');await sleep(600);}
-    await send('Page.enable');await send('Runtime.enable');await send('Fetch.enable',{patterns:[{urlPattern:'*'}]});await send('Page.addScriptToEvaluateOnNewDocument',{source:boot});
+    await send('Page.enable');await send('Runtime.enable');await send('Fetch.enable',{patterns:[{urlPattern:'*'}]});if (presentation === false) await send('Page.addScriptToEvaluateOnNewDocument',{source:"Object.defineProperty(window,'ExperiencePresentationV033',{value:Object.freeze({members:[]}),writable:false,configurable:false});"});await send('Page.addScriptToEvaluateOnNewDocument',{source:boot});
     return {evaluate,send,wait,key,load,sleep,close,dialogs,errors};
   } catch(error){await close();throw error;}
 }

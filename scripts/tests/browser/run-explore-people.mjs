@@ -336,7 +336,10 @@ try {
         .filter(t => t.includes('(fixture)') && !t.startsWith('Dana ') && !t.startsWith('Sam '));
     });
     check(!titles.length, `${name}: no full surname of anyone not connected in tooltips either`, JSON.stringify(titles));
-    check(byName.get('Riley (.') === 'Shares Python' && byName.get('Fay (.') === 'Design, Beekeeping',
+    // Explore's direct path (the presentation, on for every member) says why
+    // in a sentence; the legacy rows say it as a short label.
+    const rileyWhy = byName.get('Riley (.'), fayWhy = byName.get('Fay (.');
+    check((rileyWhy === 'Shares Python' && fayWhy === 'Design, Beekeeping') || (/^You both list python$/i.test(rileyWhy || '') && /^Lists design and beekeeping$/i.test(fayWhy || '')),
       `${name}: a stranger shows what you share, or what they list (from what their limited profile shows)`, JSON.stringify([...byName]));
     check(explore.count === String(explore.rows.length) && /members$/.test(explore.countLabel) && !explore.rows.some(r => /Quinn/.test(r.name)),
       `${name}: the People count is the directory's, with no hidden member counted`, JSON.stringify({ count: explore.count, label: explore.countLabel, rows: explore.rows.length }));

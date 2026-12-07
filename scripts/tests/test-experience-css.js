@@ -71,11 +71,14 @@ assert.match(js, /const allowed = \(data \|\| \[\]\)\.filter\(person => !window\
 assert.match(js, /photoCache\.clear\(\)/, 'photo decisions are dropped on stop (they depend on the viewer)');
 assert.match(js, /window\.profilePhotoUrl\(person\)/, 'photos only through the app\'s photo policy');
 const html = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8');
-assert.match(html, /window\.ExperiencePresentationV033 = \{ members: \[\"11484362-de0b-4774-8482-0f8d9581c8fc\"\] \};/, 'only the explicitly approved pilot member is allowlisted');
+// Owner decision (2026-12-03, "add all"): every signed-in member gets the
+// presentation; Nearify branding stays with the listed pilot member.
+assert.match(html, /window\.ExperiencePresentationV033 = \{ allMembers: true, members: \[\"11484362-de0b-4774-8482-0f8d9581c8fc\"\] \};/, 'the presentation is on for all members; the original pilot stays listed');
+assert.match(html, /window\.NearifyBranding = \{ members: \[\"11484362-de0b-4774-8482-0f8d9581c8fc\"\] \};/, 'Nearify branding only for the explicitly approved pilot member');
 // The pilot member may also be listed in another owner-only pilot flag
 // (the external-knowledge pilot, #472), but nowhere else.
 const PILOT = '11484362-de0b-4774-8482-0f8d9581c8fc';
-const PILOT_FLAGS = /window\.(ExperiencePresentationV033|DiscoverExternalKnowledge) = \{ members: \[/;
+const PILOT_FLAGS = /window\.(ExperiencePresentationV033|DiscoverExternalKnowledge|NearifyBranding) = \{ (allMembers: true, )?members: \[/;
 const pilotLines = html.split('\n').filter(line => line.includes(PILOT));
 assert.ok(pilotLines.length >= 1 && pilotLines.every(line => PILOT_FLAGS.test(line)), 'the pilot member appears only in owner-only pilot flags');
 assert.equal(pilotLines.filter(line => line.includes('ExperiencePresentationV033')).length, 1, 'the Experience Presentation lists the pilot member exactly once');

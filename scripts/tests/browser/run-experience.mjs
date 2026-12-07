@@ -509,8 +509,9 @@ async function verifyNearify() {
       };
     }, rootSel());
 
-    check(await evaluate("typeof window.NearifyBranding === 'boolean' && !document.documentElement.classList.contains('xp-nearify-branding')"),
-      `${width}px: the shipped branding flag leaves unlisted members unbranded`);
+    check(await evaluate("(() => { const b = window.NearifyBranding; return Array.isArray(b?.members) && b.members.length === 1 && !b.members.includes(String(window.__fixtureProfile.id)) && !document.documentElement.classList.contains('xp-nearify-branding'); })()"),
+      `${width}px: the shipped branding flag leaves unlisted members unbranded, with the presentation on`);
+    await setFlag([]);
     await setBrand(true);
     check(!(await isOn()) && (await state()).title === originalTitle, `${width}px: branding does not enable Experience Presentation`);
     await setBrand(false);
@@ -591,10 +592,13 @@ try {
     await loadHome('established', XP_VIEWPORTS[name]);
     const me = await evaluate('String(window.__fixtureProfile.id)');
 
-    // Limited pilot: the shipped flag lists exactly one real member; this synthetic
-    // account is not that member, so it remains on the original presentation.
-    check(!(await isOn()) && (await evaluate(`(() => { const members = window.ExperiencePresentationV033?.members; return Array.isArray(members) && members.length === 1 && !members.includes('${me}'); })()`)) && !!(await evaluate('window.ExperiencePresentation?.version')),
-      `${name}: off for unlisted members (one-member pilot only)`);
+    // Shipped: on for every signed-in member (owner decision, 2026-12-03),
+    // with the original pilot member still listed. The checks below start
+    // from the rollback (flag off) and turn it on for this member.
+    check(await isOn() && (await evaluate(`(() => { const f = window.ExperiencePresentationV033; return f?.allMembers === true && Array.isArray(f.members) && f.members.length === 1 && !f.members.includes('${me}'); })()`)) && !!(await evaluate('window.ExperiencePresentation?.version')),
+      `${name}: on for every signed-in member`);
+    await setFlag([]);
+    await sleep(300);
     const navOff = await evaluate(`JSON.stringify([...document.querySelectorAll('#app-nav .app-nav-btn')].map(b => [b.dataset.destination, b.textContent.trim()]))`);
     await evaluate('window.__aiCalls = window.__aiCalls || []; true');
     const callsBefore = await evaluate('window.__aiCalls.length');

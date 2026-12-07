@@ -7,8 +7,12 @@
  * turns the styles on is only set for a signed-in member the flag lists.
  *
  *   window.ExperiencePresentationV033 = { members: ['<community id>'] }
+ *   window.ExperiencePresentationV033 = { allMembers: true, members: [...] }
  *
- * Roll back: set members to [] (or delete the flag line in index.html).
+ * allMembers (owner decision, 2026-12-03) turns it on for every signed-in
+ * member; members still lists the original pilot.
+ * Roll back: set allMembers to false (back to the listed members), and
+ * members to [] (or delete the flag line in index.html) for no one.
  *
  * What it does when on (all of it undone when it turns off):
  *  - sets html.xp-v033, which scopes every rule in experience-v033.css;
@@ -50,11 +54,20 @@
     const p = window.currentUserProfile || window.CHProfile?.state?.profile || null;
     return p && p.id != null ? String(p.id) : '';
   };
-  const flagListsAnyone = () => Array.isArray(window.ExperiencePresentationV033?.members) && window.ExperiencePresentationV033.members.length > 0;
+  const flagListsAnyone = () => window.ExperiencePresentationV033?.allMembers === true
+    || (Array.isArray(window.ExperiencePresentationV033?.members) && window.ExperiencePresentationV033.members.length > 0);
+
+  // Nearify branding follows the presentation, for the members its own flag
+  // lists ({ members: [...] }); true brands everyone with the presentation.
+  function brandedFor(flag, id) {
+    if (flag === true) return true;
+    return !!id && !!flag && Array.isArray(flag.members) && flag.members.map(String).includes(String(id));
+  }
 
   // Pure, for tests: is the presentation on for this member?
   function isEnabledFor(flag, id) {
     if (!flag || typeof flag !== 'object' || !id) return false;
+    if (flag.allMembers === true) return true;
     return Array.isArray(flag.members) && flag.members.map(String).includes(String(id));
   }
 
@@ -711,6 +724,11 @@
       const more = goal.parentElement.querySelector(':scope > .home-more');
       if (more) more.before(section); else goal.parentElement.append(section);
     }
+    // Home may render "Already working on something?" after the ways in were
+    // added (the presentation is on from first load): keep them before it.
+    const ways = goal.parentElement.querySelector(':scope > .xp-ways');
+    const moreNow = goal.parentElement.querySelector(':scope > .home-more');
+    if (ways && moreNow && ways.nextElementSibling !== moreNow) moreNow.before(ways);
   }
 
   const ART_TABS = { projects: 'projects', organizations: 'organizations', opportunities: 'opportunities' };
@@ -849,7 +867,7 @@
     const on = isEnabledFor(window.ExperiencePresentationV033, profileId());
     const was = root.classList.contains(CLASS);
     root.classList.toggle(CLASS, on);
-    applyBranding(on && window.NearifyBranding === true);
+    applyBranding(on && brandedFor(window.NearifyBranding, profileId()));
     if (on) start(); else if (was || observer) stop();
     return on;
   }
@@ -875,7 +893,7 @@
   const recheck = () => {
     if (!flagListsAnyone() && !root.classList.contains(CLASS)) return;
     const on = isEnabledFor(window.ExperiencePresentationV033, profileId());
-    const branded = on && window.NearifyBranding === true;
+    const branded = on && brandedFor(window.NearifyBranding, profileId());
     if (root.classList.contains(CLASS) !== on || root.classList.contains(BRAND_CLASS) !== branded) apply();
   };
   window.addEventListener('profile-loaded', () => setTimeout(apply, 0));

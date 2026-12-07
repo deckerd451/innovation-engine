@@ -11,7 +11,7 @@ async function shot(name,width){const r=await app.send('Page.captureScreenshot',
 try {
  for(const width of [320,390,1280]){
   if(app) await app.close();
-  app=await appHarness();run=app.evaluate;
+  app=await appHarness({ presentation: false });run=app.evaluate; // the legacy screen system (the presentation's rollback); run-unified-ui covers the presentation
   await app.load(width,844);
   await run(`document.querySelectorAll('.toast,.unified-network-notification,.synapse-notification').forEach(n=>n.remove());true`);
   await check(`getComputedStyle(document.querySelector('#main-content')).backgroundColor==='rgb(11, 16, 36)'`,'Shared Home background at '+width);
