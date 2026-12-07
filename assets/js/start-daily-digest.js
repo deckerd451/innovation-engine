@@ -1691,45 +1691,16 @@ async function downloadReflectionNetworkReport() {
 
 window.StartDailyDigest.downloadNetworkReport = downloadReflectionNetworkReport;
 
-// Durable boundary for a later truthful "Since you were here" surface.  The
-// migration is intentionally optional: a missing column must never prevent
-// the canonical Reflection from rendering.
-let _reflectionWatermarkRecordedFor = null;
-let _reflectionWatermarkSchemaUnavailable = false;
-async function _recordReflectionWatermark(profile) {
-  const supabase = window.supabase;
+// Once per page load, when the canonical Reflection has actually rendered.
+// (The visit watermark that used to be written here needed columns that were
+// never added to production; every page load made a failed request. Removed
+// 2026-12-07; see docs/known-issues/reflection-watermark-400.md on #441.)
+let _reflectionViewedLoggedFor = null;
+function _recordReflectionViewed(profile) {
   const communityId = profile?.id;
-  if (!supabase || !communityId || _reflectionWatermarkSchemaUnavailable || _reflectionWatermarkRecordedFor === String(communityId)) return;
-  // Reuses this function's own once-per-page-load guard above -- fires
-  // exactly when the canonical Reflection has actually rendered.
-  // Independent of the watermark write below succeeding or failing.
+  if (!communityId || _reflectionViewedLoggedFor === String(communityId)) return;
+  _reflectionViewedLoggedFor = String(communityId);
   window.Telemetry?.logEvent('reflection_viewed', { entityType: 'person', entityId: communityId, dedupeKey: communityId });
-  try {
-    const { data: current, error: readError } = await supabase
-      .from('community')
-      .select('reflection_last_visited_at')
-      .eq('id', communityId)
-      .maybeSingle();
-    if (readError) throw readError;
-    const update = { reflection_last_visited_at: new Date().toISOString() };
-    if (current?.reflection_last_visited_at) {
-      update.reflection_previous_visited_at = current.reflection_last_visited_at;
-    }
-    const { error: updateError } = await supabase.from('community').update(update).eq('id', communityId);
-    if (updateError) throw updateError;
-    _reflectionWatermarkRecordedFor = String(communityId);
-  } catch (error) {
-    const message = error?.message || String(error || '');
-    // Older Supabase projects may not have applied the optional watermark
-    // migration yet. Reflection remains fully usable; stop retrying on every
-    // render and keep one actionable diagnostic in the console.
-    if (/reflection_(last|previous)_visited_at|column .* does not exist/i.test(message)) {
-      _reflectionWatermarkSchemaUnavailable = true;
-      console.info('[NetworkReflection] Visit watermark is unavailable until supabase/sql/migrations/20260818_reflection_watermark.sql is applied.');
-    } else {
-      console.warn('[NetworkReflection] Visit watermark unavailable:', message);
-    }
-  }
 }
 
 async function _renderReflectionSupportContent(renderId = _reflectionRenderId) {
@@ -1964,7 +1935,7 @@ window.StartDailyDigest.renderNetworkReflection = function (profile) {
   }
   return briefPromise.then(() => _renderReflectionSupportContent(renderId)).then(result => {
     if (renderId !== _reflectionRenderId) return result;
-    _recordReflectionWatermark(profile);
+    _recordReflectionViewed(profile);
     return result;
   });
 };

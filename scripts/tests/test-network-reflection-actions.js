@@ -16,12 +16,15 @@ const coordinator = fs.readFileSync(path.join(root, 'assets/js/explorer-coordina
 const dashboard = fs.readFileSync(path.join(root, 'assets/js/command-dashboard.js'), 'utf8');
 const engine = fs.readFileSync(path.join(root, 'assets/js/intelligence/daily-brief-engine.js'), 'utf8');
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const migration = fs.readFileSync(path.join(root, 'supabase/sql/migrations/20260818_reflection_watermark.sql'), 'utf8');
 
 assert.match(digest, /_isGenericReflectionNavigation/);
 assert.match(digest, /downloadReflectionNetworkReport/);
 assert.match(digest, /_renderReflectionAttention/);
-assert.match(digest, /reflection_previous_visited_at/);
+// The unapplied visit watermark is gone: no request for columns production
+// doesn't have, and the reflection_viewed event is still logged once.
+assert.doesNotMatch(digest, /reflection_(last|previous)_visited_at/);
+assert.match(digest, /logEvent\('reflection_viewed'/);
+assert.ok(!fs.existsSync(path.join(root, 'supabase/sql/migrations/20260818_reflection_watermark.sql')), 'the never-applied watermark migration is removed');
 assert.doesNotMatch(digest, /Explore Network/);
 assert.doesNotMatch(digest, /Browse Themes/);
 assert.doesNotMatch(digest, /activateReflectionExplorer/);
@@ -42,8 +45,6 @@ assert.match(index, /Current Focus/);
 assert.doesNotMatch(index, /Your Focus Today/);
 assert.doesNotMatch(index, /notification-bell|notificationBell|network-report-button/);
 assert.doesNotMatch(index, /Network Report[\s\S]{0,120}left|left[\s\S]{0,120}Network Report/);
-assert.match(migration, /reflection_last_visited_at/);
-assert.match(migration, /reflection_previous_visited_at/);
 
 console.log('Network Reflection action contract: all checks passed');
 
