@@ -59,6 +59,10 @@ function emptyMemberships() {
     assert.ok(!ids.includes('canonical-me'), 'The user\'s own canonical profile must never be recommended');
     assert.ok(!ids.includes('legacy-dup-me'), 'A duplicate profile row sharing the user\'s auth user_id must also be excluded');
     assert.ok(ids.includes('other-person'), 'A genuinely different person must remain eligible');
+    // Someone the member is not connected to is "First L.", as in search and Explore.
+    const grace = candidates.find(c => c.primary_refs[0].nodeId === 'other-person');
+    assert.equal(grace.headline, 'Grace H.', 'a stranger is shown as First L.');
+    assert.doesNotMatch(JSON.stringify(grace), /hopper/i, 'no full name of a stranger anywhere in the card');
   }
 
   // --- Recommendation dedup: two community rows for the same third party

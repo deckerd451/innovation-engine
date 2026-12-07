@@ -56,9 +56,9 @@ const now = new Date('2026-11-29T12:00:00Z');
   const community = [
     { id: ME, user_id: 'auth-me', name: 'Me', skills: 'Product design' },
     { id: 'dup-me', user_id: 'auth-me', name: 'Me (old row)', skills: ['Product design'] },
-    { id: 'ann', name: 'Ann', skills: ['Product design', 'Research'] },
-    { id: 'dana', name: 'Dana', skills: 'UX, product design' },
-    { id: 'eli', name: 'Eli', skills: ['Design'] },
+    { id: 'ann', name: 'Ann Lee', skills: ['Product design', 'Research'] },
+    { id: 'dana', name: 'Dana Cruz', skills: 'UX, product design' },
+    { id: 'eli', name: 'Eli Park (he/him)', skills: ['Design'] },
     { id: 'fay', name: 'Fay', skills: ['Product management'] },
   ];
   const packages = [
@@ -89,7 +89,10 @@ const now = new Date('2026-11-29T12:00:00Z');
   assert.equal(item.expires_at, '2026-12-15T00:00:00Z');
   for (const m of item.matches) assert.ok(m.evidence && m.evidence.level && m.evidence.permissionBasis, `${m.id} keeps its evidence`);
   assert.equal(item.matches.find(m => m.id === 'ann').evidence.level, 'declared');
-  assert.deepEqual(item.primary_refs[0], { nodeType: 'person', nodeId: 'dana', label: 'Dana' });
+  assert.deepEqual(item.primary_refs[0], { nodeType: 'person', nodeId: 'dana', label: 'Dana Cruz' }, 'a connection is named in full');
+  assert.equal(item.matches.find(m => m.id === 'ann').label, 'Ann L.', 'someone you are not connected to is "First L."');
+  assert.doesNotMatch(JSON.stringify(item), /Ann Lee/, 'no full name of a non-connection anywhere in the item');
+  assert.equal(item.matches.find(m => m.id === 'eli').label, 'Eli P.', 'a pronoun or note in brackets is not taken for a surname');
   const why = engine.getWhy(item.why_key);
   assert.ok(why.factors.some(f => /others’ requests are not read/.test(f)));
 

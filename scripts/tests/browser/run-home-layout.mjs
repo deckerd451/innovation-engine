@@ -92,16 +92,16 @@ const scroller = `(() => { let el = document.querySelector('.home-view'); while 
 
 // Launchpad: one order for everyone. Existing work sits inside "more".
 const ORDER = {
-  participating: ['goal', 'attention', 'steps', 'more'],
-  discover: ['goal', 'attention', 'steps', 'more'],
+  participating: ['goal', 'attention', 'steps', 'signals', 'more'],
+  discover: ['goal', 'attention', 'steps', 'signals', 'more'],
 };
 // ready: the page expression that says the expected sections are shown;
 // parts: what is shown inside "Already working on something?".
 const EXPECT = {
-  returning: { mode: 'participating', shown: ['goal', 'more'], parts: ['mine', 'happening', 'signals'],
-    ready: "m.mode === 'participating' && ['goal', 'more'].every(h => s.includes(h)) && ['mine', 'happening', 'signals'].every(h => m.parts.includes(h))" },
-  'returning-attention': { mode: 'participating', shown: ['goal', 'attention', 'more'], parts: ['mine', 'happening', 'signals'],
-    ready: "m.mode === 'participating' && ['goal', 'attention', 'more'].every(h => s.includes(h)) && ['mine', 'happening', 'signals'].every(h => m.parts.includes(h))" },
+  returning: { mode: 'participating', shown: ['goal', 'signals', 'more'], parts: ['mine', 'happening'],
+    ready: "m.mode === 'participating' && ['goal', 'signals', 'more'].every(h => s.includes(h)) && ['mine', 'happening'].every(h => m.parts.includes(h))" },
+  'returning-attention': { mode: 'participating', shown: ['goal', 'attention', 'signals', 'more'], parts: ['mine', 'happening'],
+    ready: "m.mode === 'participating' && ['goal', 'attention', 'signals', 'more'].every(h => s.includes(h)) && ['mine', 'happening'].every(h => m.parts.includes(h))" },
   'returning-empty': { mode: 'participating', shown: ['goal', 'more'], parts: ['mine', 'happening'],
     ready: "m.mode === 'participating' && ['goal', 'more'].every(h => s.includes(h)) && ['mine', 'happening'].every(h => m.parts.includes(h))" },
   new: { mode: 'discover', shown: ['goal', 'more'], parts: ['happening'],
@@ -127,8 +127,8 @@ try {
       if (JSON.stringify(m.dom) !== JSON.stringify(ORDER[m.mode])) fail(`${tag}: DOM order ${m.dom.join(',')}`);
       for (const h of want.shown) if (!shown.includes(h)) fail(`${tag}: ${h} not shown (${shown.join(',')})`);
       for (const h of want.parts) if (!m.parts.includes(h)) fail(`${tag}: ${h} not shown inside Already working on something? (${m.parts.join(',')})`);
-      if (kind === 'returning-empty' && m.parts.includes('signals')) fail(`${tag}: empty Your activity is shown`);
-      if (kind === 'new' && (m.parts.includes('signals') || m.parts.includes('mine') || shown.includes('attention'))) fail(`${tag}: a new member sees an empty section`);
+      if (kind === 'returning-empty' && shown.includes('signals')) fail(`${tag}: empty Your activity is shown`);
+      if (kind === 'new' && (shown.includes('signals') || m.parts.includes('mine') || shown.includes('attention'))) fail(`${tag}: a new member sees an empty section`);
       if (m.sections[0].home !== 'goal') fail(`${tag}: Discover is not first`);
       if (kind === 'returning-attention' && shown.includes('picked')) { /* allowed only if no inbound row */ }
       // 2. Visual order equals DOM order; one column; small gaps.

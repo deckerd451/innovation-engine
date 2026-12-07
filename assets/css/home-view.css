@@ -336,5 +336,3 @@
 .home-more .home-more-title{font-size:.98rem;color:#c9d3e1;font-weight:700;margin-bottom:.5rem}
 .home-more .home-part+.home-part{margin-top:.75rem}
 .home-more .home-subheading{margin:.2rem 0 .3rem;font-size:.86rem;color:#a3adc0;font-weight:700}
-.home-signals-details summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:#9eefff;font-weight:700;font-size:.9rem}
-.home-signals-details[open] summary{margin-bottom:.25rem}

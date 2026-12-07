@@ -76,7 +76,7 @@ import {
   completedTaskEvidence,
   hpoeCollaborationEvidence,
   hpoeOutcomeEvidence,
-} from './evidence-adapter.js?v=nearify-permissions-20261207';
+} from './evidence-adapter.js?v=home-order-20261207';
 // The adapter's version must match the engine's (start-daily-digest.js and
 // command-dashboard.js load the engine with the same ?v= value), so a
 // browser never pairs a new engine with a cached older adapter.
@@ -1457,11 +1457,12 @@ function _buildPeopleWorthKnowing({ userProfile, community, projects, organizati
       }
       return String(reason.detail || reason.label || '').trim();
     }).filter(Boolean);
-    const label = person.name || person.full_name || person.username || 'Network connection';
+    // Strangers are "First L."; connections and teammates already know them.
+    const label = _shownName(person.name || person.full_name || person.username, !!relationship, 'Community member');
     const why_key = registerWhy({
       label: 'person',
       factors: meaningful.map(reason => `${reason.label || reason.category}: ${reason.detail || 'supported relationship evidence'}`),
-      keywords: _tokenize([person.name, person.role, person.skills, person.interests].flat().join(' ')).slice(0, 8),
+      keywords: _tokenize([label, person.role, person.skills, person.interests].flat().join(' ')).slice(0, 8),
       paths: meaningful.map(reason => reason.category),
       signals: { evidenceCount: meaningful.length, directConnection: connectionStatus === 'accepted' },
       scores: { evidence: _clamp01(score / 10) },
@@ -1767,6 +1768,20 @@ function _buildCapabilityEvidence({ userProfile, capabilityPackages, capabilityA
  * intent's expiry is carried into the item and expired intents are dropped.
  * A listed skill is a declaration, never presented as capability.
  */
+// "First L." for members the viewer is not connected to, as search,
+// Explore and the profile preview show them; full names only for accepted
+// connections (and, where noted, teammates).
+function _shownName(rawName, knowsThem, fallback = 'A member') {
+  const full = String(rawName || '').trim();
+  if (!full) return fallback;
+  if (knowsThem) return full;
+  // The last word that starts with a letter, so "Riley (fixture)" or
+  // "Dana Cruz (she/her)" still reads as a name.
+  const parts = full.split(/\s+/).filter(Boolean);
+  const last = parts.slice(1).reverse().find(part => /^\p{L}/u.test(part));
+  return last ? `${parts[0]} ${last[0].toUpperCase()}.` : parts[0];
+}
+
 const NEEDS_MATCH_NAMES = 2;
 
 function _listedPhrases(value) {
@@ -1811,8 +1826,9 @@ function _buildNeedsAndOffers({ userProfile, myIntents, community, projects, opp
         if (!person?.id || String(person.id) === me || (myAuth && String(person.user_id) === myAuth)) continue;
         const skill = _listedPhrases(person.skills).find(phrase => _phraseMatches(subjectTokens, phrase));
         if (!skill) continue;
-        matches.push({ type: 'person', id: String(person.id), label: person.name || 'A member', evidence: listedSkillEvidence(person, skill),
-          connected: !!memberships?.connectedCommunityIds?.has(String(person.id)) });
+        const connected = !!memberships?.connectedCommunityIds?.has(String(person.id));
+        matches.push({ type: 'person', id: String(person.id), label: _shownName(person.name, connected), evidence: listedSkillEvidence(person, skill),
+          connected });
       }
       matches.sort((a, b) => Number(b.connected) - Number(a.connected) || a.label.localeCompare(b.label));
       for (const pkg of capabilityPackages || []) {

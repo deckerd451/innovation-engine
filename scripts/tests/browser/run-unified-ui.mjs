@@ -530,8 +530,9 @@ try {
     let bad = await legacy('#main-content, #app-nav');
     check(!bad.length, `${name}: Home has no legacy palette`, JSON.stringify(bad));
 
-    // Editorial Home (0.3.4): a labelled photograph and three image-led ways in.
-    await waitFor(`document.querySelectorAll('.xp-ways .xp-tile img').length === 3`, 'ways in', 4000).catch(() => {});
+    // Editorial Home (0.3.4): a labelled photograph and two image-led ways in
+    // (the question at the top is the third way in; no second copy of it).
+    await waitFor(`document.querySelectorAll('.xp-ways .xp-tile img').length === 2`, 'ways in', 4000).catch(() => {});
     await sleep(500);
     const ed = await callInPage(function () {
       const hero = document.querySelector('.home-idea .xp-hero-art');
@@ -550,7 +551,7 @@ try {
     check(ed.hero && ed.alt === '' && ed.loaded && ed.local && /^Illustrative photo · .+ \/ Unsplash$/.test(ed.heroLabel) && ed.eyebrow,
       `${name}: Home leads with a local photograph, decorative to assistive technology and labelled "Illustrative photo" with its credit`, JSON.stringify(ed));
     check(ed.heroWide && ed.headingPx >= 38, `${name}: large type, photograph beside it on desktop`, JSON.stringify({ heroWide: ed.heroWide, px: ed.headingPx }));
-    check(ed.tiles === 3 && ed.tileLabels && ed.tilesLoaded, `${name}: three image-led ways in, each photo labelled illustrative`, JSON.stringify(ed));
+    check(ed.tiles === 2 && ed.tileLabels && ed.tilesLoaded && !ed.tileButtons.includes('Start here ↗'), `${name}: two image-led ways in (no duplicate of the question), each photo labelled illustrative`, JSON.stringify(ed));
     await callInPage(function () { document.querySelector('.xp-ways')?.scrollIntoView({ block: 'start' }); return true; });
     await sleep(500);
     await snap(name, 'after', 'home-ways');
@@ -558,9 +559,6 @@ try {
     check(!tinyWays.length, `${name}: ways-in actions are at least 44px`, JSON.stringify(tinyWays));
     const axeHome = await axe('#main-content');
     check(!axeHome.filter(v => !axeOff.home.includes(v)).length, `${name}: axe finds nothing new on the editorial Home`, JSON.stringify({ on: axeHome, off: axeOff.home }));
-    await callInPage(function () { [...document.querySelectorAll('.xp-ways .xp-tile-action')].find(b => /Start here/.test(b.textContent))?.click(); return true; });
-    await sleep(300);
-    check(await evaluate(`document.activeElement?.id === 'home-idea-input'`), `${name}: "Start here" puts the cursor in the composer`);
     const homeOrder = await evaluate(`(() => { const g = document.querySelector('.home-grid'); const k = [...g.children]; const at = s => k.findIndex(e => e.matches(s)); return JSON.stringify({ goal: at('.home-idea'), ways: at('.xp-ways'), more: at('.home-more'), heroLast: document.querySelector('.home-idea').lastElementChild?.classList.contains('xp-hero-art') }); })()`);
     const o2 = JSON.parse(homeOrder);
     check(o2.goal < o2.ways && (o2.more < 0 || o2.ways < o2.more) && o2.heroLast, `${name}: the photo follows the composer's results; ways in come after the member's own sections`, homeOrder);

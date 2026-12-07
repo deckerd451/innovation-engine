@@ -666,7 +666,8 @@
   }
 
   const WAYS = [
-    { photo: 'workshop-laptops', title: 'Start with an idea', text: 'Say what you’d like to change. Discover turns it into a first step and the people who could help.', action: 'Start here', run: () => { const input = document.getElementById('home-idea-input'); input?.scrollIntoView({ block: 'center' }); input?.focus(); } },
+    // No "Start with an idea" tile: the question at the top of Home is that
+    // way in, and a second copy of it only lengthened the page.
     { photo: 'hands-seedlings', title: 'Build on what came before', text: 'Projects members are working on now, and what earlier CharlestonHacks teams built.', action: 'Explore projects', run: () => openExplore('projects') },
     { photo: 'planting-together', title: 'Meet people who care too', text: 'People in the community: what they bring, and what they’re looking for.', action: 'Explore people', run: () => openExplore('people') },
   ];
