@@ -127,7 +127,7 @@
     el.innerHTML = html || '';
     if (MORE_PARTS.includes(name)) syncMore();
   }
-  const MORE_PARTS = ['mine', 'happening', 'signals'];
+  const MORE_PARTS = ['mine', 'happening'];
   function syncMore() {
     const more = part('more');
     if (more) more.hidden = MORE_PARTS.every(name => part(name)?.hidden !== false);
@@ -145,9 +145,10 @@
     // Every section is listed, so none is pushed to the end by the moves.
     // Returning members: what needs them, their work, what came of it, then
     // recommendations. New members keep discovery first.
-    // Discover first for everyone, then what is waiting on the member and
-    // the steps they chose, then one compact section for existing work.
-    const order = ['goal', 'attention', 'steps', 'more'];
+    // Discover first for everyone, then what is waiting on the member, the
+    // steps they chose and their own activity, then one compact section for
+    // existing work.
+    const order = ['goal', 'attention', 'steps', 'signals', 'more'];
     const more = part('more');
     if (more) more.querySelector('#home-more-title').textContent = participating ? 'Already working on something?' : 'Or join something already happening';
     const grid = view.querySelector('.home-grid');
@@ -1100,7 +1101,9 @@
   // Memory, requests and offers, finished work), rendered by the same code as
   // the Next steps panel from the same brief, so Home reads nothing new. The
   // panel is hidden on Home, so each item is on screen once. Empty sections
-  // are left out; with none, the whole section stays hidden.
+  // are left out; with none, the whole section stays hidden. It is its own
+  // section, open, right after Your steps: the member's own next actions
+  // (record that you started, what came out of it) come before discovery.
   function paintSignals() {
     const el = part('signals');
     const slot = el?.querySelector('[data-home-signals]');
@@ -1121,16 +1124,15 @@
         <section class="home-section home-idea" data-home="goal" aria-labelledby="home-idea-title"></section>
         <section class="home-section home-attention" data-home="attention" aria-labelledby="home-attention-title" hidden></section>
         <section class="home-section home-steps" data-home="steps" aria-labelledby="home-steps-title" hidden></section>
+        <section class="home-section home-signals" data-home="signals" aria-labelledby="home-signals-title" hidden>
+          <h2 class="home-heading" id="home-signals-title">Your activity</h2>
+          <p class="home-signals-note">From your own records, each labelled self-reported, shared by others or confirmed. Only you see this.</p>
+          <div data-home-signals></div>
+        </section>
         <section class="home-section home-more" data-home="more" aria-labelledby="home-more-title" hidden>
           <h2 class="home-heading home-more-title" id="home-more-title">Already working on something?</h2>
           <div class="home-part home-mine" data-home="mine" hidden></div>
           <div class="home-part home-happening" data-home="happening" hidden></div>
-          <div class="home-part home-signals" data-home="signals" hidden>
-            <details class="home-signals-details"><summary><span id="home-signals-title">Your activity</span></summary>
-              <p class="home-signals-note">From your own records, each labelled self-reported, shared by others or confirmed. Only you see this.</p>
-              <div data-home-signals></div>
-            </details>
-          </div>
         </section>
       </div>
     </div>`;

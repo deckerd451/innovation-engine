@@ -107,9 +107,9 @@ try {
         const floodCard = await app.evaluate(`[...document.querySelectorAll('[data-home=happening] .home-invite')].find(b => b.querySelector('.home-invite-title')?.textContent.trim() === 'Flood map for West Ashley')?.innerText || ''`);
         if (!/You list Python/.test(floodCard)) fail(`${tag}: the Flood map card does not say why it fits (${floodCard})`);
       }
-      // #445 order unchanged; Ways to get involved after Your activity / projects.
+      // Order: Your activity (the member's own next actions) right after Your steps.
       const order = await app.evaluate(`[...document.querySelector('.home-grid').children].filter(el => el.dataset.home).map(el => el.dataset.home).join(',')`);
-      if (order !== 'goal,attention,steps,more') fail(`${tag}: section order ${order}`);
+      if (order !== 'goal,attention,steps,signals,more') fail(`${tag}: section order ${order}`);
 
       await app.evaluate(hide);
       await app.evaluate(scrollTo(SEL.happening));

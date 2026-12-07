@@ -26,11 +26,14 @@ const order = JSON.parse(list[1].replace(/'/g, '"'));
 const build = js.slice(js.indexOf('function build('), js.indexOf('async function refreshMine'));
 const sections = [...build.matchAll(/<section class="home-section[^"]*" data-home="([a-z]+)"/g)].map(m => m[1]);
 const parts = [...build.matchAll(/<div class="home-part[^"]*" data-home="([a-z]+)"/g)].map(m => m[1]);
-// 1. Launchpad: Discover, what is waiting, Your steps, then one section for existing work.
-assert.deepEqual(sections, ['goal', 'attention', 'steps', 'more'], 'built in launchpad order');
+// 1. Launchpad: Discover, what is waiting, Your steps, the member's own
+// activity (their next actions), then one section for existing work.
+assert.deepEqual(sections, ['goal', 'attention', 'steps', 'signals', 'more'], 'built in launchpad order');
 assert.deepEqual(order, sections, 'arranged in the same order for everyone');
 // 2. Existing work is kept, inside the secondary section; Your next step and the profile prompt are gone.
-assert.deepEqual(parts, ['mine', 'happening', 'signals']);
+assert.deepEqual(parts, ['mine', 'happening']);
+// Your activity is open, not behind a disclosure.
+assert.doesNotMatch(build, /home-signals-details/);
 assert.doesNotMatch(build, /data-home="(picked|profile)"/);
 // 4
 const desktop = css.match(/\.home-view\[data-layout="desktop"\] \.home-grid \{([^}]*)\}/);

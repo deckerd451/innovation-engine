@@ -71,7 +71,7 @@ html.xp-v033 .xp-ways-title {
   font-size: clamp(25px, 3vw, 38px); line-height: 1.12; letter-spacing: -.04em; margin: 0 0 20px; color: var(--xp-ink);
 }
 html.xp-v033 .xp-ways-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
-@media (min-width: 760px) { html.xp-v033 .xp-ways-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 760px) { html.xp-v033 .xp-ways-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 html.xp-v033 .xp-tile {
   overflow: hidden; border: 1px solid var(--xp-lab-line); border-radius: var(--xp-lab-radius);
   background: var(--xp-lab-surface); display: flex; flex-direction: column;
@@ -156,4 +156,8 @@ html.xp-v033 .dsc-overlay .dsc-past[data-xp-symbol]:has(> .xp-art) { padding-lef
    your attention" stays on the first screen. */
 @media (max-width: 1023px) {
   html.xp-v033 .home-grid:has(> [data-home="attention"]:not([hidden])) > [data-home="goal"] > .xp-hero-art { display: none; }
+  /* Returning members see their own work sooner: shorter photographs. */
+  html.xp-v033 .xp-hero-art { aspect-ratio: 21 / 9; }
+  html.xp-v033 .xp-tile .xp-art { aspect-ratio: 21 / 9; }
+  html.xp-v033 .xp-ways { margin-top: 32px; }
 }
