@@ -126,12 +126,59 @@ export async function reconfirmAuthorization() {
     : { success: false, error: result?.error || 'Unknown error' };
 }
 
+// The member's three Nearify choices (20261207d), separate from linking:
+//   sharePresence  share my Nearify activity with Innovation Engine
+//   useContext     use my Innovation Engine profile to help me in Nearify
+//   discoverable   let Nearify show me to other members
+// Returns null when the server cannot answer (for example before the
+// migration is applied), so callers keep the single-switch layout.
+function _permissions(result) {
+  if (!result?.success) return null;
+  return {
+    status: result.status || 'none',
+    sharePresence: !!result.share_presence,
+    useContext: !!result.use_context,
+    discoverable: !!result.discoverable,
+    choicesConfirmed: !!result.choices_confirmed,
+  };
+}
+
+export async function getPermissions() {
+  const supabase = _getSupabase();
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('get_nearify_permissions');
+  if (error) {
+    console.warn('[NearifyLink] Permissions check failed:', error.message);
+    return null;
+  }
+  return _permissions(typeof data === 'string' ? JSON.parse(data) : data);
+}
+
+export async function setPermissions({ sharePresence, useContext, discoverable } = {}) {
+  const supabase = _getSupabase();
+  if (!supabase) return { success: false, error: 'Supabase not initialized' };
+  const { data, error } = await supabase.rpc('set_nearify_permissions', {
+    p_share_presence: typeof sharePresence === 'boolean' ? sharePresence : null,
+    p_use_context: typeof useContext === 'boolean' ? useContext : null,
+    p_discoverable: typeof discoverable === 'boolean' ? discoverable : null,
+  });
+  if (error) {
+    console.error('[NearifyLink] Saving choices failed:', error.message);
+    return { success: false, error: error.message };
+  }
+  const result = typeof data === 'string' ? JSON.parse(data) : data;
+  const permissions = _permissions(result);
+  return permissions ? { success: true, permissions } : { success: false, error: result?.error || 'Unknown error' };
+}
+
 window.NearifyLink = {
   getLinkedStatus,
   getCachedStatus,
   unlinkAccount,
   getAuthorizationStatus,
   reconfirmAuthorization,
+  getPermissions,
+  setPermissions,
 };
 
 export default window.NearifyLink;

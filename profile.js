@@ -269,6 +269,17 @@
       .ch-experience-desc{color:#ccc;font-size:.78rem;line-height:1.45;margin-top:.3rem;}
       .ch-experience-meta{color:#888;font-size:.72rem;margin-top:.25rem;}
       .ch-experience-actions{margin-top:.55rem;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;}
+      .ch-nearify-choices{border:0;margin:.55rem 0 0;padding:0;min-width:0;display:grid;gap:.5rem;}
+      .ch-nearify-choices-legend{color:#ddd;font-weight:700;font-size:.8rem;padding:0;margin-bottom:.15rem;}
+      .ch-nearify-choice{display:flex;align-items:flex-start;gap:.55rem;cursor:pointer;min-width:0;}
+      .ch-nearify-choice input{width:20px;height:20px;margin:.1rem 0 0;flex:0 0 auto;accent-color:#00e0ff;}
+      .ch-nearify-choice > span{display:flex;flex-direction:column;gap:.1rem;min-width:0;}
+      .ch-nearify-choice-title{color:#eee;font-size:.82rem;font-weight:700;}
+      .ch-nearify-choice-desc{color:#bbb;font-size:.76rem;line-height:1.4;overflow-wrap:anywhere;}
+      .ch-nearify-ask{color:#e8f7ff;}
+      .ch-nearify-save-btn{min-height:44px;padding:.45rem .9rem;border-radius:999px;border:1px solid rgba(0,224,255,.45);background:rgba(0,224,255,.12);color:#e8fbff;font:inherit;font-weight:700;cursor:pointer;}
+      .ch-nearify-save-btn:hover,.ch-nearify-save-btn:focus-visible{border-color:#00e0ff;color:#fff;}
+      .ch-nearify-save-status{color:#8beeff;font-size:.78rem;}
       .ch-right-now-card{margin-top:.75rem;padding:.9rem;border-radius:12px;background:rgba(142,92,255,.08);border:1px solid rgba(142,92,255,.32);}
       .ch-right-now-heading{color:#fff;font-weight:800;font-size:.95rem;letter-spacing:.04em;}
       .ch-right-now-copy{color:#aaa;font-size:.8rem;line-height:1.45;margin:.3rem 0 .7rem;}
@@ -627,17 +638,71 @@
       // while linked=true — never render the reconfirmation prompt or
       // the not-connected copy for a genuinely linked identity)
       const when = linkedAt ? new Date(linkedAt).toLocaleDateString() : "";
-      rowEl.innerHTML = `
+      const disconnectCopy = `<div class="ch-experience-desc">Disconnecting unlinks your accounts, stops Nearify using your profile, deletes your Nearify event check-ins here and takes you off everyone’s People you met. Signing out of the Nearify app doesn’t disconnect.</div>`;
+      const meta = when ? `<div class="ch-experience-meta">Connected since ${escapeHtml(when)}</div>` : "";
+      const permissions = window.NearifyLink.getPermissions ? await window.NearifyLink.getPermissions() : null;
+
+      if (!permissions) {
+        // The server cannot answer about separate choices (not deployed
+        // yet): one switch, as before.
+        rowEl.innerHTML = `
         <details class="ch-connected-app"><summary><span class="ch-experience-name"><span class="connected-dot" aria-hidden="true"></span>Nearify · Connected</span><span class="ch-app-manage">Manage</span></summary>
         <div class="ch-experience-desc">Use my community profile to make introductions more relevant when I participate in Nearify experiences.</div>
         <div class="ch-experience-desc">People you meet at Nearify events see your first name and last initial and the events you were both at, under People you met in Innovation Engine. Your connections also see your full name, photo and short bio.</div>
-        <div class="ch-experience-desc">Disconnecting unlinks your accounts, stops Nearify using your profile, deletes your Nearify event check-ins here and takes you off everyone’s People you met. Signing out of the Nearify app doesn’t disconnect.</div>
-        ${when ? `<div class="ch-experience-meta">Connected since ${escapeHtml(when)}</div>` : ""}
+        ${disconnectCopy}
+        ${meta}
         <div class="ch-experience-actions">
           <button type="button" class="ch-nearify-unlink-btn" id="nearify-unlink-btn">Disconnect</button>
         </div>
         </details>
       `;
+      } else {
+        // Three separate choices. Until the member has chosen once, the
+        // row opens itself and says that nothing more is shared yet.
+        const choice = (id, checked, title, desc) => `
+          <label class="ch-nearify-choice" for="${id}">
+            <input type="checkbox" id="${id}" ${checked ? "checked" : ""}>
+            <span><span class="ch-nearify-choice-title">${title}</span><span class="ch-nearify-choice-desc">${desc}</span></span>
+          </label>`;
+        rowEl.innerHTML = `
+        <details class="ch-connected-app" ${permissions.choicesConfirmed ? "" : "open"}><summary><span class="ch-experience-name"><span class="connected-dot" aria-hidden="true"></span>Nearify · Connected</span><span class="ch-app-manage">${permissions.choicesConfirmed ? "Manage" : "Choose"}</span></summary>
+        ${permissions.choicesConfirmed ? "" : `<div class="ch-experience-desc ch-nearify-ask">Choose what Nearify and Innovation Engine share. Nothing more is shared until you do.</div>`}
+        <fieldset class="ch-nearify-choices"><legend class="ch-nearify-choices-legend">What Nearify and Innovation Engine share</legend>
+          ${choice("nearify-perm-context", permissions.useContext, "Use my profile to help me in Nearify", "Nearify can suggest who to meet at your event and say why, from your skills, projects and organizations.")}
+          ${choice("nearify-perm-share", permissions.sharePresence, "Share my Nearify activity here", "Your event check-ins are kept in Innovation Engine, and you see People you met. Turning this off deletes your check-ins here.")}
+          ${choice("nearify-perm-discoverable", permissions.discoverable, "Let Nearify show me to other members", "People at your event and people you met see your first name and last initial, the events you were both at, and what you have in common. Your connections also see your full name, photo and short bio.")}
+        </fieldset>
+        ${disconnectCopy}
+        ${meta}
+        <div class="ch-experience-actions">
+          <button type="button" class="ch-nearify-save-btn" id="nearify-save-btn">Save choices</button>
+          <button type="button" class="ch-nearify-unlink-btn" id="nearify-unlink-btn">Disconnect</button>
+          <span class="ch-nearify-save-status" id="nearify-save-status" role="status" aria-live="polite"></span>
+        </div>
+        </details>
+      `;
+        content.querySelector("#nearify-save-btn")?.addEventListener("click", async (e) => {
+          const btn = e.currentTarget;
+          const status = content.querySelector("#nearify-save-status");
+          btn.disabled = true;
+          btn.textContent = "Saving…";
+          const result = await window.NearifyLink.setPermissions({
+            useContext: !!content.querySelector("#nearify-perm-context")?.checked,
+            sharePresence: !!content.querySelector("#nearify-perm-share")?.checked,
+            discoverable: !!content.querySelector("#nearify-perm-discoverable")?.checked,
+          });
+          if (result?.success) {
+            await _loadNearifyExperienceRow(content);
+            const saved = content.querySelector("#nearify-save-status");
+            if (saved) saved.textContent = "Saved";
+            content.querySelector("#nearify-experience-row details")?.setAttribute("open", "");
+          } else {
+            btn.disabled = false;
+            btn.textContent = "Save choices";
+            if (status) status.textContent = "Couldn’t save. Try again.";
+          }
+        });
+      }
       content.querySelector("#nearify-unlink-btn")?.addEventListener("click", async (e) => {
         const btn = e.currentTarget;
         btn.disabled = true;

@@ -413,6 +413,61 @@ nu_odd="$(nu_fn)"
 if "${NU[@]}" -f "$ROOT/supabase/sql/migrations/20261207c_nearify_unlink_removes_presence.sql" >/dev/null 2>&1; then echo "   FAIL: 20261207c applied over an unreviewed definition"; exit 1; fi
 [ "$(nu_fn)" = "$nu_odd" ] || { echo "   FAIL: 20261207c changed the function when it stopped"; exit 1; }
 echo "   ok (fails before, own check-ins removed and others kept, mismatch has no effect, idempotent, load-bearing, guarded, rollback byte-exact)"
+echo "Separate Nearify permissions (20261207d)"
+NPM="$ROOT/supabase/sql/migrations/20261207d_nearify_separate_permissions.sql"
+NPR="$ROOT/supabase/sql/rollback/20261207d_nearify_separate_permissions_rollback.sql"
+NPT="$ROOT/scripts/tests/nearify-permissions-db.sql"
+np_fresh() { # database
+  "${PSQL[@]}" -d postgres -c "CREATE DATABASE $1" >/dev/null
+  "${PSQL[@]}" -d "$1" -f "$ROOT/scripts/tests/fixtures/nearify-permissions-prod-baseline.sql" >/dev/null
+  "${PSQL[@]}" -d "$1" -f "$ROOT/scripts/tests/fixtures/nearify-permissions-seed.sql" >/dev/null
+}
+np_catalog() { # the eight functions, the new ones and the table's columns
+  "${PSQL[@]}" -d "$1" -At -c "SELECT p.proname || ' ' || md5(pg_get_functiondef(p.oid)) || ' ' || coalesce(array_to_string(p.proacl, ','), '') FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace UNION ALL SELECT 'column ' || column_name || ' ' || data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'community_experience_authorizations' ORDER BY 1"
+}
+np_fresh ie_np
+NP_PROD="get_nearify_between_intelligence ca63f328fb6b800236b4eb8f07358e77
+get_nearify_event_peers 043be19c968eee91750cdee1c8876179
+get_nearify_event_recommendations 61c2f597737c2ccc22319046e3bc66cb
+get_nearify_live_attendee_signals 64c058d37ab192e41d5c045934634be3
+get_nearify_relationship_enrichment 978034e7382c442c63a236d4d64c8ad8
+ingest_nearify_event_presence 208ab5f26ef517265f3e0f8283de6e14
+link_nearify_account f1fe887cc68aeee009360d3b9c4a4a41
+set_nearify_event_live_presence 8df5b351601b90de172da94cf3bbac82"
+np_md5s() { "${PSQL[@]}" -d "$1" -At -c "SELECT p.proname || ' ' || md5(pg_get_functiondef(p.oid)) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('get_nearify_between_intelligence','get_nearify_event_peers','get_nearify_event_recommendations','get_nearify_live_attendee_signals','get_nearify_relationship_enrichment','ingest_nearify_event_presence','link_nearify_account','set_nearify_event_live_presence') ORDER BY 1"; }
+[ "$(np_md5s ie_np)" = "$NP_PROD" ] || { echo "   FAIL: fixture functions differ from production"; np_md5s ie_np; exit 1; }
+if "${PSQL[@]}" -d ie_np -f "$NPT" >/dev/null 2>&1; then echo "   FAIL: permissions test passed before 20261207d"; exit 1; fi
+np_before="$(np_catalog ie_np)"
+"${PSQL[@]}" -d ie_np -f "$NPM" >/dev/null
+"${PSQL[@]}" -d ie_np -f "$NPM" >/dev/null
+out="$("${PSQL[@]}" -d ie_np -f "$NPT" 2>&1)" || { echo "   FAIL: permissions test after 20261207d"; echo "$out" | tail -3; exit 1; }
+# Each scope check is load-bearing: undo one, the test fails.
+WORKDIR_NP="$(mktemp -d)"
+np_sabotage() { # label, sed expression applied to the migration's function text
+  "${PSQL[@]}" -d postgres -c "DROP DATABASE IF EXISTS ie_np_sab" >/dev/null 2>&1
+  np_fresh ie_np_sab
+  sed "$2" "$NPM" > "$WORKDIR_NP/sabotaged.sql"
+  cmp -s "$WORKDIR_NP/sabotaged.sql" "$NPM" && { echo "   FAIL: sabotage changed nothing: $1"; exit 1; }
+  "${PSQL[@]}" -d ie_np_sab -f "$WORKDIR_NP/sabotaged.sql" >/dev/null 2>&1 || { echo "   FAIL: sabotaged migration did not apply: $1"; exit 1; }
+  if "${PSQL[@]}" -d ie_np_sab -f "$NPT" >/dev/null 2>&1; then echo "   FAIL: not caught: $1"; exit 1; fi
+}
+np_sabotage "presence stored without sharing" "s/OR NOT public.nearify_scope_allowed(v_community_id, 'share_presence') THEN\$/THEN/"
+np_sabotage "candidates shown without choosing" "s/^     AND cea.discoverable\$//"
+np_sabotage "People you met lists peers who are not shown" "s/^              AND a.discoverable)\$/)/"
+np_sabotage "context served without use_context" "s/OR NOT public.nearify_scope_allowed(v_community_id, 'use_context') THEN/THEN/"
+np_sabotage "turning sharing off keeps check-ins" "/DELETE FROM nearify_event_presence WHERE community_id = v_community_id;/d"
+np_sabotage "re-linking resets choices" "s/ELSE community_experience_authorizations.discoverable END/ELSE false END/"
+"${PSQL[@]}" -d ie_np -f "$NPR" >/dev/null
+[ "$(np_catalog ie_np)" = "$np_before" ] || { echo "   FAIL: rollback did not restore the catalog"; diff <(echo "$np_before") <(np_catalog ie_np) | head; exit 1; }
+[ "$(np_md5s ie_np)" = "$NP_PROD" ] || { echo "   FAIL: rollback did not restore production's functions byte for byte"; exit 1; }
+# Guard: an unreviewed definition stops the migration, changing nothing.
+"${PSQL[@]}" -d postgres -c "DROP DATABASE IF EXISTS ie_np_guard" >/dev/null 2>&1
+np_fresh ie_np_guard
+"${PSQL[@]}" -d ie_np_guard -c "CREATE OR REPLACE FUNCTION public.get_nearify_live_attendee_signals(p_nearify_user_ids text[]) RETURNS jsonb LANGUAGE sql SECURITY DEFINER AS \$f\$ SELECT '{}'::jsonb \$f\$" >/dev/null
+np_guard_before="$(np_catalog ie_np_guard)"
+if "${PSQL[@]}" -d ie_np_guard -f "$NPM" >/dev/null 2>&1; then echo "   FAIL: 20261207d applied over an unreviewed definition"; exit 1; fi
+[ "$(np_catalog ie_np_guard)" = "$np_guard_before" ] || { echo "   FAIL: 20261207d changed something when it stopped"; exit 1; }
+echo "   ok (fixture byte-identical to production, fails before, backfill once, idempotent, six sabotages caught, guarded, rollback byte-exact)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"

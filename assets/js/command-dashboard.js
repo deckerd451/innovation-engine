@@ -93,7 +93,7 @@ window.CommandDashboard = (() => {
       return Promise.resolve({ generateDailyBrief: window.generateDailyBrief });
     }
     if (!_briefEnginePromise) {
-      const url = _CD_SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=nearify-reads-20261207';
+      const url = _CD_SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=nearify-permissions-20261207';
       _briefEnginePromise = import(url).catch(err => {
         _briefEnginePromise = null;
         throw err;
