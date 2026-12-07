@@ -7,6 +7,8 @@
 - `deckerd451/nearify-ios` main at `ef5e267`.
 - The live Supabase project `mqbsjlgnsirqsmfnreqd`, read-only.
 
+**Updated 2026-12-07** against main at `02ab5413` and the live project. Discover (#449–#467, #483) now implements Listen → Reflect → Reframe → Discover → Act for every member. Its optional Gemini step sends only the member's sentence, and only after that member says yes. #435, #437, #438 and #439 are merged, with their migrations applied. Sections 1, 4, 15 and 16 mark what changed; the rest still describes the state on 2026-11-30.
+
 **Supersedes:** nothing. It links the existing charters, protocols and PRs in the [source map](#19-source-map) and is the place to resolve conflicts between them.
 
 ---
@@ -47,7 +49,7 @@
 - a deterministic assistance engine with 7 playbooks;
 - an evidence model that never promotes one level to another.
 
-**What does not exist.** There is no component that listens to what a person wants to change, reflects it back, offers other ways to see it, and connects it to real, authorized possibilities. The Daily Brief matches listed terms; it does not understand aspirations. The AI-assisted parts are either fictional (the Gemini synthetic pilot) or offline simulations. The HPOE capability-generation confirmation (#419) was **not confirmed**: plan-and-hold remains the offline baseline. Nearify's passive proximity is paused, and its presence path does not yet check authorization (#437 unmerged).
+**What did not exist on 2026-11-30, and has since shipped.** On Nov 30 no component listened to what a person wants to change, reflected it back, offered other ways to see it and connected it to real, authorized possibilities. Since then, **Discover** does this (`assets/js/discover.js`; #449, #451, #453, #455, #456, #467, #483). It is deterministic by default. The member can opt in to the `discover-intelligence` Edge Function, which sends only their sentence to Gemini; the consent asks once per member, can be switched off, and is stored on the device. Gemini's suggestions are labelled and tied to real listings. The Daily Brief still matches listed terms. Outside Discover, the AI parts remain fictional (the Gemini synthetic pilot) or offline simulations. The HPOE capability-generation confirmation (#419) was **not confirmed**: plan-and-hold remains the offline baseline. Nearify's passive proximity is paused. Since #437 (applied 2026-12-03), its presence path requires authorization.
 
 **Use is very small, and nothing is proven yet.** In the last 30 days, 4 distinct members recorded activity. There are 2 HPOE collaborations, 1 with a jointly confirmed first action, and 0 reusable outcomes. That is activity, not evidence of impact.
 
@@ -107,9 +109,9 @@ These are the eight things the system reasons about. Each has one rule about whe
 
 | Stage | What it means | What exists today | Gap |
 | --- | --- | --- | --- |
-| **Listen** | The person says what they want to change, in their own words, and can skip | Home search (keyword match; `learningQuery` for "I want to learn X"); assistance engine objective entry (`MobileGoalDiscovery`). **That form's mount point is absent from `index.html`, so it does not appear to be reachable.** | Natural sentences fail ("I want to help" returns an error message). There is no conversational intake. |
-| **Reflect** | Show back, in plain words, what was understood, as editable pieces | Assistance engine classifies against 7 playbooks; otherwise asks **one** clarifying question about the obstacle | Not exposed on Home. No "here's what I heard" step. |
-| **Reframe** | Offer 2–3 different ways to see the situation | Assistance engine's obstacle interventions (start, people, decide, waiting); HPOE templates (3 recipes) | Deterministic and narrow. There's no model-assisted reframing, and none is approved for member text. |
+| **Listen** | The person says what they want to change, in their own words, and can skip | **Since 2026-12-01: Discover** (any sentence, from Home's idea box). Before: Home search (keyword match; `learningQuery` for "I want to learn X"); assistance engine objective entry (`MobileGoalDiscovery`). **That form's mount point is absent from `index.html`, so it does not appear to be reachable.** | Natural sentences fail ("I want to help" returns an error message). There is no conversational intake. |
+| **Reflect** | Show back, in plain words, what was understood, as editable pieces | Assistance engine classifies against 7 playbooks; otherwise asks **one** clarifying question about the obstacle | **Since 2026-12-01:** Discover's Reflect, "here's what I heard", editable, with an optional Gemini reading. |
+| **Reframe** | Offer 2–3 different ways to see the situation | Assistance engine's obstacle interventions (start, people, decide, waiting); HPOE templates (3 recipes) | Discover's Reframe offers ways in, plus Gemini's angles when the member said yes, each tied to real listings. |
 | **Imagine** | Possible paths, including combinations the person couldn't see | HPOE compositional planner (gated off, offline-tested); Gemini synthetic generation (fictional only, 3-account audience, server switch) | Nothing reaches members with real inputs. #419's capability generation was not confirmed. |
 | **Connect** | Tie a path to people, resources, projects or opportunities that are genuinely available and authorized | Daily Brief `projects_for_you` and `opportunities_for_you` with reasons and `needs` (#446); published pathways (pilot-gated); HPOE candidates (accepted connections with opt-in) | Results are not tied to an expressed aspiration. Published pathways are hidden from non-pilot members (owner decision 6 is not yet implemented). |
 | **Act** | One chosen action, supported | Ask to join (`joinProjectFromPanel`), I'm interested (opportunity interest), message, HPOE invite, assistance work product | Actions are reachable only after "View details". Home doesn't show "request sent, waiting". |
@@ -438,7 +440,7 @@ The register uses seven classes:
 | Home "Your activity" with evidence labels (#442) | **Verified** (owner confirmed visible) | #442 |
 | Collaboration outcome workflow on Home (#443) | **Merged**; functions match production; no real outcome yet | 0 `hpoe_reusable_outcome` rows |
 | Daily Brief evidence integrations (#427–#430) | **Merged**; read paths exist in production | `get_my_community_intents`, capability functions, HPOE functions present |
-| Nearify presence in the brief only while authorized (#431) | **Merged** (read side) | Client gate; write side is #437 (unmerged) |
+| Nearify presence in the brief only while authorized (#431) | **Merged** (read side) | Client gate; write side #437 merged and applied 2026-12-03 |
 | HPE participation pilot and published pathways (#369, #370) | **Gated** (pilot flags on; members must enroll; 2 consents) | `index.html` flags; `hpe_participation_consent` |
 | Published pathways shown to all (decision 6) | **Designed** (step F) | Owner decision Nov 30 |
 | HPE research pilot | **Blocked** (research off; cohort, retention and steward not approved) | `HPEResearchPilot` unset; 0 research rows |
@@ -451,25 +453,32 @@ The register uses seven classes:
 | HPOE capability generation (#419) | **Synthetic**, **not confirmed**; PR open | Preregistered confirmation NOT CONFIRMED; plan-and-hold remains the baseline |
 | Real-outcome protocol | **Designed** (draft, unfrozen; 619 proposals per arm needed) | `HPOE_REAL_OUTCOME_PROTOCOL.md` |
 | Gemini synthetic generation | **Gated** + **Synthetic** (fictional only; server switch; last use 2026-11-28) | `hpoe-synthesize` deployed; `hpoe_generation_usage` |
-| Model-assisted listening or reframing of member text | **Blocked** (no provider approved for personal data) | Gemini approval excludes personal data |
+| Model-assisted listening or reframing of member text | **Gated** per member (Discover asks once, then sends only the sentence; free tier, disclosed; switchable off) | `discover-intelligence` (#451); `DiscoverIntelligence = true` |
 | Assistance engine (7 playbooks) | **Merged** (deterministic); task assistance reachable on phones from project tasks | `assistance-interventions.js`, `node-panel.js` |
 | Assistance objective entry ("What are you trying to accomplish?") | **Unknown** (mount point `#mgd-goal-discovery` not found in source) | `mobile-goal-discovery.js` |
 | Requests and offers authoring on the web | **Designed** (RPCs exist; no web caller) | `begin_community_intent` and friends present; 1 row |
 | Capability verification by method author | **Blocked** (guard vs RLS mismatch; needs a migration and authorization) | Journey 3 |
-| Account-id identity resolution (#435) | **Designed** (PR open; migration unapplied) | PR #435 |
-| `product_events` privilege tightening (#438), outcome telemetry (#439) | **Designed** (open, unapplied) | PRs open |
-| Reflection watermark 400 (#441) | **Unknown** (documented; recurring) | PR open |
-| Nearify presence requires authorization (#437) | **Designed** (open, unapplied); **current production stores presence without checking authorization** | PR #437 |
+| Account-id identity resolution (#435) | **Merged**; migration `20261129f` applied 2026-12-03 | #435 |
+| `product_events` privilege tightening (#438), outcome telemetry (#439) | **Merged**; migrations `20261129h`, `20261129i` applied 2026-12-03 | #438, #439 |
+| Reflection watermark 400 (#441) | Fix open: #490 removes the client read (owner decision 2026-12-07) | #490 |
+| Nearify presence requires authorization (#437) | **Merged**; migration `20261129g` applied 2026-12-03 (live body checked before) | #437 |
 | Nearify passive proximity (BLE, encounters, UWB) | **Gated off** (paused 2026-11-18; server writes revoked; data deleted) | `AmbientProximity.isEnabled = false` |
 | Nearify event recommendations via Innovation Engine | **Unknown**, likely failing (`get_nearify_event_recommendations` not executable by `authenticated`; iOS calls it) | Production grants; `InnovationEngineBridgeService.swift:559` |
 | Nearify relationship memory and follow-up (Nearify database) | **Merged** in Nearify; not part of Innovation Engine intelligence | nearify-ios ActionLayer |
 | Public projects with owner opt-in (decision 7) | **Designed** (step G; migration) | Owner decision Nov 30 |
 | Community intelligence aggregates | **Designed** | 1 `community_intelligence_events` row |
-| The Discover flow of section 14 | **Designed** | This document |
+| The Discover flow of section 14 | **Merged**, for every member (Listen → Reflect → Reframe → Discover → Act); lighter path from Home (#483) | `discover.js`; #449–#467, #483 |
+| External knowledge: past CharlestonHacks projects in Discover (#472) | **Gated** (one pilot member) | `DiscoverExternalKnowledge`; `data/external-knowledge.json` |
+| Explore: why-this-person and direct contact; request notes (#481, #482, #486) | **Merged**, for every member; notes migration applied 2026-12-07 | `command-dashboard.js`, `connection-notes.js` |
 
 ---
 
 ## 16. Recommended sequence of work
+
+**Status 2026-12-07:**
+- **Done:** item 5 (the Discover flow), items 8 and 9 (#437; #435, #438, #439).
+- **Partly done:** item 14. Gemini reads only the member's sentence, with per-member consent and a deterministic fallback. Helping write a first message is not built.
+- The other items stand as written.
 
 The work is prioritized by contribution to the promise, user value, privacy and dependencies. No new tables are proposed for milestone 1. Each item is its own PR with its own authorization.
 
