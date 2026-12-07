@@ -45,7 +45,7 @@ for(const width of [320,390,1280]){
   await check(`[...document.querySelectorAll('button[onclick]')].some(b=>b.getAttribute('onclick').startsWith('joinProjectFromPanel('))`,'Project join request remains a single action');
   await run(`window.closeNodePanel();window.AppNav.go('explore');true`);await app.sleep(500);
   await check(`document.querySelector('.udc-resource-tab[aria-selected=true]').dataset.resource==='people'`,'Explore starts with people without another category step');
-  await check(`[...document.querySelectorAll('.udc-resource-show-btn')].some(b=>b.textContent.trim()==='View profile')`,'Profile actions have visible labels');
+  await check(`[...document.querySelectorAll('.udc-resource-show-btn')].some(b=>/^(View profile|Profile)$/.test(b.textContent.trim()))`,'Profile actions have visible labels');
   await run(`window.closeNodePanel();window.supabase.__db.organizations.push({id:'direct-org',name:'Python Collective',description:'Local builders'});Object.assign(window.supabase.__db.opportunities.find(o=>o.id==='direct-opp'),{title:'Python mentor',posted_by:'m-eli'});window.supabase.__db.projects.find(p=>p.id==='direct-project').required_skills=['Python'];window.AppNav.go('home');document.querySelector('#home-idea-input').value='Python';document.querySelector('.home-idea-form').requestSubmit();true`);
   await app.wait(`document.querySelector('[data-search-kind="organization"]')`,'all-category search');
   await check(`['People','Projects','Skills','Organizations','Opportunities'].every(label=>[...document.querySelectorAll('.home-idea-results h3')].some(h=>h.textContent===label))`,'One search groups matches from every Explore category');

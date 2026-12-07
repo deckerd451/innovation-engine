@@ -108,7 +108,7 @@ try {
         if (!/You list Python/.test(floodCard)) fail(`${tag}: the Flood map card does not say why it fits (${floodCard})`);
       }
       // #445 order unchanged; Ways to get involved after Your activity / projects.
-      const order = await app.evaluate(`[...document.querySelector('.home-grid').children].map(el => el.dataset.home).join(',')`);
+      const order = await app.evaluate(`[...document.querySelector('.home-grid').children].filter(el => el.dataset.home).map(el => el.dataset.home).join(',')`);
       if (order !== 'goal,attention,steps,more') fail(`${tag}: section order ${order}`);
 
       await app.evaluate(hide);

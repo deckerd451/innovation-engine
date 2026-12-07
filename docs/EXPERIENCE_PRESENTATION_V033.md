@@ -190,14 +190,18 @@ For pilot members, an idea typed on Home now opens Discover **straight on "What 
 ## Flag and rollback
 
 ```html
-<script>window.ExperiencePresentationV033 = { members: ["11484362-de0b-4774-8482-0f8d9581c8fc"] };</script>
+<script>window.ExperiencePresentationV033 = { allMembers: true, members: ["11484362-de0b-4774-8482-0f8d9581c8fc"] };</script>
+<script>window.NearifyBranding = { members: ["11484362-de0b-4774-8482-0f8d9581c8fc"] };</script>
 ```
 
-- **On:** only for signed-in members whose community id is listed. The current pilot lists one community profile ID; all other members remain off. A missing flag, `enabled: true`, or no signed-in profile all mean off.
+- **On:** for every signed-in member (`allMembers: true`, owner decision of 2026-12-03, "add all"). `members` still lists the original pilot. A missing flag, `enabled: true`, or no signed-in profile all mean off.
+- **Nearify branding** (the "Nearify" heading and the "Nearify | CharlestonHacks" title) follows the presentation but only for the members `NearifyBranding` lists: still the one pilot member (owner's choice when widening). `NearifyBranding = true` would brand everyone with the presentation.
 - **Rollback:**
-  - set `members: []` or delete the flag line, then redeploy and reload;
+  - back to the pilot: set `allMembers: false` (or remove it), then redeploy and reload;
+  - off for everyone: also set `members: []` or delete the flag line;
   - or remove the three `experience-v033` tags (two stylesheets, one script) from `index.html`.
 - **Live check:** `ExperiencePresentation.apply()` re-reads the flag at once. Turning it off removes every class, attribute and element it added.
+- **Tests:** the browser suites run the page as shipped (presentation on). Suites about the legacy screens pin it off: `appHarness({ presentation: false })` (screen-system) and run-discover's boot (Discover's own behaviour; run-experience covers Discover with it on). run-unified-ui and run-experience check it on by default, then off and on again.
 
 ## Files
 

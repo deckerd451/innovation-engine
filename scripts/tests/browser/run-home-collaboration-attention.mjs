@@ -73,7 +73,7 @@ const scrollTop = `document.querySelector('#mobile-you-content')?.scrollTo(0,0);
 const onFirstScreen = `(() => { const r = ${rowButton}?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight; })()`;
 // Harness-only notices from the fake client (as run-home-purpose-flow.mjs).
 const clearToasts = `document.querySelectorAll('.toast,.toast-notification,.unified-network-notification,.synapse-notification').forEach(n => n.remove()); true`;
-const firstSection = `[...document.querySelector('.home-grid').children].find(el => !el.hidden)?.dataset.home`;
+const firstSection = `[...document.querySelector('.home-grid').children].filter(el => el.dataset.home).find(el => !el.hidden)?.dataset.home`;
 
 const app = await appHarness();
 const results = [];
@@ -89,7 +89,7 @@ try {
     if (!proposal.includes('Review the outcome')) fail(`${layout}: proposal action`);
     if (/PAIR-PRIVATE/.test(proposal)) fail(`${layout}: outcome text copied into attention`);
     if ((await app.evaluate(firstSection)) !== 'goal') fail(`${layout}: Discover is not the first section`);
-    if ((await app.evaluate(`[...document.querySelector('.home-grid').children].filter(el => !el.hidden)[1]?.dataset.home`)) !== 'attention') fail(`${layout}: attention does not follow Discover`);
+    if ((await app.evaluate(`[...document.querySelector('.home-grid').children].filter(el => el.dataset.home).filter(el => !el.hidden)[1]?.dataset.home`)) !== 'attention') fail(`${layout}: attention does not follow Discover`);
     await app.evaluate(scrollTop); await app.sleep(200);
     if (!await app.evaluate(onFirstScreen)) fail(`${layout}: the action is not on the first screen`);
     const below = await app.evaluate(signalsText);

@@ -75,10 +75,12 @@ const seed = kind => `(async () => {
 
 const measure = `(() => {
   const grid = document.querySelector('.home-grid');
-  const shown = [...grid.children].filter(el => !el.hidden && getComputedStyle(el).display !== 'none');
+  const shown = [...grid.children].filter(el => el.dataset.home && !el.hidden && getComputedStyle(el).display !== 'none'); // the presentation's own sections (no data-home) keep their own spacing
   return {
     mode: document.querySelector('.home-view').dataset.homeMode,
-    dom: [...grid.children].map(el => el.dataset.home),
+    // The presentation's own sections (no data-home, e.g. its ways in) between Home's sections.
+    extras: [...grid.children].filter(el => !el.dataset.home && !el.hidden && getComputedStyle(el).display !== 'none').map(el => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }),
+    dom: [...grid.children].filter(el => el.dataset.home).map(el => el.dataset.home), // the presentation's own additions carry no data-home
     parts: [...grid.querySelectorAll('[data-home=more] > .home-part')].filter(el => !el.hidden).map(el => el.dataset.home),
     sections: shown.map(el => { const r = el.getBoundingClientRect(); const label = document.getElementById(el.getAttribute('aria-labelledby') || '');
       return { home: el.dataset.home, top: r.top, bottom: r.bottom, left: Math.round(r.left), width: Math.round(r.width), labelled: !!label && !!label.textContent.trim() && el.contains(label) }; }),
@@ -133,10 +135,17 @@ try {
       for (let i = 1; i < m.sections.length; i++) {
         const a = m.sections[i - 1], b = m.sections[i];
         if (b.top < a.bottom - 1) fail(`${tag}: ${b.home} is beside or above ${a.home} (not one column)`);
-        const gap = b.top - a.bottom;
-        if (gap > 48) fail(`${tag}: ${Math.round(gap)} px gap between ${a.home} and ${b.home}`);
+        // Measured to the nearest edge, so a presentation section in between counts as content.
+        const inBetween = m.extras.filter(x => x.top >= a.bottom - 1 && x.bottom <= b.top + 1);
+        const edges = [a.bottom, ...inBetween.flatMap(x => [x.top, x.bottom]), b.top].sort((p, q) => p - q);
+        const gap = Math.max(...edges.slice(1).map((e, k) => (k % 2 === 0 ? e - edges[k] : 0)));
+        if (gap > (inBetween.length ? 80 : 48)) fail(`${tag}: ${Math.round(gap)} px gap between ${a.home} and ${b.home}`); // the presentation sets its ways in apart (56px margin)
       }
-      const lefts = new Set(m.sections.map(s => s.left)), widths = new Set(m.sections.map(s => s.width));
+      // With the Experience Presentation the hero (the goal section) widens
+      // for its photograph by design; the other sections keep a reading measure.
+      const xpHero = await app.evaluate(`!!document.querySelector('.home-grid > [data-home="goal"].xp-hero')`);
+      const aligned = m.sections.filter(s => !(xpHero && s.home === 'goal'));
+      const lefts = new Set(m.sections.map(s => s.left)), widths = new Set(aligned.map(s => s.width));
       if (lefts.size !== 1 || widths.size !== 1) fail(`${tag}: sections differ in left/width ${[...lefts]}/${[...widths]}`);
       // 3. Every shown section is named by its own heading.
       for (const s of m.sections) if (!s.labelled) fail(`${tag}: ${s.home} has no heading naming it`);
