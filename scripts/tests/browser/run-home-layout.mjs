@@ -71,7 +71,11 @@ const seed = kind => `(async () => {
   return true;
 })()`;
 
-const visible = sel => `(() => { const el = document.querySelector(${JSON.stringify(sel)}); return !!el && !el.closest('[hidden]') && el.getClientRects().length > 0; })()`;
+// A selector as a JavaScript string literal for the page, with the
+// characters that could end the literal or a script escaped.
+const UNSAFE = { '<': '\\u003C', '>': '\\u003E', '/': '\\u002F', '\u2028': '\\u2028', '\u2029': '\\u2029' };
+const literal = text => JSON.stringify(String(text)).replace(/[<>/\u2028\u2029]/g, ch => UNSAFE[ch]);
+const visible = sel => `(() => { const el = document.querySelector(${literal(sel)}); return !!el && !el.closest('[hidden]') && el.getClientRects().length > 0; })()`;
 const home = `(() => {
   const root = document.querySelector(innerWidth >= 1024 ? '#cd-home' : '#mobile-you-content');
   const shown = [...root.querySelectorAll('.home-grid > [data-home]')].filter(el => !el.hidden && el.getClientRects().length).map(el => el.dataset.home);
