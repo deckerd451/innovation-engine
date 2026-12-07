@@ -270,15 +270,24 @@ ${debug ? `
         // The Nearify row fills in when Nearify answers, so look again.
         // The Experience Presentation may recompose You just after it opens,
         // which can move the row and drop focus: settle it again.
-        const show = () => {
+        // Only when focus was displaced (it fell to the page), and never once
+        // the member has moved on by key or pointer.
+        let moved = false;
+        const onMove = () => { moved = true; };
+        document.addEventListener('pointerdown', onMove, { capture: true, once: true });
+        document.addEventListener('keydown', onMove, { capture: true, once: true });
+        const show = (first) => {
+          if (moved) return;
           const now = document.querySelector(selector) || el;
+          const displaced = !document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected;
+          if (!first && !displaced && document.activeElement !== now) return;
           if (!now.matches('input, button, a, [tabindex]')) now.setAttribute('tabindex', '-1');
           now.scrollIntoView({ block: 'start' });
           if (document.activeElement !== now) now.focus({ preventScroll: true });
         };
-        show();
-        setTimeout(show, 400);
-        setTimeout(show, 1000);
+        show(true);
+        setTimeout(() => show(false), 400);
+        setTimeout(() => { show(false); document.removeEventListener('pointerdown', onMove, true); document.removeEventListener('keydown', onMove, true); }, 1000);
       } else if (++tries < 40) {
         setTimeout(find, 100);
       }
