@@ -5,6 +5,23 @@ import { appHarness } from './helpers/app-harness.mjs';
 
 const app = await appHarness();
 const run = app.evaluate;
+// This suite tests collaboration, not the calendar. Published pathways expire
+// seven days after their last official-source review (renewal is a human
+// step, checked daily by the HPE opportunity freshness workflow), so the
+// browser sees the published file as if each pathway was reviewed a day ago.
+// The published content itself is unchanged.
+await app.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const response = await realFetch(input, init);
+    if (!String(input && input.url || input).includes('data/hpe-published-opportunities.json')) return response;
+    const rows = await response.clone().json();
+    const day = 864e5, now = Date.now();
+    const fresh = (Array.isArray(rows) ? rows : rows.opportunities || []).map(row => ({ ...row, reviewedAt: new Date(now - day).toISOString(), deadline: new Date(now + 6 * day).toISOString() }));
+    const body = Array.isArray(rows) ? fresh : { ...rows, opportunities: fresh };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+})();` });
 const require = createRequire(import.meta.url);
 const panel = 'document.querySelector(".home-collaboration")';
 const click = text => run(`Array.from(${panel}.querySelectorAll('button')).find(b=>b.textContent===${JSON.stringify(text)}).click();true`);
