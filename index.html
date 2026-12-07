@@ -1254,7 +1254,27 @@
   <link rel="stylesheet" href="assets/css/experience-v033-app.css?v=20261203-notes">
   <link rel="stylesheet" href="assets/css/experience-v034-editorial.css?v=20261203-editorial">
   <script src="assets/js/editorial-photos.js?v=20261203-editorial" defer></script>
-  <script src="assets/js/experience-v033.js?v=20261203-direct" defer></script>
+  <script>window.NearifyBranding = true;</script>
+  <script src="assets/js/experience-v033.js?v=20261204-nearify" defer></script>
+  <style>
+    /* Nearify mark from CharlestonHacks' footer. Embedded to avoid an asset request. */
+    html.xp-v033 .xp-eyebrow.xp-nearify {
+      color: var(--xp-muted); font-weight: 500; letter-spacing: normal; text-transform: none;
+    }
+    @media (max-width: 1023px) {
+      /* Keep the attribution clear of the floating Actions button. */
+      html.xp-v033 .xp-eyebrow.xp-nearify { margin-inline-end: 40px; }
+      html.xp-v033 body:has(#btn-admin-mobile[style*="display: flex"]) .xp-eyebrow.xp-nearify { margin-inline-end: 96px; }
+    }
+    html.xp-v033 .xp-nearify-name {
+      display: flex; align-items: center; gap: 8px; margin-bottom: 2px;
+      color: var(--xp-ink); font-size: 18px; font-weight: 700;
+    }
+    html.xp-v033 .xp-nearify-name::before {
+      content: ""; width: 20px; height: 20px; flex: 0 0 20px;
+      background: center / contain no-repeat url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAMAAAC7IEhfAAAAXVBMVEX///8iRP8zM/9EM/9VM/9mIv93Iv8AZv8RVf8zRP+IIv+ZIv+qIv8Ad/8RRP+7Iv8AiP9VIv8Aqv8Amf8iVf/MIv8Au//dIv/uEf/uIv/dEf8AzP8AVf//Ef8A3f81iz5FAAAAAXRSTlMAQObYZgAAAM1JREFUOMvd0tsSgiAQBmCwVAINlRDT6v0fUw6e49RMN7VXe/HNv+wOAPx1weR0TrOQynMELwpiUvhcWeboCidI3a6qJIRydi1lQZ2yYQrezCNVJLe7tmGmWaGwunZp/XBXaZpp2EVATHxQLoOM1LNdUJ8HwWSBjki2gcADG6bvaEZ7oDyjTpzXyQIQfA7x9yGJhgUXdzss36CIg1T0kZCHYW0OGQVxNCS2P97aoC1yOMBlm4McZvjYSAV53z037rXCVU6RO+goHRlmP1cjM9MXPpc6V4cAAAAASUVORK5CYII=");
+    }
+  </style>
 <script src="./assets/js/portal-deck-bridge.js?v=1"></script>
   <script src="./assets/js/portal-event-context.js?v=3"></script>
 <script src="assets/js/campaign-destination.js?v=people-20261121" defer></script>

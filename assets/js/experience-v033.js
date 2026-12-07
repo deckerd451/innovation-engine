@@ -35,6 +35,8 @@
   'use strict';
 
   const CLASS = 'xp-v033';
+  const BRAND_CLASS = 'xp-nearify-branding';
+  let originalTitle = null;
   const root = document.documentElement;
   let observer = null;
   let frame = 0;
@@ -659,10 +661,20 @@
   function enhanceHome() {
     const goal = document.querySelector('.home-view [data-home="goal"]');
     if (!goal || !goal.querySelector('#home-idea-title') || !window.EditorialPhotos) return;
-    if (!goal.querySelector(':scope > .xp-eyebrow')) {
-      const eyebrow = created('p', 'xp-eyebrow');
-      eyebrow.textContent = 'CharlestonHacks · Innovation Engine';
-      goal.prepend(eyebrow);
+    const branded = root.classList.contains(BRAND_CLASS);
+    let eyebrow = goal.querySelector(':scope > .xp-eyebrow');
+    if (!eyebrow || eyebrow.classList.contains('xp-nearify') !== branded) {
+      const prior = eyebrow;
+      eyebrow = created('p', branded ? 'xp-eyebrow xp-nearify' : 'xp-eyebrow');
+      if (branded) {
+        const name = document.createElement('span');
+        name.className = 'xp-nearify-name';
+        name.textContent = 'Nearify';
+        eyebrow.append(name, 'Stewarded by CharlestonHacks, a nonprofit. Powered by Innovation Engine.');
+      } else {
+        eyebrow.textContent = 'CharlestonHacks · Innovation Engine';
+      }
+      if (prior) prior.replaceWith(eyebrow); else goal.prepend(eyebrow);
     }
     if (!goal.querySelector(':scope > .xp-hero-art')) {
       // Last in the section: on phones it follows the composer's results and
@@ -820,10 +832,24 @@
     closeAsked = false;
   }
 
+  function applyBranding(on) {
+    if (root.classList.contains(BRAND_CLASS) === on) return;
+    root.classList.toggle(BRAND_CLASS, on);
+    if (on) {
+      originalTitle = document.title;
+      document.title = 'Nearify | CharlestonHacks';
+    } else {
+      document.title = originalTitle;
+      originalTitle = null;
+    }
+    schedule();
+  }
+
   function apply() {
     const on = isEnabledFor(window.ExperiencePresentationV033, profileId());
     const was = root.classList.contains(CLASS);
     root.classList.toggle(CLASS, on);
+    applyBranding(on && window.NearifyBranding === true);
     if (on) start(); else if (was || observer) stop();
     return on;
   }
@@ -848,10 +874,12 @@
   // lookup. Nothing runs at all while the flag lists no one.
   const recheck = () => {
     if (!flagListsAnyone() && !root.classList.contains(CLASS)) return;
-    if (root.classList.contains(CLASS) !== isEnabledFor(window.ExperiencePresentationV033, profileId())) apply();
+    const on = isEnabledFor(window.ExperiencePresentationV033, profileId());
+    const branded = on && window.NearifyBranding === true;
+    if (root.classList.contains(CLASS) !== on || root.classList.contains(BRAND_CLASS) !== branded) apply();
   };
   window.addEventListener('profile-loaded', () => setTimeout(apply, 0));
-  window.addEventListener('user-logged-out', () => { root.classList.remove(CLASS); stop(); watch(); });
+  window.addEventListener('user-logged-out', () => { applyBranding(false); root.classList.remove(CLASS); stop(); watch(); });
   window.addEventListener('pageshow', recheck);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') recheck(); });
   // Before Discover or any other screen opens, and while a restored session
