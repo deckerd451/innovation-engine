@@ -390,6 +390,29 @@ np_revoked_stores() { "${NP[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub=
 "${NP[@]}" -f "$ROOT/supabase/sql/rollback/20261129g_nearify_presence_requires_authorization_rollback.sql" >/dev/null
 [ "$(np_fns)" = "947b67db6e7361de375f7734ba55d269 a22336c1e01cf47b04cdcd6f2a743f3d" ] || { echo "   FAIL: rollback did not restore the production functions byte for byte"; exit 1; }
 echo "   ok (post-revocation storage reproduced and closed for revoked/unconfirmed/none, authorized unchanged, idempotent, rollback byte-exact)"
+echo "Disconnecting Nearify removes the member's own check-ins (20261207c)"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_nearify_unlink" >/dev/null
+NU=("${PSQL[@]}" -d ie_nearify_unlink)
+nu_fn() { "${NU[@]}" -At -c "SELECT md5(pg_get_functiondef('public.unlink_nearify_account(text)'::regprocedure))"; }
+NU_PROD=33247b4aafcdc434d5d92242f1c67bb7
+"${NU[@]}" -f "$ROOT/scripts/tests/fixtures/nearify-presence-authorization-bootstrap.sql" >/dev/null
+"${NU[@]}" -f "$ROOT/scripts/tests/fixtures/nearify-unlink-prod-function.sql" >/dev/null
+[ "$(nu_fn)" = "$NU_PROD" ] || { echo "   FAIL: fixture unlink function differs from production ($(nu_fn))"; exit 1; }
+if "${NU[@]}" -f "$ROOT/scripts/tests/nearify-unlink-db.sql" >/dev/null 2>&1; then echo "   FAIL: unlink test passed before 20261207c"; exit 1; fi
+"${NU[@]}" -f "$ROOT/supabase/sql/migrations/20261207c_nearify_unlink_removes_presence.sql" >/dev/null
+"${NU[@]}" -f "$ROOT/supabase/sql/migrations/20261207c_nearify_unlink_removes_presence.sql" >/dev/null
+"${NU[@]}" -f "$ROOT/scripts/tests/nearify-unlink-db.sql" >/dev/null || { echo "   FAIL: unlink test after 20261207c"; "${NU[@]}" -f "$ROOT/scripts/tests/nearify-unlink-db.sql" 2>&1 | tail -3; exit 1; }
+# Load-bearing: without the presence delete the test fails.
+"${NU[@]}" -c "$(sed -n '/^CREATE OR REPLACE FUNCTION public.unlink_nearify_account/,/^\$function\$;/p' "$ROOT/supabase/sql/migrations/20261207c_nearify_unlink_removes_presence.sql" | sed '/DELETE FROM nearify_event_presence/d')" >/dev/null
+if "${NU[@]}" -f "$ROOT/scripts/tests/nearify-unlink-db.sql" >/dev/null 2>&1; then echo "   FAIL: removing the presence delete was not caught"; exit 1; fi
+"${NU[@]}" -f "$ROOT/supabase/sql/rollback/20261207c_nearify_unlink_removes_presence_rollback.sql" >/dev/null
+[ "$(nu_fn)" = "$NU_PROD" ] || { echo "   FAIL: rollback did not restore the production function byte for byte"; exit 1; }
+# Guard: an unreviewed definition stops the migration, changing nothing.
+"${NU[@]}" -c "CREATE OR REPLACE FUNCTION public.unlink_nearify_account(p_expected_nearify_user_id text) RETURNS jsonb LANGUAGE sql SECURITY DEFINER AS \$f\$ SELECT '{}'::jsonb \$f\$" >/dev/null
+nu_odd="$(nu_fn)"
+if "${NU[@]}" -f "$ROOT/supabase/sql/migrations/20261207c_nearify_unlink_removes_presence.sql" >/dev/null 2>&1; then echo "   FAIL: 20261207c applied over an unreviewed definition"; exit 1; fi
+[ "$(nu_fn)" = "$nu_odd" ] || { echo "   FAIL: 20261207c changed the function when it stopped"; exit 1; }
+echo "   ok (fails before, own check-ins removed and others kept, mismatch has no effect, idempotent, load-bearing, guarded, rollback byte-exact)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"

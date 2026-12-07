@@ -312,9 +312,9 @@ const extra = `(() => {
 })();`;
 
 const WORDS = {
-  visible: 'People you meet at Nearify events can see your name, short bio and the events you were both at, under People you met in Innovation Engine.',
-  none: 'Connect from the Nearify app to use your community profile there. Once connected, people you meet at Nearify events can see your name, short bio and the events you were both at, under People you met in Innovation Engine.',
-  disconnect: 'Disconnecting unlinks your accounts and stops Nearify using your profile. It doesn’t erase encounters already recorded: people you met can still see them.',
+  visible: 'People you meet at Nearify events see your first name and last initial and the events you were both at, under People you met in Innovation Engine. Your connections also see your full name, photo and short bio.',
+  none: 'Connect from the Nearify app to use your community profile there. Once connected, people you meet at Nearify events see your first name and last initial and the events you were both at, under People you met in Innovation Engine.',
+  disconnect: 'Disconnecting unlinks your accounts, stops Nearify using your profile, deletes your Nearify event check-ins here and takes you off everyone’s People you met. Signing out of the Nearify app doesn’t disconnect.',
 };
 const nearifyRow = () => callInPage(function () {
   const row = document.getElementById('nearify-experience-row');
