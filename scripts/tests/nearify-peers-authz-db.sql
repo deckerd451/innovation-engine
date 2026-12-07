@@ -20,6 +20,17 @@ INSERT INTO public.community (id, user_id, name, email, bio, image_url, is_hidde
   ('10000000-0000-4000-8000-0000000000a5', 'a0000000-0000-4000-8000-0000000000a5', 'Hope', 'hope@example.test', 'Hope bio', NULL, true),
   ('10000000-0000-4000-8000-0000000000a6', 'a0000000-0000-4000-8000-0000000000a6', 'Hal', 'hal@example.test', 'Hal bio', NULL, true);
 
+-- Everyone here has linked Nearify, so this file tests the hidden-member
+-- rule alone (20261207b also requires active authorization; see
+-- nearify-read-authorization-db.sql). The table exists only in section 8.
+DO $$ BEGIN
+  IF to_regclass('public.community_experience_authorizations') IS NOT NULL THEN
+    INSERT INTO public.community_experience_authorizations (community_id, experience, status)
+    SELECT id, 'nearify', 'authorized' FROM public.community
+    WHERE id::text LIKE '10000000-0000-4000-8000-0000000000a_';
+  END IF;
+END $$;
+
 INSERT INTO public.connections (from_user_id, to_user_id, status) VALUES
   ('10000000-0000-4000-8000-0000000000a4', '10000000-0000-4000-8000-0000000000a1', 'accepted'),
   ('10000000-0000-4000-8000-0000000000a5', '10000000-0000-4000-8000-0000000000a1', 'pending'),

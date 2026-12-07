@@ -17,6 +17,10 @@
 #   7. Connection request notes (20261207): fails before, passes after,
 #      idempotent, the immutability rule is load-bearing, stops on an
 #      unreviewed trigger body, and the rollback is exact.
+#   8. Nearify reads honour Nearify authorization (20261207b): fails before,
+#      passes after, idempotent, each rule is load-bearing, drops an old
+#      co-attendee policy, stops on an ungated recommendations body, and the
+#      rollback is exact.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -30,6 +34,8 @@ M3="$ROOT/supabase/sql/migrations/20261028_nearify_peers_hidden_members.sql"
 R3="$ROOT/supabase/sql/rollback/20261028_nearify_peers_hidden_members_rollback.sql"
 M4="$ROOT/supabase/sql/migrations/20261207_connection_request_note.sql"
 R4="$ROOT/supabase/sql/rollback/20261207_connection_request_note_rollback.sql"
+M5="$ROOT/supabase/sql/migrations/20261207b_nearify_read_authorization.sql"
+R5="$ROOT/supabase/sql/rollback/20261207b_nearify_read_authorization_rollback.sql"
 TESTS=(notification-authz-db.sql connection-authz-db.sql membership-authz-db.sql nearify-peers-authz-db.sql)
 PORT="${AUTHZ_PG_PORT:-54331}"
 
@@ -252,6 +258,61 @@ if [ "$(note_catalog authz_note)" = "$note_before" ]; then
   echo "   ok: rollback restores the catalog exactly"
 else
   echo "   FAILED: rollback"; diff <(echo "$note_before") <(note_catalog authz_note) | head | sed 's/^/     /'; fail=1
+fi
+
+echo "8. Nearify reads honour Nearify authorization (20261207b)"
+NR_TEST="$ROOT/scripts/tests/nearify-read-authorization-db.sql"
+NR_BASE="$ROOT/scripts/tests/fixtures/nearify-read-authorization-baseline.sql"
+fresh_db authz_nr "$M1" "$M2" "$M3" "$NR_BASE"
+if out="$("${PSQL[@]}" -d authz_nr -f "$NR_TEST" 2>&1)"; then
+  echo "   UNEXPECTED PASS: read authorization test passed without 20261207b"; fail=1
+else
+  echo "   expected failure before 20261207b: $(first_failure "$out")"
+fi
+nr_before="$(snapshot authz_nr)"
+apply authz_nr "$M5" && apply authz_nr "$M5" || { echo "   FAILED: 20261207b did not apply twice"; fail=1; }
+for t in nearify-read-authorization-db.sql nearify-peers-authz-db.sql; do
+  if out="$("${PSQL[@]}" -d authz_nr -f "$ROOT/scripts/tests/$t" 2>&1)"; then echo "   $out"; else echo "   FAILED: $t after 20261207b"; echo "$out" | tail -3 | sed 's/^/     /'; fail=1; fi
+done
+nr_sabotage() { # label, SQL that undoes one protection after 20261207b
+  fresh_db authz_nr_sabotage "$M1" "$M2" "$M3" "$NR_BASE" "$M5"
+  "${PSQL[@]}" -d authz_nr_sabotage -c "$2" >/dev/null 2>&1
+  if out="$("${PSQL[@]}" -d authz_nr_sabotage -f "$NR_TEST" 2>&1)"; then
+    echo "   NOT CAUGHT: $1"; fail=1
+  else
+    echo "   caught: $1 -> $(first_failure "$out")"
+  fi
+}
+M5_PEERS="$(sed -n '/^CREATE OR REPLACE FUNCTION public.get_nearify_event_peers/,/^\$\$;/p' "$M5")"
+nr_sabotage "revoked callers still see People you met" \
+  "$(sed "s/IF v_caller_status IS NULL OR v_caller_status = 'revoked' THEN/IF false THEN/" <<<"$M5_PEERS")"
+nr_sabotage "peers listed without active authorization" \
+  "$(sed "s/AND a.status = 'authorized')/AND a.status IS NOT NULL)/" <<<"$M5_PEERS")"
+nr_sabotage "full names, photos and bios for everyone" \
+  "$(sed "s/WHEN p.is_connected THEN/WHEN true THEN/; s/CASE WHEN p.is_connected THEN p.image_url END/p.image_url/; s/CASE WHEN p.is_connected THEN p.bio END/p.bio/" <<<"$M5_PEERS")"
+nr_sabotage "recommendations grant not restored" \
+  "REVOKE EXECUTE ON FUNCTION public.get_nearify_event_recommendations(text, integer) FROM authenticated"
+nr_sabotage "co-attendee presence policy back" \
+  "CREATE POLICY \"Users can view co-attendees at events they're currently at\" ON public.nearify_event_presence FOR SELECT TO authenticated USING (true)"
+# An old co-attendee policy is dropped by the migration.
+fresh_db authz_nr_policy "$M1" "$M2" "$M3" "$NR_BASE"
+"${PSQL[@]}" -d authz_nr_policy -c "CREATE POLICY \"Users can view co-attendees at events they're currently at\" ON public.nearify_event_presence FOR SELECT TO authenticated USING (true)" >/dev/null
+apply authz_nr_policy "$M5"
+if "${PSQL[@]}" -d authz_nr_policy -At -c "SELECT 1 FROM pg_policies WHERE tablename = 'nearify_event_presence' AND policyname LIKE 'Users can view co-attendees%'" | grep -q 1; then
+  echo "   FAILED: 20261207b left the co-attendee policy in place"; fail=1
+else echo "   ok: drops an old co-attendee presence policy"; fi
+# Recommendations without their gates: the migration stops, changing nothing.
+fresh_db authz_nr_guard "$M1" "$M2" "$M3" "$NR_BASE"
+"${PSQL[@]}" -d authz_nr_guard -c "CREATE OR REPLACE FUNCTION public.get_nearify_event_recommendations(p_nearify_event_id text, p_limit integer DEFAULT 3) RETURNS jsonb LANGUAGE sql SECURITY DEFINER AS \$f\$ SELECT '{}'::jsonb \$f\$" >/dev/null
+guard_before="$(snapshot authz_nr_guard)"
+if apply authz_nr_guard "$M5"; then echo "   FAILED: 20261207b granted an ungated recommendations function"; fail=1
+elif [ "$(snapshot authz_nr_guard)" != "$guard_before" ]; then echo "   FAILED: 20261207b changed something when it stopped"; fail=1
+else echo "   ok: stops on an ungated recommendations body, changing nothing"; fi
+apply authz_nr "$R5"
+if [ "$(snapshot authz_nr)" = "$nr_before" ]; then
+  echo "   ok: rollback restores the catalog exactly"
+else
+  echo "   FAILED: 20261207b rollback"; diff <(echo "$nr_before") <(snapshot authz_nr) | head | sed 's/^/     /'; fail=1
 fi
 
 if [ "$fail" -ne 0 ]; then echo "authorization database checks FAILED"; exit 1; fi

@@ -71,11 +71,13 @@ CREATE POLICY "Users can view their own event presence"
     community_id IN (SELECT id FROM public.community WHERE user_id = auth.uid())
   );
 
--- Policy 2: see OTHER people's presence rows only for events where you
--- yourself are currently joined — co-attendee visibility only, never a
--- global roster leak. Implemented via a SECURITY DEFINER helper rather
--- than a self-referencing subquery on this same table, to avoid RLS
--- recursion.
+-- No co-attendee policy. An earlier version of this file let a live member
+-- read every other member's presence row for the same event ("Users can
+-- view co-attendees at events they're currently at"). It is not in
+-- production (checked 2026-12-07) and is dropped by
+-- migrations/20261207b_nearify_read_authorization.sql: members never read
+-- other members' attendance. The helper below is unused since then; it
+-- returns only the caller's own live events and is left in place.
 CREATE OR REPLACE FUNCTION public._my_active_nearify_event_ids()
 RETURNS TABLE(nearify_event_id TEXT)
 LANGUAGE sql
@@ -92,12 +94,8 @@ $$;
 REVOKE ALL ON FUNCTION public._my_active_nearify_event_ids() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public._my_active_nearify_event_ids() TO authenticated;
 
-CREATE POLICY "Users can view co-attendees at events they're currently at"
-  ON public.nearify_event_presence FOR SELECT
-  TO authenticated
-  USING (
-    nearify_event_id IN (SELECT nearify_event_id FROM public._my_active_nearify_event_ids())
-  );
+DROP POLICY IF EXISTS "Users can view co-attendees at events they're currently at"
+  ON public.nearify_event_presence;
 
 
 -- ================================================================

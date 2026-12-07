@@ -76,8 +76,7 @@ import {
   completedTaskEvidence,
   hpoeCollaborationEvidence,
   hpoeOutcomeEvidence,
-  nearifyPresenceEvidence,
-} from './evidence-adapter.js?v=match-needs-20261130';
+} from './evidence-adapter.js?v=nearify-reads-20261207';
 // The adapter's version must match the engine's (start-daily-digest.js and
 // command-dashboard.js load the engine with the same ?v= value), so a
 // browser never pairs a new engine with a cached older adapter.
@@ -760,10 +759,12 @@ async function _fetchCoreGraph(supabase, { communityId, userAuthId, windowDays, 
       .or('is_hidden.is.null,is_hidden.eq.false')
       .limit(500)
     ),
-    // Nearify event presence. Read only while the member's Nearify
-    // authorization is active (the same gate as nearify-mobile-context.js):
-    // after revocation not even the member's own retained presence is used.
-    // RLS returns only the member's own rows, so no co-attendee is visible.
+    // Nearify event presence: the member's own rows only. Read only while
+    // the member's Nearify authorization is active (the same gate as
+    // nearify-mobile-context.js): after revocation not even the member's own
+    // retained presence is used. RLS also limits members to their own rows;
+    // the community_id filter keeps it that way if a policy ever widens.
+    // Other members' attendance is never used here.
     _safe('nearify_event_presence', async () => {
       const { data: authorization, error: authorizationError } = await supabase.rpc('get_nearify_authorization_status');
       let status = null;
@@ -774,6 +775,7 @@ async function _fetchCoreGraph(supabase, { communityId, userAuthId, windowDays, 
       return supabase
         .from('nearify_event_presence')
         .select('community_id, nearify_event_id, event_name, status')
+        .eq('community_id', communityId)
         .eq('status', 'joined')
         .limit(500);
     }),
@@ -1365,13 +1367,12 @@ function _buildCombinationOpportunities({
  * deterministic evidence instead of introducing a second people ranker or
  * additional queries.
  */
-function _buildPeopleWorthKnowing({ userProfile, community, projects, organizations, memberships, nearifyEventPresence, maxItems }) {
+function _buildPeopleWorthKnowing({ userProfile, community, projects, organizations, memberships, maxItems }) {
   if (!userProfile || !Array.isArray(community)) return [];
   const projectById = new Map((projects || []).map(project => [String(project.id), project]));
   const organizationById = new Map((organizations || []).map(org => [String(org.id), org]));
   const activeContext = window.SynapseContext?.get?.() || null;
   const weights = {
-    shared_nearify_event: 6,
     active_context: 5,
     opportunity_reason: 5,
     shared_project: 5,
@@ -1381,32 +1382,9 @@ function _buildPeopleWorthKnowing({ userProfile, community, projects, organizati
     shared_theme: 2,
   };
 
-  // Nearify co-presence: which event(s) is the current user currently
-  // joined to, and who else (by community_id) is at each of those same
-  // events right now? Rows are read only while the member's Nearify
-  // authorization is active, and RLS returns only the member's own rows, so
-  // today no co-attendee is ever visible here and this signal stays inert;
-  // it never reveals a roster. Proximity is not consent to connect.
-  const myEventsByPersonId = new Map(); // personId -> event_name (first match)
-  const userId0Str = String(userProfile.id);
-  if (Array.isArray(nearifyEventPresence) && nearifyEventPresence.length) {
-    const userId0 = String(userProfile.id);
-    const myEventIds = new Set(
-      nearifyEventPresence
-        .filter(row => String(row.community_id) === userId0)
-        .map(row => row.nearify_event_id)
-    );
-    if (myEventIds.size) {
-      for (const row of nearifyEventPresence) {
-        const rowPersonId = String(row.community_id);
-        if (rowPersonId === userId0) continue;
-        if (!myEventIds.has(row.nearify_event_id)) continue;
-        if (!myEventsByPersonId.has(rowPersonId)) {
-          myEventsByPersonId.set(rowPersonId, row.event_name || 'a Nearify event');
-        }
-      }
-    }
-  }
+  // Nearify co-presence ("You're both at X") is not a reason: it would rest
+  // on another member's attendance, which Nearify does not share (Nearify
+  // review, 2026-12-07). Only the member's own presence is read above.
 
   // Stable identity for the current user: the canonical community record id
   // plus (when present) the auth user_id it's linked to. A duplicate/legacy
@@ -1447,22 +1425,6 @@ function _buildPeopleWorthKnowing({ userProfile, community, projects, organizati
       Object.prototype.hasOwnProperty.call(weights, reason.category)
     );
 
-    // Nearify co-presence: only a candidacy signal for people not already
-    // meaningfully connected — physical proximity to someone you already
-    // know isn't a "you should meet" recommendation. This can, on its own
-    // (with no other evidence category), make an otherwise-unconnected
-    // stranger eligible, which is the actual point of the signal: it
-    // surfaces people at the same event you haven't met yet.
-    const sharedEventName = myEventsByPersonId.get(personId);
-    if (sharedEventName && connectionStatus !== 'accepted') {
-      const ownPresence = (nearifyEventPresence || []).find(row => String(row.community_id) === userId0Str && row.event_name === sharedEventName) || null;
-      meaningful.push({
-        category: 'shared_nearify_event',
-        label: 'At the same event',
-        detail: `You're both at ${sharedEventName}`,
-        evidence: ownPresence ? nearifyPresenceEvidence(ownPresence, { viewerId: userId0Str }) : null,
-      });
-    }
 
     if (!meaningful.length) continue;
     // Teammates whose only evidence is the project you share already work

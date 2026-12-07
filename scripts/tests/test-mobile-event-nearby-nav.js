@@ -67,6 +67,16 @@ function loadContext(supabase) {
   assert.equal(loaded.event.event_name, 'Nearify Live');
   assert.equal(requestedEvent, 'event-1');
   assert.deepEqual(loaded.recommendations.map((person) => person.name), ['Grounded person']);
+  assert.ok(!loaded.failed, 'a successful load is not marked failed');
+
+  // A refused request (e.g. a lost EXECUTE grant) is a failure, not "nobody here".
+  for (const reply of [{ data: null, error: { message: 'permission denied for function' } }, { data: { success: false }, error: null }]) {
+    const refused = loadContext({ ...supabase, rpc: async (name) => name === 'get_nearify_authorization_status' ? { data: { status: 'authorized' }, error: null } : reply });
+    const result = await refused.loadContext();
+    assert.equal(result.failed, true, 'a refused recommendations request is reported as failed');
+    assert.equal(result.recommendations.length, 0);
+  }
+  assert.match(contextSrc, /context\.failed \?/, 'the failure state is rendered instead of the empty state');
 
   // RSVP/commitment alone must never create mobile live context.
   const committedOnly = loadContext({
