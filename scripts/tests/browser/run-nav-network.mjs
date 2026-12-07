@@ -3,8 +3,8 @@
 // community of run-home-community.mjs (test-only fake client; nothing
 // reaches a database), on iPhone and desktop. You → Your Network opens the
 // existing Network page (connections and pending requests) with "‹ You" back;
-// You → View Network Map opens the existing map; Home's connections row,
-// Explore → person → Connect and Inbox work as before.
+// You → View Network Map opens the existing map; Explore → person → Connect
+// and Inbox work as before.
 //
 //   node scripts/tests/browser/run-nav-network.mjs [outDir]
 import http from 'node:http';
@@ -325,8 +325,8 @@ try {
       const r = b.getBoundingClientRect();
       return { text: b.innerText.replace(/\s+/g, ' ').trim(), map: m?.innerText.trim(), top: Math.round(r.top), height: Math.round(r.height), vh: innerHeight, edit: !!document.getElementById('btn-open-profile-editor'), settings: !!document.getElementById('btn-profile-settings'), logout: !!document.getElementById('btn-profile-logout'), intents: !!document.getElementById('community-intent-card') };
     });
-    check(/^Your Network Your connections and pending requests$/.test(entry.text) && entry.map === 'View Network Map' && entry.top < entry.vh / 2 && entry.height >= 44,
-      `${name}: You shows “Your Network” and “View Network Map” in the first screenful`, JSON.stringify(entry));
+    check(/^Your Network Your connections and pending requests$/.test(entry.text) && entry.map === 'View Network Map' && entry.top + entry.height <= entry.vh - 90 && entry.height >= 44,
+      `${name}: You shows “Your Network” and “View Network Map” in the first screenful, above the navigation`, JSON.stringify(entry));
     check(entry.edit && entry.settings && entry.logout && entry.intents, `${name}: You keeps Edit Profile, Settings, Log out and Right now`, JSON.stringify(entry));
     await snap(`nav-${name}-you`);
 
@@ -337,7 +337,7 @@ try {
     n = await navState();
     check(!(await youShown()) && n.current === 'you' && list.heading === 'Your Network' && list.back,
       `${name}: Your Network opens the Network page, You stays marked, “‹ You” above it`, JSON.stringify({ n, list }));
-    check(list.rows.some(r => /^Dana \(fixture\)/.test(r)) && list.rows.some(r => /^Sam \(fixture\)/.test(r)),
+    check(list.rows.some(r => /\bDana \(fixture\)/.test(r)) && list.rows.some(r => /\bSam \(fixture\)/.test(r)),
       `${name}: your connections are listed`, JSON.stringify(list.rows));
     check(list.rows.filter(r => /Connection request/.test(r)).length >= 1,
       `${name}: pending requests are listed`, JSON.stringify(list.rows));
@@ -345,7 +345,7 @@ try {
     await snap(`nav-${name}-network`);
 
     // Profile navigation and connection management, as before.
-    await evaluate(`[...document.querySelectorAll('#udc-resource-list .udc-resource-item')].find(el => /^Dana/.test(el.innerText.trim()))?.click(); true`);
+    await evaluate(`(r => (r?.querySelector('.udc-person-profile') || r)?.click())([...document.querySelectorAll('#udc-resource-list .udc-resource-item')].find(el => /\\bDana/.test(el.innerText))); true`);
     await waitFor(`/Dana/.test(document.getElementById('node-side-panel')?.innerText || '')`, 'Dana’s profile', 8000).catch(() => {});
     let panel = await panelText();
     check(/Dana/.test(panel), `${name}: a connection opens their profile`, panel.slice(0, 200));
@@ -377,7 +377,7 @@ try {
       await press('#network-map-back', '‹ Your Network');
       await sleep(1000);
       list = await networkList();
-      check(list.heading === 'Your Network' && list.rows.some(r => /^Dana/.test(r)) && !(await evaluate(`document.body.classList.contains('mobile-surface-map')`)) && (await evaluate(`document.getElementById('network-map-back').hidden`)),
+      check(list.heading === 'Your Network' && list.rows.some(r => /\bDana/.test(r)) && !(await evaluate(`document.body.classList.contains('mobile-surface-map')`)) && (await evaluate(`document.getElementById('network-map-back').hidden`)),
         `${name}: “‹ Your Network” returns from the map to the list`, JSON.stringify(list));
       // Your Network from You shows the list, even when the map was left open.
       await tab('you');
@@ -391,22 +391,15 @@ try {
         `${name}: Your Network shows the list after the map was left open`, JSON.stringify(list));
     }
 
-    // Home → your connections opens Your Network (the list).
-    await tab('home');
-    await waitFor(`document.querySelector('${rootSel()} [data-mine="people"]')`, 'Your community', 10000);
-    await press(`${rootSel()} [data-mine="people"]`, 'connections row');
-    await waitFor(`document.body.dataset.destination === 'network'`, 'Network', 6000);
-    await sleep(1000);
-    list = await networkList();
-    check(list.heading === 'Your Network' && list.rows.some(r => /^Sam/.test(r)) && (!phone || !(await evaluate(`document.body.classList.contains('mobile-surface-map')`))),
-      `${name}: Home → your connections opens Your Network`, JSON.stringify(list));
+    // Home no longer has a connections row (Home is idea-first; Network is
+    // reached from You, checked above).
 
     // Explore → person → Connect.
     await tab('explore');
     await sleep(800);
     await press('[data-resource="people"]', 'People');
     await sleep(800);
-    await evaluate(`[...document.querySelectorAll('#udc-resource-list .udc-resource-item')].find(el => /^Riley/.test(el.innerText.trim()))?.click(); true`);
+    await evaluate(`(r => (r?.querySelector('.udc-person-profile') || r)?.click())([...document.querySelectorAll('#udc-resource-list .udc-resource-item')].find(el => /\\bRiley/.test(el.innerText))); true`);
     await waitFor(`/Riley/.test(document.getElementById('node-side-panel')?.innerText || '')`, 'Riley’s profile', 8000).catch(() => {});
     panel = await panelText();
     const connect = await evaluate(`[...document.querySelectorAll('#node-side-panel button')].some(b => /^(Connect|Send connection request)/i.test(b.textContent.trim()))`);

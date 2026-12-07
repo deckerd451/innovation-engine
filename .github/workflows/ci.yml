@@ -66,6 +66,88 @@ jobs:
           node scripts/tests/browser/run-screen-system.mjs
           node scripts/tests/browser/run-direct-value-flow.mjs
 
+      - name: Experience Presentation 0.3.3 (flag off by default; synthetic community)
+        env:
+          CHROME_PATH: google-chrome
+        run: node scripts/tests/browser/run-experience.mjs
+
+  unified-ui:
+    name: unified-ui
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+      - name: Install pinned test dependencies
+        run: npm ci --ignore-scripts
+      - name: Unified UI (flag off by default; parity fixtures at 320, 390, 768, 1440)
+        env:
+          CHROME_PATH: google-chrome
+        run: node scripts/tests/browser/run-unified-ui.mjs
+
+  journeys:
+    # Member journeys in headless Chrome against synthetic communities (the
+    # test-only fake client; nothing reaches a database). Split in three so
+    # each finishes in a few minutes.
+    name: journeys (${{ matrix.group }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: home
+            suites: >-
+              run-home-community run-home-idea run-home-invitations run-home-layout
+              run-home-match-visibility run-home-signals run-home-collaboration-attention
+          - group: explore
+            suites: >-
+              run-discover run-explore-people run-nav-network run-people-you-met run-project-entry
+          - group: account
+            suites: >-
+              run-settings run-nearify-consent run-profile-photo run-admin-analytics-overlay
+              run-mobile-admin run-collaboration-outcome run-assistance-journey run-logout-confirm
+          # responsive-parity takes about 25 minutes in one run, so it is
+          # split by section (PARITY_SECTIONS) across four jobs.
+          - group: parity-sizes
+            suites: run-responsive-parity
+            sections: main sizes
+          - group: parity-dialogs
+            suites: run-responsive-parity
+            sections: resize, scroll scenarios, close and Messages header
+          - group: parity-messages
+            suites: run-responsive-parity
+            sections: conversations, Home refresh, Settings
+          - group: parity-destinations
+            suites: run-responsive-parity
+            sections: Inbox and You destinations, signed out
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+      - name: Install pinned test dependencies
+        run: npm ci --ignore-scripts
+      - name: Journeys (${{ matrix.group }})
+        env:
+          CHROME_PATH: google-chrome
+          SUITES: ${{ matrix.suites }}
+          PARITY_SECTIONS: ${{ matrix.sections }}
+        run: |
+          status=0
+          for suite in $SUITES; do
+            echo "::group::$suite"
+            node "scripts/tests/browser/$suite.mjs" "$RUNNER_TEMP/$suite" || { status=1; echo "::error::$suite failed"; }
+            echo "::endgroup::"
+          done
+          exit $status
+
   db-authz:
     name: db-authz
     runs-on: ubuntu-24.04
@@ -121,3 +203,7 @@ jobs:
         run: npm exec --yes --package=deno@2.9.6 -- deno check --node-modules-dir=none --frozen --lock=supabase/functions/hpoe-synthesize/deno.lock supabase/functions/hpoe-synthesize/index.ts
       - name: Test synthetic inference boundaries without network
         run: npm exec --yes --package=deno@2.9.6 -- deno test --node-modules-dir=none --frozen --lock=supabase/functions/hpoe-synthesize/deno.lock supabase/functions/hpoe-synthesize/handler_test.ts
+      - name: Type-check Discover intelligence endpoint
+        run: npm exec --yes --package=deno@2.9.6 -- deno check --node-modules-dir=none --frozen --lock=supabase/functions/discover-intelligence/deno.lock supabase/functions/discover-intelligence/index.ts
+      - name: Test Discover intelligence boundaries without network
+        run: npm exec --yes --package=deno@2.9.6 -- deno test --node-modules-dir=none --frozen --lock=supabase/functions/discover-intelligence/deno.lock supabase/functions/discover-intelligence/handler_test.ts

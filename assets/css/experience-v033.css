@@ -1,0 +1,488 @@
+/*
+ * Experience Presentation 0.3.3: the approved Experience Lab visual system
+ * for the existing Home composer, Explore and Discover. Every rule is scoped
+ * to html.xp-v033, which experience-v033.js sets only for signed-in members
+ * listed in window.ExperiencePresentationV033 (off by default). Sign-in and
+ * onboarding screens are never restyled. No serif, gradients or imagery.
+ */
+html.xp-v033 {
+  --xp-canvas: #080808;
+  --xp-surface: #1b1b1b;
+  --xp-surface-2: #171717;
+  --xp-line: #343434;
+  --xp-field: #6e6e6e;   /* field and control boundaries: 3:1 on canvas and surfaces */
+  --xp-ink: #fafafa;
+  --xp-muted: #b7b7b7;
+  --xp-accent: #80d6a3;
+  --xp-on-accent: #092418;
+  --xp-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --xp-r12: 12px; --xp-r16: 16px; --xp-r18: 18px; --xp-r22: 22px;
+  --xp-kb: 0px; --xp-nav-h: 0px; --xp-dsc-header-h: 0px;
+  scroll-padding-bottom: calc(var(--xp-nav-h) + 16px);
+}
+
+/* ---------------------------------------------------------------- canvas */
+html.xp-v033 body.app-nav-visible,
+html.xp-v033 body.app-nav-visible #cd-home,
+html.xp-v033 body.app-nav-visible #mobile-you-content,
+html.xp-v033 body.app-nav-visible .home-view,
+html.xp-v033 body.app-nav-visible #mobile-you-screen,
+html.xp-v033 body.app-nav-visible #main-content,
+html.xp-v033 body.app-nav-visible #command-dashboard {
+  background-image: none !important;
+}
+/* #main-content stays transparent: it sits above the desktop rail. */
+html.xp-v033 body.app-nav-visible :is(#main-content, #command-dashboard) { background-color: transparent !important; }
+html.xp-v033 body.app-nav-visible #mobile-you-screen,
+html.xp-v033 body.app-nav-visible .home-view {
+  background: var(--xp-canvas) !important;
+  color: var(--xp-ink);
+  font-family: var(--xp-font);
+}
+
+/* Focus: 2px accent, 3px offset, everywhere this presentation reaches. */
+html.xp-v033 .app-nav-btn:focus-visible,
+html.xp-v033 .home-view :is(button, a, input, textarea, select, summary):focus-visible,
+html.xp-v033 #cd-explore :is(button, a, input, select, [tabindex]):focus-visible,
+html.xp-v033 .dsc-overlay :is(button, a, input, textarea, select, summary):focus-visible {
+  outline: 2px solid var(--xp-accent) !important;
+  outline-offset: 3px !important;
+  box-shadow: none !important;
+}
+
+/* ---------------------------------------------------------------- navigation */
+html.xp-v033 #app-nav {
+  background: #111 !important;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+  border-color: #222 !important;
+}
+html.xp-v033 .app-nav-btn {
+  color: var(--xp-muted);
+  font-family: var(--xp-font);
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: 0;
+  border-radius: var(--xp-r12);
+}
+html.xp-v033 .app-nav-btn[aria-current="page"] { color: var(--xp-accent); background: var(--xp-surface); }
+html.xp-v033 .app-nav-btn[aria-current="page"] i { filter: none; }
+@media (min-width: 1024px) {
+  html.xp-v033 .app-nav-btn { font-size: 13px; margin: 2px 6px; }
+}
+/* While the keyboard is open on a phone, the bottom bar steps aside. */
+@media (max-width: 1023px) {
+  html.xp-v033.xp-keyboard #app-nav { visibility: hidden; }
+}
+
+/* ---------------------------------------------------------------- Home composer */
+/* The opening sits on the canvas, like the Experience Lab: no panel. */
+html.xp-v033 .home-idea {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+html.xp-v033 .home-idea .home-heading {
+  font-family: var(--xp-font);
+  font-weight: 730;
+  letter-spacing: -.035em;
+  line-height: 1.12;
+  color: var(--xp-ink);
+  font-size: clamp(29px, 3.8vw, 52px);
+}
+html.xp-v033 .home-idea .home-entry-description { color: var(--xp-muted); font-size: 16px; line-height: 1.5; }
+/* The composer is one surface you write into, with its action inside. */
+html.xp-v033 .home-idea-form {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  background: var(--xp-surface-2) !important;
+  border: 1px solid var(--xp-field) !important;
+  border-radius: var(--xp-r22) !important;
+  padding: 8px 8px 8px 20px !important;
+}
+html.xp-v033 .home-idea-form:focus-within { border-color: var(--xp-accent) !important; }
+html.xp-v033 .home-idea-form input {
+  flex: 1 1 240px;
+  min-width: 0;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--xp-ink) !important;
+  font-family: var(--xp-font);
+  font-size: 18px !important;
+  min-height: 56px;
+  padding: 0 !important;
+}
+html.xp-v033 .home-idea-form input:focus-visible { outline: none !important; }
+html.xp-v033 .home-idea .home-idea-form input { height: auto !important; min-height: 56px !important; max-height: none; }
+html.xp-v033 .home-idea-form input::placeholder { color: #8f8f8f; }
+html.xp-v033 .home-idea-form button[type="submit"] {
+  flex: 0 0 auto;
+  width: auto !important;
+  margin-left: auto;
+  padding: 0 22px !important;
+  background: var(--xp-accent) !important;
+  color: var(--xp-on-accent) !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  font-family: var(--xp-font);
+  font-weight: 700;
+  min-height: 48px;
+}
+html.xp-v033 .home-idea-form button[type="submit"]::after { content: " ↗"; content: " ↗" / ""; }
+html.xp-v033 .home-idea .home-link { color: var(--xp-accent); }
+/* Needs your attention: a quiet heading, no orange. */
+html.xp-v033 .home-attention { border-color: var(--xp-line) !important; background: var(--xp-surface-2) !important; }
+html.xp-v033 .home-attention .home-heading { color: var(--xp-ink) !important; text-transform: none !important; letter-spacing: 0 !important; font-size: 15px !important; }
+html.xp-v033 .home-attention .home-action { border-color: var(--xp-field) !important; background: transparent !important; color: var(--xp-ink) !important; }
+html.xp-v033 .home-view .home-section:not(.home-idea) {
+  background: var(--xp-surface-2) !important;
+  border-color: var(--xp-line) !important;
+  border-radius: var(--xp-r18) !important;
+  box-shadow: none !important;
+}
+
+/* Your steps: the continue action is an outlined choice in the accent. */
+html.xp-v033 .home-step { border-color: var(--xp-line) !important; background: transparent !important; }
+html.xp-v033 .home-step .home-action { background: transparent !important; border: 1px solid var(--xp-accent) !important; color: var(--xp-accent) !important; border-radius: 999px !important; }
+html.xp-v033 .home-step .home-dismiss { color: var(--xp-muted) !important; }
+
+/* ---------------------------------------------------------------- Explore */
+/* The desktop top bar, search and contextual rail: surfaces, no gradients. */
+html.xp-v033 body.app-nav-visible #cd-identity { background: var(--xp-canvas) !important; border-color: #222 !important; }
+html.xp-v033 body.app-nav-visible #search-container { background: var(--xp-canvas) !important; }
+html.xp-v033 body.app-nav-visible #search-container input { background: #111 !important; border-color: var(--xp-field) !important; color: var(--xp-ink) !important; border-radius: var(--xp-r16) !important; }
+html.xp-v033 body.app-nav-visible #network-reflection,
+html.xp-v033 body.app-nav-visible .network-reflection-concierge {
+  background: var(--xp-surface-2) !important;
+  background-image: none !important;
+  border-color: #222 !important;
+}
+html.xp-v033 #cd-explore .udc-resource-tab {
+  background: transparent !important;
+  border: 1px solid var(--xp-line) !important;
+  border-radius: 999px !important;
+  color: var(--xp-ink) !important;
+  font-family: var(--xp-font);
+  font-weight: 550;
+  box-shadow: none !important;
+  min-height: 44px;
+}
+html.xp-v033 #cd-explore .udc-resource-tab[aria-selected="true"] {
+  border-color: var(--xp-accent) !important;
+  color: var(--xp-accent) !important;
+}
+html.xp-v033 #cd-explore .udc-resource-count { background: var(--xp-surface) !important; color: var(--xp-muted) !important; }
+html.xp-v033 #cd-explore .udc-resource-item {
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid #222 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+html.xp-v033 #cd-explore .udc-resource-name { color: var(--xp-ink) !important; font-weight: 650; overflow-wrap: anywhere; }
+html.xp-v033 #cd-explore :is(.udc-resource-meta, .udc-resource-context, .udc-resource-section-label) { color: var(--xp-muted) !important; overflow-wrap: anywhere; }
+html.xp-v033 #cd-explore :is(.udc-resource-show-btn, .udc-resource-join-btn) {
+  background: transparent !important;
+  border: 1px solid var(--xp-line) !important;
+  border-radius: 999px !important;
+  color: var(--xp-accent) !important;
+  min-height: 44px;
+}
+
+/* ---------------------------------------------------------------- Discover
+   Composed like the Experience Lab conversation: the member's words, who is
+   replying, the reply as prose, then a few open rows. No navy, cyan, yellow
+   or purple; green only for the one action and selected states; surfaces
+   only where something is interactive. */
+html.xp-v033 .dsc-overlay {
+  background: var(--xp-canvas);
+  color: var(--xp-ink);
+  font-family: var(--xp-font);
+  font-size: 16px;
+  line-height: 1.5;
+}
+html.xp-v033 .dsc-panel {
+  background: var(--xp-canvas);
+  border-color: transparent;
+  padding-top: 0;
+  padding-left: 24px;
+  padding-right: 24px;
+  scroll-padding-top: calc(var(--xp-dsc-header-h) + 8px);
+  scroll-padding-bottom: 24px;
+}
+/* The sticky header carries the top safe area, so nothing scrolls into
+   view above it (under the status bar). */
+html.xp-v033 .dsc-header {
+  background: var(--xp-canvas);
+  top: 0;
+  padding-top: calc(.4rem + env(safe-area-inset-top));
+  min-width: 0;
+  border-bottom: 1px solid #1a1a1a;
+}
+html.xp-v033 .dsc-back { color: var(--xp-ink); font-size: 15px; }
+html.xp-v033 .dsc-close { color: var(--xp-ink); }
+html.xp-v033 .dsc-progress { color: #8a8a8a; font-size: 12px; letter-spacing: 0; flex-wrap: wrap; row-gap: 0; min-width: 0; }
+html.xp-v033 .dsc-progress li[aria-current] { color: var(--xp-ink); font-weight: 650; }
+html.xp-v033 .dsc-progress li.dsc-done { color: var(--xp-muted); }
+
+/* The conversation: the member's turn, who replies, the reply. */
+html.xp-v033 .dsc-panel > .dsc-quote,
+html.xp-v033 .dsc-panel > .xp-said {
+  margin: 20px 0 4px auto;
+  max-width: min(88%, 560px);
+  width: fit-content;
+  padding: 12px 18px;
+  background: #242424;
+  border: 0;
+  border-radius: var(--xp-r22);
+  color: var(--xp-ink);
+  font-style: normal;
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+html.xp-v033 .dsc-panel > p.dsc-note { margin: 4px 0 0 auto; max-width: min(88%, 560px); text-align: right; font-size: 12px; color: #8a8a8a; }
+html.xp-v033 .dsc-panel > .xp-thread { margin: 16px 0 2px; font-size: 13px; font-weight: 550; color: var(--xp-accent); }
+/* The heading takes focus when a screen opens (for screen readers); it's
+   not a control, so no ring. */
+html.xp-v033 .dsc-panel h1:focus { outline: none !important; box-shadow: none !important; }
+html.xp-v033 .dsc-panel h1 {
+  font-weight: 650;
+  letter-spacing: -.02em;
+  line-height: 1.3;
+  font-size: clamp(22px, 3vw, 26px);
+  margin: 0 0 12px;
+}
+html.xp-v033 .dsc-panel:has(.dsc-listen) h1 { font-size: clamp(29px, 4vw, 32px); }
+html.xp-v033 .dsc-body { gap: 0; }
+
+/* Type */
+html.xp-v033 .dsc-h2 { color: var(--xp-ink); font-size: 19px; font-weight: 680; letter-spacing: -.015em; margin: 24px 0 4px; }
+html.xp-v033 .dsc-h3 { color: var(--xp-ink); font-size: 16px; font-weight: 650; margin: 20px 0 4px; }
+html.xp-v033 .dsc-lead { color: var(--xp-muted); font-size: 16px; line-height: 1.5; }
+html.xp-v033 :is(.dsc-note, .dsc-fine, .dsc-source, .dsc-why-from, .dsc-pick-from, .dsc-optional, .dsc-start-label) { color: var(--xp-muted); font-size: 13px; line-height: 1.45; }
+html.xp-v033 .dsc-optional { font-weight: 500; }
+html.xp-v033 .dsc-kind { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 550; color: var(--xp-muted); }
+html.xp-v033 .dsc-tag { background: transparent; color: var(--xp-muted); border: 1px solid var(--xp-line); text-transform: none; letter-spacing: 0; font-size: 12px; }
+html.xp-v033 :is(.dsc-state, .dsc-approach em) { color: var(--xp-accent); font-style: normal; }
+html.xp-v033 .dsc-result { color: #f2b8b5; }
+html.xp-v033 .dsc-gives { color: var(--xp-muted); }
+
+/* Links and actions: one green action per screen; everything else quiet. */
+html.xp-v033 :is(.dsc-link, .dsc-a.dsc-link, .dsc-ai-more, .xp-more) {
+  color: var(--xp-accent);
+  background: transparent;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  min-height: 44px;
+  padding: 0 2px;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+html.xp-v033 .dsc-primary {
+  background: var(--xp-accent);
+  color: var(--xp-on-accent);
+  border: 0;
+  border-radius: 999px;
+  font-weight: 700;
+  min-height: 48px;
+  padding: 0 24px;
+  width: auto;
+  align-self: flex-start;
+}
+html.xp-v033 .dsc-primary::after { content: " ↗"; content: " ↗" / ""; }
+html.xp-v033 .dsc-secondary,
+html.xp-v033 .dsc-a.dsc-secondary {
+  background: transparent;
+  color: var(--xp-ink);
+  border: 1px solid var(--xp-field);
+  border-radius: 999px;
+  min-height: 44px;
+  padding: 0 18px;
+  width: auto;
+  align-self: flex-start;
+  font-weight: 550;
+}
+/* Actions on a result row are choices, not the screen's next step. */
+html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past, .dsc-ai-ask) .dsc-primary {
+  background: transparent;
+  color: var(--xp-accent);
+  border: 1px solid var(--xp-accent);
+  font-weight: 650;
+  min-height: 44px;
+  padding: 0 18px;
+}
+html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past, .dsc-ai-ask) .dsc-primary::after { content: none; }
+html.xp-v033 :is(.dsc-card, .dsc-person) .dsc-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; }
+html.xp-v033 :is(.dsc-card, .dsc-person) .dsc-actions :is(.dsc-primary, .dsc-secondary) { flex: 0 1 auto; min-width: 0; white-space: normal; }
+html.xp-v033 .dsc-row { border-top: 1px solid #1f1f1f; margin-top: 32px; padding-top: 8px; }
+
+/* Chips: outlines; selected is a tint, accent border and weight. */
+html.xp-v033 .dsc-chips { gap: 8px; }
+html.xp-v033 .dsc-chip { background: transparent; border: 1px solid var(--xp-field); color: var(--xp-ink); font-size: 15px; min-height: 44px; }
+html.xp-v033 :is(.dsc-chip[aria-checked="true"], .dsc-chip[aria-pressed="true"]) {
+  background: rgba(128, 214, 163, .14); color: var(--xp-accent); border-color: var(--xp-accent); font-weight: 650;
+}
+html.xp-v033 .dsc-add select { background: #111; border: 1px solid var(--xp-field); color: var(--xp-ink); }
+html.xp-v033 .dsc-areas > summary { color: var(--xp-accent); }
+
+/* Text fields */
+html.xp-v033 :is(.dsc-listen textarea, .dsc-composer textarea, .dsc-idea textarea, .dsc-add-word input) {
+  background: var(--xp-surface);
+  border: 1px solid var(--xp-field);
+  border-radius: var(--xp-r16);
+  color: var(--xp-ink);
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.5;
+  padding: 12px 16px;
+}
+html.xp-v033 :is(.dsc-listen textarea, .dsc-idea textarea) { min-height: 56px; resize: none; overflow-y: auto; }
+html.xp-v033 :is(.dsc-composer, .dsc-idea) { color: var(--xp-muted); font-size: 13px; }
+
+/* Gemini's reading: a reply in the conversation, clearly labelled. */
+html.xp-v033 .dsc-ai { background: transparent; border: 0; border-radius: 0; padding: 0; margin: 4px 0 0; }
+html.xp-v033 .dsc-ai > .dsc-h2 { margin: 0 0 4px; font-size: 13px; font-weight: 550; letter-spacing: 0; color: var(--xp-accent); }
+html.xp-v033 .dsc-ai-reflection { color: var(--xp-ink); font-size: 18px; line-height: 1.55; margin: 0 0 8px; }
+html.xp-v033 .dsc-ai-ask { background: var(--xp-surface-2); border-radius: var(--xp-r16); padding: 16px; }
+html.xp-v033 :is(.dsc-ai-note, .dsc-ai-off, .dsc-ai-wait) { color: var(--xp-muted); }
+html.xp-v033 .dsc-ai-tag {
+  background: transparent; border: 1px solid #4a4a4a; color: var(--xp-muted);
+  text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 550; padding: 1px 8px;
+}
+
+/* What it would take: the system's understanding, as rows. */
+html.xp-v033 [data-dsc-understanding] .dsc-h2 { margin-top: 28px; }
+html.xp-v033 .dsc-needs { gap: 6px; }
+html.xp-v033 .dsc-needs li { align-items: center; }
+
+/* Disclosures added by the presentation. */
+html.xp-v033 .xp-disclose { border-top: 1px solid #222; margin: 16px 0 0; }
+html.xp-v033 .xp-disclose + .xp-disclose { margin-top: 0; }
+html.xp-v033 .xp-disclose > summary {
+  min-height: 52px; display: flex; align-items: center; gap: 10px;
+  cursor: pointer; list-style: none; font-weight: 600; color: var(--xp-ink);
+}
+html.xp-v033 .xp-disclose > summary::-webkit-details-marker { display: none; }
+html.xp-v033 .xp-disclose > summary::before { content: "+"; content: "+" / ""; color: var(--xp-accent); font-weight: 400; font-size: 20px; width: 14px; }
+html.xp-v033 .xp-disclose[open] > summary::before { content: "–"; content: "–" / ""; }
+html.xp-v033 .xp-disclose-hint { margin: -8px 0 8px 24px; font-size: 13px; color: var(--xp-muted); }
+html.xp-v033 .xp-disclose[open] { padding-bottom: 12px; }
+html.xp-v033 .dsc-ai .xp-disclose { margin-top: 8px; }
+html.xp-v033 .dsc-ai .xp-disclose > summary { font-weight: 550; font-size: 15px; min-height: 44px; }
+html.xp-v033 [data-dsc-next] { margin-top: 20px; }
+/* Requirements are corrections, subordinate to the one action: quieter chips. */
+html.xp-v033 :is([data-dsc-understanding], .dsc-picks) .dsc-chip { font-size: 14px; font-weight: 500; padding-inline: 12px; color: var(--xp-muted); border-color: #4a4a4a; }
+html.xp-v033 :is([data-dsc-understanding], .dsc-picks) .dsc-chip[aria-checked="true"] { color: var(--xp-ink); background: rgba(128, 214, 163, .10); border-color: #4f7d62; font-weight: 600; }
+html.xp-v033 .dsc-needs li { gap: 8px; }
+html.xp-v033 .dsc-start .dsc-way { border: 0; padding: 4px 0 0; }
+html.xp-v033 .dsc-start .dsc-way > .dsc-h3 { font-size: 15px !important; font-weight: 600 !important; margin: 16px 0 4px !important; color: var(--xp-muted) !important; }
+html.xp-v033 .xp-more { display: inline-flex; align-items: center; margin-top: 4px; }
+/* Lists shortened by the presentation: the rest is one button away. */
+html.xp-v033 ul.dsc-team.xp-limited:not(.xp-open) > li:nth-child(n + 4),
+html.xp-v033 ul.dsc-cards.xp-limited:not(.xp-open) > li:nth-child(n + 5),
+html.xp-v033 ul.dsc-orgs.xp-limited:not(.xp-open) > li:nth-child(n + 3),
+html.xp-v033 ul.dsc-why.xp-limited:not(.xp-open) > li:nth-child(n + 2) { display: none; }
+html.xp-v033 .xp-more-why { font-size: 13px; min-height: 44px; }
+
+/* Ways in: rows, not panels. */
+html.xp-v033 .dsc-approaches { gap: 0; }
+html.xp-v033 .dsc-approach {
+  background: transparent; border: 0; border-bottom: 1px solid #222; border-radius: 0;
+  padding: 16px 32px 16px 0; color: var(--xp-ink); position: relative;
+}
+html.xp-v033 .dsc-approach::after { content: "↗"; content: "↗" / ""; position: absolute; right: 4px; top: 16px; color: var(--xp-accent); }
+html.xp-v033 .dsc-approach strong { font-size: 17px; }
+html.xp-v033 .dsc-approach span { color: var(--xp-muted); }
+html.xp-v033 .dsc-way { border-bottom: 1px solid #1f1f1f; padding: 4px 0 16px; }
+html.xp-v033 .dsc-way.xp-way-promoted { border-bottom: 0; padding: 0; }
+html.xp-v033 .dsc-way.xp-way-promoted > .dsc-h3 { font-size: 19px; font-weight: 680; letter-spacing: -.015em; margin: 32px 0 6px; }
+
+/* Rows: 60px typographic symbol + copy that always wraps. */
+html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past, .dsc-done-card) {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid #222;
+  border-radius: 0;
+  padding: 14px 0 16px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  box-shadow: none;
+}
+html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol] { position: relative; padding-left: 76px; min-height: 60px; }
+html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol] > .xp-symbol {
+  position: absolute; left: 0; top: 18px; width: 60px; height: 60px; border-radius: 50%;
+  background: var(--xp-surface); color: var(--xp-ink);
+  display: flex; align-items: center; justify-content: center;
+  font: 600 24px/1 var(--xp-font); pointer-events: none;
+}
+html.xp-v033 :is(.dsc-card-title, .dsc-person strong, .dsc-org strong) { font-size: 18px; font-weight: 680; letter-spacing: -.01em; }
+html.xp-v033 .dsc-why { gap: 4px 6px; }
+html.xp-v033 .dsc-why li,
+html.xp-v033 .dsc-why li.dsc-ev-participation,
+html.xp-v033 .dsc-why li.dsc-ev-endorsed {
+  background: transparent; color: var(--xp-muted); border: 0; padding: 0; font-size: 14px;
+}
+html.xp-v033 .dsc-why { display: flex; flex-wrap: wrap; flex-direction: row; }
+html.xp-v033 .dsc-why li:not(:last-child)::after { content: " ·"; content: " ·" / ""; color: #6e6e6e; margin-left: 4px; }
+
+/* Start a project: the closing step, not a banner. */
+html.xp-v033 .dsc-hero { background: transparent; border: 0; border-top: 1px solid #222; border-radius: 0; padding: 8px 0 0; margin-top: 32px; box-shadow: none; }
+html.xp-v033 .dsc-hero:first-child { border-top: 0; margin-top: 8px; }
+html.xp-v033 .dsc-hero-kicker { color: var(--xp-muted); text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 550; }
+html.xp-v033 .dsc-hero-title { font-size: 22px; font-weight: 700; letter-spacing: -.02em; color: var(--xp-ink); }
+html.xp-v033 .dsc-start-steps { color: var(--xp-ink); font-size: 15px; }
+html.xp-v033 .dsc-hero-roles li, html.xp-v033 .dsc-pick { background: transparent; border-bottom: 1px solid #222; border-radius: 0; }
+html.xp-v033 .dsc-pick input { accent-color: var(--xp-accent); }
+
+/* What's missing: plain rows. */
+html.xp-v033 .dsc-missing li,
+html.xp-v033 .dsc-missing-inferred li,
+html.xp-v033 .dsc-missing-questions li {
+  background: transparent; border: 0; border-bottom: 1px solid #222; border-radius: 0; padding: 10px 0; color: var(--xp-ink);
+}
+html.xp-v033 .dsc-missing li span { color: var(--xp-muted); }
+html.xp-v033 .dsc-gaps { color: var(--xp-ink); }
+html.xp-v033 .dsc-hero-roles .dsc-gap { color: var(--xp-muted); }
+
+/* Phones: full width, clear of the keyboard, wrapping actions. */
+@media (max-width: 1023px) {
+  html.xp-v033.xp-keyboard .dsc-overlay { bottom: var(--xp-kb); }
+}
+@media (max-width: 760px) {
+  html.xp-v033 .dsc-panel { padding-left: 16px; padding-right: 16px; }
+  html.xp-v033 .dsc-panel > :is(.dsc-quote, .xp-said) { max-width: 92%; margin-top: 20px; }
+}
+@media (max-width: 350px) {
+  html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol] { padding-left: 56px; }
+  html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol] > .xp-symbol { width: 44px; height: 44px; font-size: 19px; }
+}
+@media (min-width: 1024px) {
+  html.xp-v033 .dsc-overlay { background: rgba(0, 0, 0, .82); }
+  html.xp-v033 .dsc-panel { max-width: 760px; border-left: 1px solid #1a1a1a; border-right: 1px solid #1a1a1a; padding-left: 40px; padding-right: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.xp-v033 .dsc-panel, html.xp-v033 { scroll-behavior: auto; }
+}
+@media (forced-colors: active) {
+  html.xp-v033 :is(.dsc-card, .dsc-person, .dsc-org, .dsc-past)[data-xp-symbol] > .xp-symbol { border: 1px solid CanvasText; }
+  html.xp-v033 .dsc-panel > :is(.dsc-quote, .xp-said) { border: 1px solid CanvasText; }
+}
+
+/* The duplicate start control stays in the page (for rollback) but is gone
+   for everyone, including assistive technology; [hidden] alone loses to the
+   buttons' display rules. */
+html.xp-v033 [data-xp-duplicate] { display: none !important; }
+
+/* Lighter path: the idea leads the results, with one tap to adjust it. */
+html.xp-v033 .dsc-overlay .dsc-heard { margin: 0 0 18px; color: var(--xp-muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+html.xp-v033 .dsc-overlay .dsc-heard > span { color: var(--xp-ink); }
+html.xp-v033 .dsc-overlay .dsc-panel:has(:is(.xp-said, .dsc-quote)) .dsc-heard-quote { display: none; }

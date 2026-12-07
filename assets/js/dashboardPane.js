@@ -224,7 +224,11 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
     // Search
     on($("search-button"), "click", () => handleSearch());
     on($("global-search"), "keydown", (e) => {
-      if (e.key === "Enter") handleSearch();
+      if (e.key !== "Enter") return;
+      // The results dialog takes focus; without this, the same Enter
+      // press reaches its close button and shuts it straight away.
+      e.preventDefault();
+      handleSearch();
     });
     
     // Predictive search as user types
@@ -2335,9 +2339,9 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
       .map((w) => w[0].toUpperCase())
       .join("");
 
-    const skills = (person.skills || "")
-      .split(",")
-      .map((s) => s.trim())
+    // Skills arrive as a list or as text ("a, b" or '["a","b"]').
+    const skills = (Array.isArray(person.skills) ? person.skills : String(person.skills || "").split(","))
+      .map((s) => String(s).replace(/^[\[\s"']+|[\]\s"']+$/g, "").trim())
       .filter(Boolean)
       .slice(0, 3);
 

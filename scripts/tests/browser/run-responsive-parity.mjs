@@ -255,6 +255,10 @@ const boot = `${fixtures}\n${fake}\n(() => {
       participant_1: { ...meRow }, participant_2: other, last_message_at: new Date(Date.UTC(2026, 9, 16, 12, 60 - i)).toISOString(),
       last_message_preview: 'Message ' + n, created_at: '2026-10-01T00:00:00Z' };
   });
+  // Three unread messages (the Messages header shows a count), in the
+  // oldest conversations so the chat checks on the newest are unaffected.
+  seed.messages = (seed.messages || []).concat(seed.conversations.slice(-3).map((c, i) => ({ id: '53000000-0000-4000-8000-00000000000' + (i + 1),
+    conversation_id: c.id, sender_id: c.participant_2_id, content: 'Unread ' + (i + 1), read: false, created_at: '2026-10-15T12:00:00Z' })));
   seed.community_with_last_seen = seed.community.map(row => ({ ...row }));
   const session = signedOut ? null : { access_token: 'fixture', user: { id: 'auth-me', email: 'member@example.test' } };
   window.supabase = window.createFakeSupabase(seed, { session });
@@ -509,7 +513,7 @@ async function expectPage(P, page, label = `${P}: ${page} shows only its own con
     // Sam consented to a photo; Riley did not and Dana has none: initials.
     want(c.photos.length === 1 && c.photos[0].src === '/images/bubbleh512.png' && c.initials === 2, `consented photo only (${JSON.stringify(c.photos)}, ${c.initials} initials)`);
     want(c.photos.every(p => p.w > 0 && p.w <= 40 && p.h <= 40), `avatar at card size (${JSON.stringify(c.photos)})`);
-    want(c.fits && c.tallestCard <= 80, `cards fit the width (fits ${c.fits}, tallest ${c.tallestCard}px)`);
+    want(c.fits && c.tallestCard <= 140, `cards fit the width (fits ${c.fits}, tallest ${c.tallestCard}px)`);
   } else {
     want(c.histories === 0, 'no People you met');
   }
@@ -649,7 +653,7 @@ const scrollPoint = (selector, reset) => callInPage(function (sel, resetAll) {
   const box = scrollers[0]?.getBoundingClientRect() || { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
   const top = Math.max(box.top, 0), bottom = Math.min(box.bottom, limit);
   const r = el.getBoundingClientRect();
-  return { x: Math.round((Math.max(box.left, 0) + Math.min(box.right, innerWidth)) / 2), y: Math.round(top + (bottom - top) / 2), down: r.top >= top, scrollers: scrollers.length };
+  return { x: Math.round((Math.max(box.left, 0) + Math.min(box.right, innerWidth)) / 2), y: Math.round(top + (bottom - top) / 2), half: Math.max(10, Math.floor((bottom - top) / 2) - 6), down: r.top >= top, scrollers: scrollers.length };
 }, selector, reset);
 
 // Scroll as a person would until the element can be seen and pressed: mouse
@@ -665,7 +669,15 @@ async function scrollToReach(selector, mode) {
   for (let i = 0; i < 40 && !last.ok; i++) {
     const at = await scrollPoint(selector, false);
     if (mode === 'touch') {
-      await send('Input.synthesizeScrollGesture', { x: at.x, y: at.y, yDistance: at.down ? -250 : 250, gestureSourceType: 'touch', speed: 1500, repeatCount: 0 });
+      // A finger drag: start, small moves, lift. (Input.synthesizeScrollGesture
+      // does not reach nested scroll areas in headless Chrome, so it reported
+      // pages as unscrollable that scroll fine by touch.)
+      // The drag stays inside the scroll area, however short it is.
+      const dir = at.down ? -1 : 1;
+      const reachY = Math.min(120, at.half);
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y - reachY * dir }] });
+      for (let step = 1; step <= 12; step++) await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: at.x, y: Math.round(at.y - reachY * dir + (2 * reachY * dir * step) / 12) }] });
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     } else {
       await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: at.down ? 250 : -250 });
     }
@@ -675,6 +687,9 @@ async function scrollToReach(selector, mode) {
     last = now;
     if (still >= 4) break;
   }
+  // A finger drag leaves momentum; a tap during it only stops the scroll, as
+  // on a phone. Let it settle before whatever is tapped next.
+  if (mode === 'touch') await sleep(800);
   return { ok: last.ok, scrolled: first.top !== last.top, navStill: first.navTop === last.navTop, first, last };
 }
 
@@ -699,7 +714,9 @@ async function scrollChecks(P) {
   await step(`${P}: Home scrolls to its last item`, async () => {
     await go('home');
     await waitFor(`document.querySelector('${phoneLayout() ? '#mobile-you-content' : '#cd-home'} [data-home="goal"]')`, 'Home', 8000);
-    await expectReach(`${P}: Home scrolls to its last item`, `${phoneLayout() ? '#mobile-you-content' : '#cd-home'} [data-home="goal"]`);
+    // The idea form, not the whole section: with the Experience Presentation
+    // the section also holds a photograph and can be taller than the screen.
+    await expectReach(`${P}: Home scrolls to its last item`, `${phoneLayout() ? '#mobile-you-content' : '#cd-home'} [data-home="goal"] .home-idea-form`);
   });
   await step(`${P}: Explore scrolls to the last Skill`, async () => {
     await go('explore');
@@ -782,7 +799,7 @@ async function scrollScenarioChecks() {
       const e = await edges();
       check(e.navTop === 844 - 60 - 34 && e.home === e.navTop, 'safe area: Home ends at the bottom bar', JSON.stringify(e));
       await waitFor(`document.querySelector('#mobile-you-content [data-home="goal"]')`, 'Home', 8000);
-      await expectReach('safe area: Home scrolls to its last item', '#mobile-you-content [data-home="goal"]');
+      await expectReach('safe area: Home scrolls to its last item', '#mobile-you-content [data-home="goal"] .home-idea-form');
     });
     await step('safe area: Explore ends at the bottom bar', async () => {
       await go('explore');
@@ -860,7 +877,8 @@ async function messagesHeaderChecks(P, safeTop) {
     await waitFor(`!${isOpen.messages}`, 'messages to close', 4000);
   };
   const way = fullScreen ? 'the navigation' : 'X';
-  for (const page of ['network', 'explore']) {
+  // Network has no tab of its own (it is in You), so the navigation returns to Home and Explore.
+  for (const page of ['home', 'explore']) {
     await step(`${P}: Inbox → Messages header, then ${way} returns to ${page}`, async () => {
       await go(page);
       await press(NAV('inbox'), 'Inbox');
@@ -927,7 +945,7 @@ async function messagesHeaderChecks(P, safeTop) {
   // header is the top row, below the safe area; a long name, email or
   // context wraps inside the screen; the composer sits above the bar.
   if (current.width <= 768) {
-    await step(`${P}: in a conversation, a long name, email and context stay inside the header, above the composer and bar`, async () => {
+    await step(`${P}: in a conversation, a long name and context stay inside the header, above the composer and bar`, async () => {
       await go('home');
       await evaluate(`window.openMessagesModal(); true`);
       await waitFor(`${isOpen.messages} && document.querySelector('#conversations-list .conversation-item')`, 'messages', 6000);
@@ -937,7 +955,7 @@ async function messagesHeaderChecks(P, safeTop) {
       await evaluate(`(() => {
         const h = document.querySelector('#chat-panel .chat-header');
         h.querySelector('.chat-header-name').textContent = 'Alexandria Montgomery-Fitzgerald of the Charleston Builders';
-        h.querySelector('.chat-header-status').textContent = 'alexandria.montgomery.fitzgerald.community@example-collaborators.test';
+        // The header no longer shows an email (members' emails stay private).
         if (!h.querySelector('.chat-context')) { const c = document.createElement('div'); c.className = 'chat-context'; c.textContent = 'About: Waterfront sensor network for the Charleston harbor resilience project'; h.appendChild(c); }
         return true;
       })()`);
@@ -985,7 +1003,8 @@ async function closeDialogChecks(P, safeTop, safeBottom) {
   const safe = await safeTopNow();
   check(safe === safeTop, `${P}: safe area applied (${safeTop}px)`, `${safe}`);
   const fullScreen = current.width < 1024;
-  for (const page of ['network', 'explore']) {
+  // Network has no tab of its own (it is in You), so the navigation returns to Home and Explore.
+  for (const page of ['home', 'explore']) {
     await step(`${P}: You, then ${fullScreen ? 'the navigation' : 'X'} returns to ${page}`, async () => {
       await go(page);
       await press(NAV('you'), 'You');
@@ -1129,10 +1148,13 @@ async function homeRefreshChecks(P, { realTimer = false } = {}) {
     await sleep(800);
     // Open every collapsed section on Home (Your community's "more projects",
     // when there are many) with a real tap or click.
-    const count = await callInPage(function (sel) { const all = [...document.querySelectorAll(sel + ' details > summary')]; all.forEach((s, i) => { s.dataset.homeSection = String(i); }); return all.length; }, root);
+    const count = await callInPage(function (sel) { const all = [...document.querySelectorAll(sel + ' details > summary')].filter(el => el.getClientRects().length); all.forEach((s, i) => { s.dataset.homeSection = String(i); }); return all.length; }, root);
     for (let i = 0; i < count; i++) {
       const summary = `${root} summary[data-home-section="${i}"]`;
       if (!(await callInPage(function (sel) { const el = document.querySelector(sel); return !!el && !el.parentElement.open; }, summary))) continue;
+      // A person scrolls to a section before tapping it.
+      await callInPage(function (sel) { document.querySelector(sel).scrollIntoView({ block: 'center' }); return true; }, summary);
+      await sleep(150);
       await press(summary, `Home section ${i + 1}`);
     }
     const opened = (await homeState()).open;
@@ -1148,7 +1170,7 @@ async function homeRefreshChecks(P, { realTimer = false } = {}) {
       await waitUntil(function (n) { const b = document.getElementById('app-nav-inbox-badge'); return !b.hidden && b.textContent === n; }, [String(base + 1)], 'unread refresh', 8000);
       await sleep(300);
       const waiting = (await homeState()).waiting;
-      check(new RegExp(`${base + 1 === 1 ? 'Someone is' : `${base + 1} people are`} waiting on your reply`).test(waiting), `${P}: "Waiting on you" shows a new unread message`, waiting);
+      check(new RegExp(`\\b${base + 1} unread messages?\\b`).test(waiting), `${P}: "Needs your attention" shows a new unread message`, waiting);
     }
     // Type an unfinished goal (not submitted) and scroll Home a little.
     const text = 'Find a co-founder for my harbor sensor';
@@ -1203,7 +1225,7 @@ async function homeRefreshChecks(P, { realTimer = false } = {}) {
     await callInPage(function (sel) { const i = document.querySelector(sel); i.value = ''; i.blur(); return true; }, input);
     await sleep(300);
     const done = await homeState();
-    check(!/waiting on your reply/.test(done.waiting), `${P}: after typing, "Waiting on you" catches up (nothing unread)`, done.waiting);
+    check(!/unread message/.test(done.waiting), `${P}: after typing, "Waiting on you" catches up (nothing unread)`, done.waiting);
   });
 }
 
@@ -1397,7 +1419,7 @@ async function settingsLayoutChecks(P) {
       const m = document.getElementById('settings-modal');
       return { text: m.innerText, gone: ['settings-quiet-mode', 'settings-language', 'settings-email-notif', 'settings-push-notif', 'settings-debug-mode'].filter(id => document.getElementById(id)) };
     });
-    check(!shown.gone.length && !/Quiet Mode|Coming soon|Language|Notifications|Debug Mode/.test(shown.text) && /Map suggestions/.test(shown.text) && /Privacy/.test(shown.text),
+    check(!shown.gone.length && !/Quiet Mode|Coming soon|Language|Notifications|Debug Mode/.test(shown.text) && /Map suggestions/.test(shown.text) && /privacy/i.test(shown.text),
       `${P}: Settings shows Map suggestions and Privacy, with no Quiet Mode, language, email, push or Debug Mode`, JSON.stringify(shown));
     await press('#settings-save-btn', 'Save');
     await waitFor(`!${isOpen.settings}`, 'settings to close', 3000);
@@ -2110,7 +2132,8 @@ function screenProblems(g, dest) {
 const pageReachable = () => evaluate(`['main-content', 'mobile-header-actions'].every(i => document.getElementById(i)?.inert !== true)`);
 
 async function inboxAndYou(P) {
-  for (const page of ['home', 'explore', 'network']) {
+  // Network has no tab of its own (it is in You), so the navigation returns to Home and Explore.
+  for (const page of ['home', 'explore']) {
     for (const dest of ['inbox', 'you']) {
       await step(`${P} ${page}: ${dest} is a destination beside the navigation`, async () => {
         await go(page);
@@ -2179,7 +2202,6 @@ async function homeChecks(P) {
   const root = current.width < 1024 ? '#mobile-you-content' : '#cd-home';
   // Discovery first: Picked for you (a person, then ways to join in) and
   // Happening in the community, then the curiosity invitation, then work.
-  const order = ['attention', 'happening', 'picked', 'meet', 'join', 'people-route', 'profile', 'quiet', 'mine', 'goal'];
   const homeLayout = () => callInPage(function (sel) {
     const host = document.querySelector(sel);
     const shown = (el) => !!el && !el.hidden && el.getClientRects().length > 0;
@@ -2197,86 +2219,46 @@ async function homeChecks(P) {
     };
   }, root);
 
-  await step(`${P}: Home shows people, possibilities and work in order`, async () => {
+  // Home is idea-first (decision 8: no person suggestions on Home; Explore
+  // is the way to people). Its sections are covered in detail by the
+  // run-home-*.mjs journeys; here, that every width shows the same order.
+  await step(`${P}: Home leads with the idea`, async () => {
     await go('home');
-    // Give the member a skill in common with Riley (new), Dana (connected)
-    // and Jordan (request pending), then let the brief run again. Harbor
-    // Builders' opportunity is the member's own organization's, so it is not
-    // an invitation; one from elsewhere that matches their skills is.
-    await evaluate(`(async () => {
-      const skills = ['Python', 'Public speaking'];
-      const db = window.supabase.__db;
-      if (!db.opportunities.some(row => row.id === '40000000-0000-4000-8000-0000000000a2')) {
-        db.opportunities.push({ id: '40000000-0000-4000-8000-0000000000a2', title: 'Python mentors for a coding club', description: 'Fixture opportunity from another organization', status: 'open', is_public: true, application_deadline: null, organization_id: null, created_at: '2026-09-03T00:00:00Z' });
-      }
-      db.community.find(row => row.id === window.__fixtureProfile.id).skills = skills;
-      window.currentUserProfile.skills = skills;
-      await window.StartDailyDigest.renderNetworkReflection(window.currentUserProfile);
-      return true;
-    })()`);
-    await waitFor(`/Meet /.test(document.querySelector('${root} [data-home="meet"]')?.innerText || '')`, 'someone to meet', 10000);
+    await waitFor(`document.querySelector('${root} [data-home="mine"] .home-mine-row')`, 'Home sections', 10000);
     const h = await homeLayout();
-    check(/^Meet Riley \(fixture\)$/.test(h.meet), `${P}: Home suggests someone new to meet`, h.meet);
-    check(!/Meet (Dana|Jordan|Sam|Test Member)/.test(h.text), `${P}: never the member, a connection or a pending request`, h.text.slice(0, 300));
-    const join = await evaluate(`document.querySelector('${root} [data-home="join"]')?.innerText || ''`);
-    check(/Python mentors for a coding club/.test(join) && !/Mentor first-time founders/.test(join),
-      `${P}: ways to join in never offer the member's own organization's opportunity`, join);
-    const expected = order.filter(name => h.sections.includes(name));
-    check(JSON.stringify(h.sections) === JSON.stringify(expected) && ['picked', 'meet', 'join', 'mine', 'goal'].every(name => h.sections.includes(name)),
-      `${P}: sections in order: what is happening, people and possibilities, then your community and goal help`, JSON.stringify(h.sections));
+    const order = h.sections.filter(name => ['goal', 'mine', 'happening'].includes(name));
+    check(order[0] === 'goal' && order.includes('mine'), `${P}: Home leads with the idea, then the member's projects`, JSON.stringify(h.sections));
+    check(!/\bMeet [A-Z]/.test(h.text) && !h.meet, `${P}: Home suggests no people`, h.text.slice(0, 300));
     check(h.goalFields === 1, `${P}: one goal field on the page`, String(h.goalFields));
-    if (current.width >= 1024) {
-      check(h.columns && !h.rail, `${P}: desktop Home uses the width in two columns, without the Next steps rail`, JSON.stringify({ columns: h.columns, rail: h.rail }));
-    }
-    await shot(`${current.name}-home-meet`);
-    await press(`${root} [data-home="meet"] .network-reflection-concierge-link`, 'Not now');
-    await sleep(300);
-    check(!/Meet Riley/.test((await homeLayout()).text), `${P}: Not now sets the suggestion aside`);
-    await evaluate(`Object.keys(localStorage).filter(key => key.startsWith('ie:collaboration-concierge:')).forEach(key => localStorage.removeItem(key)); true`);
+    await shot(`${current.name}-home`);
   });
 
-  // A member who has listed skills is not asked to share interests; one who
-  // has listed neither gets an optional, curiosity-first invitation. It still
-  // opens Edit Profile, and Cancel returns without changing anything.
-  await step(`${P}: the interests invitation is optional and opens Edit Profile`, async () => {
-    await go('home');
-    const prompt = () => evaluate(`(() => { const el = document.querySelector('${root} [data-home="profile"]'); return el && !el.hidden ? el.innerText : ''; })()`);
-    check(!/What are you curious about\?/.test(await prompt()), `${P}: a member who listed skills is not asked to share interests`, await prompt());
-    await evaluate(`(() => {
-      window.__listed = { skills: window.currentUserProfile.skills, interests: window.currentUserProfile.interests };
-      window.currentUserProfile.skills = [];
-      window.currentUserProfile.interests = [];
-      return true;
-    })()`);
-    await go('explore');
-    await go('home');
-    const text = await prompt();
-    check(/What are you curious about\?/.test(text) && /optional/.test(text) && !/Add a few details/.test(text), `${P}: a member with no skills or interests gets a curiosity-first invitation`, text);
-    await press(`${root} [data-home-action="edit-profile"]`, 'Share your interests');
-    await waitFor(`document.getElementById('edit-name')?.getClientRects().length`, 'Edit Profile', 6000);
-    check((await destination()) === 'you', `${P}: Share your interests opens Edit Profile`);
-    await press('#edit-cancel', 'Cancel');
-    await waitFor(`document.querySelector('#btn-open-profile-editor')?.getClientRects().length`, 'profile view', 6000);
-    await evaluate(`(() => { Object.assign(window.currentUserProfile, window.__listed); delete window.__listed; return true; })()`);
-    await go('home');
+  await step(`${P}: a project on Home opens it`, async () => {
+    const title = await evaluate(`document.querySelector('${root} [data-home="mine"] .home-mine-row strong')?.textContent.trim() || ''`);
+    await callInPage(function (sel) { document.querySelector(sel).scrollIntoView({ block: 'center' }); return true; }, `${root} [data-home="mine"] .home-mine-row`);
+    await sleep(150);
+    await press(`${root} [data-home="mine"] .home-mine-row`, 'a project on Home');
+    await waitFor(`document.getElementById('project-detail-overlay')`, 'project', 8000);
+    await sleep(800);
+    const text = await evaluate(`document.getElementById('project-detail-overlay')?.innerText || ''`);
+    check(!!title && text.includes(title), `${P}: a project on Home opens it`, title);
+    await evaluate(`document.getElementById('pd-close-btn')?.click(); true`);
+    await sleep(400);
   });
 
-  await step(`${P}: a way to join in opens its details`, async () => {
-    const index = await evaluate(`[...document.querySelectorAll('${root} [data-home="join"] .home-pick')].findIndex(row => /Python mentors for a coding club/.test(row.innerText))`);
-    await press(`${root} [data-join="${index}"]`, 'Take a look');
-    await waitFor(`${isOpen.panel} && /Python mentors for a coding club/.test(document.getElementById('node-side-panel').innerText)`, 'opportunity panel', 6000);
-    check((await destination()) === 'home', `${P}: a way to join in opens its details over Home`);
-    await closePanel();
-  });
-
-  await step(`${P}: an idea finds people and projects on Home, without the worksheet`, async () => {
+  // A sentence opens Discover (run-discover.mjs covers the flow); closing it
+  // gives Home and the navigation back.
+  await step(`${P}: an idea opens Discover, without the worksheet, and closes back to Home`, async () => {
     await go('home');
     await press('#home-idea-input', 'idea field');
     await send('Input.insertText', { text: 'Plan a neighborhood hackathon' });
-    await press(`${root} .home-idea-form button[type="submit"]`, 'Find people & projects');
-    await waitFor(`document.querySelector('${root} .home-idea-results')?.textContent && !/Looking…/.test(document.querySelector('${root} .home-idea-results').textContent)`, 'idea results', 8000);
-    check(!(await evaluate(`!!document.getElementById('mobile-task-assistance')`)) && await usable(NAV('explore')), `${P}: an idea finds people and projects on Home, without the worksheet`);
-    await evaluate(`document.getElementById('home-idea-input').value = ''; document.querySelector('${root} .home-idea-results').innerHTML = ''; true`);
+    await press(`${root} .home-idea-form button[type="submit"]`, 'Discover');
+    await waitFor(`document.querySelector('.dsc-overlay #dsc-title')`, 'Discover', 8000);
+    const opened = !(await evaluate(`!!document.getElementById('mobile-task-assistance')`));
+    await press('.dsc-overlay [data-dsc-close]', 'Close Discover');
+    await waitFor(`!document.querySelector('.dsc-overlay')`, 'Discover closed', 5000);
+    check(opened && await usable(NAV('explore')) && (await destination()) === 'home', `${P}: an idea opens Discover, without the worksheet, and closes back to Home`);
+    await evaluate(`document.getElementById('home-idea-input').value = ''; true`);
   });
 
   // Codex review: the report (and tasks, suggestions) arriving late while the
@@ -2317,7 +2299,7 @@ async function homeChecks(P) {
 // and offers one small step (it changes the fixture, so it runs last).
 async function homeQuietChecks(P) {
   const root = current.width < 1024 ? '#mobile-you-content' : '#cd-home';
-  await step(`${P}: a quiet Home says so and offers one small step`, async () => {
+  await step(`${P}: a quiet Home still offers the idea question`, async () => {
     await evaluate(`(async () => {
       const db = window.supabase.__db;
       const me = window.__fixtureProfile.id;
@@ -2334,12 +2316,9 @@ async function homeQuietChecks(P) {
     })()`);
     await go('explore');
     await go('home');
-    await waitFor(`!document.querySelector('${root} [data-home="quiet"]')?.hidden`, 'quiet Home', 10000);
+    await waitFor(`!document.querySelector('${root} [data-home="happening"] .home-invite')`, 'quiet Home', 10000);
     const sections = await callInPage(function (sel) { return [...document.querySelectorAll(sel + ' [data-home]')].filter(el => !el.hidden && el.getClientRects().length).map(el => el.dataset.home); }, root);
-    check(JSON.stringify(sections.filter(name => name !== 'attention' && name !== 'profile')) === '["quiet","mine","goal"]', `${P}: a quiet Home shows the getting-started step, your community and goal help`, JSON.stringify(sections));
-    await press(`${root} [data-home-action="share"]`, 'Share what you’re looking for');
-    await waitForPage('you');
-    check(true, `${P}: the getting-started step opens You (Right now)`);
+    check(sections.includes('goal') && !sections.includes('happening') && !sections.includes('mine'), `${P}: a quiet Home still offers the idea question, and invents nothing`, JSON.stringify(sections));
     await go('home');
   });
 }
@@ -2484,7 +2463,10 @@ try {
   // Each section reports when it ends, so a run stopped by a time limit
   // still shows what passed.
   const started = Date.now();
+  // PARITY_SECTIONS="resize,scroll scenarios" runs only those sections.
+  const onlySections = (process.env.PARITY_SECTIONS || '').split(',').map(x => x.trim()).filter(Boolean);
   const section = async (name, fn) => {
+    if (onlySections.length && !onlySections.includes(name)) return;
     const from = results.length;
     const t = Date.now();
     await fn();

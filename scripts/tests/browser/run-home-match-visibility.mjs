@@ -94,25 +94,25 @@ try {
       for (const name of matches) if (count(titles, name) !== 1) fail(`${tag}: match "${name}" shown ${count(titles, name)} times (${titles.join(' | ')})`);
       if (new Set(titles).size !== titles.length) fail(`${tag}: something appears twice (${titles.join(' | ')})`);
       for (const own of OWN) if (titles.includes(own)) fail(`${tag}: own project "${own}" suggested`);
-      const picked = await app.evaluate(`document.querySelector('[data-home=picked]').hidden ? 'hidden' : (document.querySelector('[data-home=meet]:not([hidden]) .home-meet-card') ? 'person' : 'match')`);
-      const expectPicked = { person: 'person', attention: 'hidden', pilot: 'match', contributor: 'hidden', outside: 'hidden' }[state];
-      if (picked !== expectPicked) fail(`${tag}: Your next step shows ${picked}, expected ${expectPicked}`);
+      // Launchpad: no separate next-step card; every match is in the one list.
+      const picked = await app.evaluate(`document.querySelector('[data-home=picked]') ? 'present' : 'none'`);
+      if (picked !== 'none') fail(`${tag}: Your next step is still on Home`);
       if ((state === 'attention' || state === 'contributor' || state === 'outside') && !(await app.evaluate(`!document.querySelector('[data-home=attention]').hidden`))) fail(`${tag}: Needs your attention not shown`);
       // Where each match is: the visible pick shows the first; the rest are in the list.
       const listTitles = await app.evaluate(`[...document.querySelectorAll('[data-home=happening] .home-invite-title')].map(el => el.textContent.trim())`);
       const inList = matches.filter(t => listTitles.includes(t));
-      if (state === 'pilot' ? inList.join() !== matches[1] : inList.join() !== matches.join()) fail(`${tag}: matches in the list: ${inList.join(', ')}`);
+      if (inList.join() !== matches.join()) fail(`${tag}: matches in the list: ${inList.join(', ')}`);
       // A Python item's card, when listed, says why it fits.
       if (listTitles.includes(FLOOD)) {
         const floodCard = await app.evaluate(`[...document.querySelectorAll('[data-home=happening] .home-invite')].find(b => b.querySelector('.home-invite-title')?.textContent.trim() === 'Flood map for West Ashley')?.innerText || ''`);
         if (!/You list Python/.test(floodCard)) fail(`${tag}: the Flood map card does not say why it fits (${floodCard})`);
       }
       // #445 order unchanged; Ways to get involved after Your activity / projects.
-      const order = await app.evaluate(`[...document.querySelector('.home-grid').children].map(el => el.dataset.home).join(',')`);
-      if (order !== 'attention,goal,mine,signals,picked,happening,profile') fail(`${tag}: section order ${order}`);
+      const order = await app.evaluate(`[...document.querySelector('.home-grid').children].filter(el => el.dataset.home).map(el => el.dataset.home).join(',')`);
+      if (order !== 'goal,attention,steps,more') fail(`${tag}: section order ${order}`);
 
       await app.evaluate(hide);
-      await app.evaluate(scrollTo(state === 'pilot' ? SEL.picked : SEL.happening));
+      await app.evaluate(scrollTo(SEL.happening));
       await app.sleep(250);
       let shot = await app.send('Page.captureScreenshot', { format: 'png' });
       fs.writeFileSync(path.join(out, `${state}-${layout}.png`), Buffer.from(shot.data, 'base64'));
@@ -121,28 +121,7 @@ try {
       await app.evaluate(`[...document.querySelectorAll('[data-home=happening] .home-invite')].find(b => b.querySelector('.home-invite-title')?.textContent.trim() === ${JSON.stringify(MENTOR)}).click(); true`);
       await app.wait(`[...document.querySelectorAll('h1,h2,h3,.node-panel-title,[class*=title]')].some(el => el.offsetParent && el.textContent.trim() === ${JSON.stringify(MENTOR)})`, `${tag}: the opportunity card opens its details`, 8000);
 
-      if (state === 'pilot') {
-        // 4. Not now on the next step's match.
-        await app.load(width, height);
-        await app.evaluate(seed('pilot'));
-        await app.wait(`!document.querySelector('[data-home=picked]').hidden && !document.querySelector('[data-home=join]').hidden`, `${tag}: pick shown`, 20000);
-        await app.sleep(800);
-        const skipped = await app.evaluate(`document.querySelector('[data-home=join] .home-pick strong').textContent.trim()`);
-        await app.evaluate(`document.querySelector('[data-home=join] [data-skip]').click(); true`);
-        await app.sleep(800);
-        const after = await app.evaluate(visibleTitles);
-        if (after.includes(skipped)) fail(`${tag}: "${skipped}" still on the page after Not now (${after.join(' | ')})`);
-        if (count(after, MENTOR) !== 1) fail(`${tag}: after Not now, "${MENTOR}" shown ${count(after, MENTOR)} times`);
-        if (new Set(after).size !== after.length) fail(`${tag}: duplicate after Not now (${after.join(' | ')})`);
-        for (const own of OWN) if (after.includes(own)) fail(`${tag}: own project after Not now`);
-        await app.evaluate(hide);
-        await app.evaluate(scrollTo(SEL.picked));
-        await app.sleep(250);
-        shot = await app.send('Page.captureScreenshot', { format: 'png' });
-        fs.writeFileSync(path.join(out, `pilot-not-now-${layout}.png`), Buffer.from(shot.data, 'base64'));
-        results.push(`${tag}: Not now removes "${skipped}" from the whole page; it does not move into the list`);
-      }
-      results.push(`${tag}: next step = ${picked}; matches ${matches.join(' + ')} each once; on screen: ${titles.join(' | ')}; no own project`);
+      results.push(`${tag}: no next-step card; matches ${matches.join(' + ')} each once; on screen: ${titles.join(' | ')}; no own project`);
     }
   }
   const ours = app.errors.filter(e => /home-view\.js|start-daily-digest\.js/.test(e));

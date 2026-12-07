@@ -48,7 +48,15 @@
 .home-reasons, .network-reflection-concierge-reasons { display:flex; flex-wrap:wrap; gap:.35rem; margin:0; padding:0; list-style:none; }
 .home-reasons li, .network-reflection-concierge-reasons li { padding:.2rem .6rem; border:1px solid rgba(0,224,255,.25); border-radius:10px; background:rgba(0,224,255,.08); color:#a8ecf7; font-size:.78rem; font-weight:600; line-height:1.4; }
 .home-reasons .home-chip-date { border-color:rgba(255,170,90,.4); background:rgba(255,170,90,.1); color:#ffd29e; }
-.home-pick-actions { display:flex; align-items:center; gap:.5rem; }
+.home-pick-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
+/* Step and pick actions wrap as whole buttons, and a card never grows past
+   its section (grid and flex items default to their content's width). */
+.home-pick-actions > button { white-space:nowrap; }
+.home-steps-list > .home-step { min-width:0; }
+.home-step strong, .home-step .home-muted { overflow-wrap:anywhere; }
+.home-step .home-pick-actions { column-gap:.25rem; }
+.home-step .home-dismiss { margin-left:0; padding-inline:.6rem; }
+.home-step .home-dismiss[data-step-remove] { margin-left:auto; }
 
 /* The introduction card (start-daily-digest.js, Home layout) */
 .home-meet-card .network-reflection-concierge { display:grid; gap:.45rem; margin:0; padding:.85rem; border:1px solid rgba(255,255,255,.1); border-radius:14px; background:rgba(10,14,39,.45); }
@@ -313,3 +321,20 @@
 .home-signals-note{margin:0 0 .7rem;color:rgba(255,255,255,.58);font-size:.8rem;line-height:1.4}
 .home-signals .ie-home-signal-section{margin-bottom:.85rem!important}
 .home-signals .ie-home-signal-section:last-child{margin-bottom:0!important}
+
+/* Launchpad (2026-11-30): Discover leads, then what is waiting and Your
+   steps, then one quieter section for existing work. */
+.home-grid>.home-idea{padding:1.25rem 1.1rem 1rem;background:linear-gradient(180deg,rgba(0,224,255,.09),rgba(0,224,255,.03));border-color:rgba(0,224,255,.35)}
+.home-idea .home-heading{font-size:1.45rem;line-height:1.25;margin-bottom:.35rem}
+.home-idea .home-entry-description{margin:0 0 .85rem;color:#c9d3e1;font-size:.95rem;line-height:1.45}
+.home-idea-form{flex-direction:column;gap:.6rem}
+.home-idea .home-idea-form input{flex:0 0 auto;width:100%;box-sizing:border-box;min-height:52px;font-size:16px}
+.home-idea-form button{width:100%;min-height:52px;font-size:1.05rem;border-radius:11px}
+.home-steps .home-heading{font-size:1.08rem}
+.home-step-continue{font-weight:800}
+.home-more{background:none;border-color:rgba(255,255,255,.07);padding:.85rem .9rem}
+.home-more .home-more-title{font-size:.98rem;color:#c9d3e1;font-weight:700;margin-bottom:.5rem}
+.home-more .home-part+.home-part{margin-top:.75rem}
+.home-more .home-subheading{margin:.2rem 0 .3rem;font-size:.86rem;color:#a3adc0;font-weight:700}
+.home-signals-details summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:#9eefff;font-weight:700;font-size:.9rem}
+.home-signals-details[open] summary{margin-bottom:.25rem}

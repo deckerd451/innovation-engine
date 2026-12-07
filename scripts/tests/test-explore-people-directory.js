@@ -25,7 +25,7 @@ assert.match(source, /\.from\('community'\)\s*\.select\('id, user_id, name, skil
   'the directory never includes members hidden from discovery');
 assert.match(source, /String\(p\.id\) !== String\(_userId\) && !\(selfAuth && String\(p\.user_id\) === selfAuth\)/,
   'the directory never includes the member themselves');
-assert.match(source, /if \(connectedIds\.has\(id\)\) return \{ id: p\.id, name: p\.name, meta: 'Connected' \};\s*const name = isAdmin \? p\.name : _limitedDisplayName\(p\.name\);/,
+assert.match(source, /if \(connectedIds\.has\(id\)\) \{[\s\S]{0,300}?return \{ id: p\.id, name: p\.name, meta: 'Connected',[\s\S]{0,300}?\};\s*\}\s*const name = isAdmin \? p\.name : _limitedDisplayName\(p\.name\);/,
   'full names only for accepted connections (and admins); anyone else "First L.", as search and the profile panel');
 assert.match(source, /const theirs = isAdmin \? \[[^\]]*\] : _resourceTerms\(p\.skills\)\.slice\(0, 3\);/,
   'what a stranger shares comes only from what their limited profile shows (first three skills)');

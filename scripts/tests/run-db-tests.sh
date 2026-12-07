@@ -171,6 +171,45 @@ for f in \
   "${PSQL[@]}" -d ie_zork_events -f "$ROOT/$f" >/dev/null
 done
 echo "   ok (including rollback)"
+echo "collaboration_outcome_recorded in product_events (no pointer)"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_collab_outcome" >/dev/null
+CO=("${PSQL[@]}" -d ie_collab_outcome)
+co_checks() { "${CO[@]}" -At -c "SELECT string_agg(conname || ' ' || convalidated || ' ' || pg_get_constraintdef(oid), E'\n' ORDER BY conname) FROM pg_constraint WHERE conrelid = 'public.product_events'::regclass AND contype = 'c'"; }
+co_as_ana() { "${CO[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='aaaaaaaa-0000-4000-8000-00000000000a'; SET LOCAL ROLE authenticated; $1; ROLLBACK;" >/dev/null 2>&1; }
+OTHERS_CONN="INSERT INTO product_events (user_id, event_type, entity_type, entity_id) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a', 'collaboration_outcome_recorded', 'connection', 'bc000000-0000-4000-8000-0000000000bc')"
+"${CO[@]}" -f "$ROOT/scripts/tests/fixtures/collaboration-outcome-event-bootstrap.sql" >/dev/null
+co_as_ana "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a', 'collaboration_outcome_recorded')" \
+  && { echo "   FAIL: fixture accepts collaboration_outcome_recorded before the migration"; exit 1; }
+if out="$("${CO[@]}" -f "$ROOT/scripts/tests/collaboration-outcome-event-db.sql" 2>&1)"; then
+  echo "   FAIL: collaboration-outcome-event-db.sql passed before the migration"; exit 1; fi
+echo "   expected failure before the migration: $(grep -m1 -oE 'FAIL: [^(]*' <<<"$out")"
+checks_before="$(co_checks)"
+"${CO[@]}" -f "$ROOT/supabase/sql/migrations/20261129i_collaboration_outcome_event_type.sql" >/dev/null
+"${CO[@]}" -f "$ROOT/supabase/sql/migrations/20261129i_collaboration_outcome_event_type.sql" >/dev/null
+"${CO[@]}" -f "$ROOT/scripts/tests/collaboration-outcome-event-db.sql" >/dev/null
+# Can a member point the event at another member's connection? With only the
+# allow-list change, yes: the insert rule checks the row's owner, not the
+# pointer. That is why the event carries none and the database refuses one.
+"${CO[@]}" -c "ALTER TABLE product_events DROP CONSTRAINT product_events_collaboration_outcome_no_entity" >/dev/null
+co_as_ana "$OTHERS_CONN" || { echo "   FAIL: expected the allow-list alone to accept a pointer to another member's connection"; exit 1; }
+"${CO[@]}" -f "$ROOT/supabase/sql/migrations/20261129i_collaboration_outcome_event_type.sql" >/dev/null
+co_as_ana "$OTHERS_CONN" && { echo "   FAIL: a pointer to another member's connection was accepted"; exit 1; }
+# Unexpected states stop the migration with nothing changed.
+"${CO[@]}" -f "$ROOT/supabase/sql/rollback/20261129i_collaboration_outcome_event_type_rollback.sql" >/dev/null
+[ "$(co_checks)" = "$checks_before" ] || { echo "   FAIL: rollback did not restore the constraints exactly"; echo "   before: $checks_before"; echo "   after:  $(co_checks)"; exit 1; }
+"${CO[@]}" -c "ALTER TABLE product_events ADD CONSTRAINT extra_check CHECK (true)" >/dev/null
+if "${CO[@]}" -f "$ROOT/supabase/sql/migrations/20261129i_collaboration_outcome_event_type.sql" >/dev/null 2>&1; then
+  echo "   FAIL: migration applied over an unexpected check constraint"; exit 1; fi
+"${CO[@]}" -c "ALTER TABLE product_events DROP CONSTRAINT extra_check" >/dev/null
+[ "$(co_checks)" = "$checks_before" ] || { echo "   FAIL: a refused migration changed constraints"; exit 1; }
+# Rollback with recorded events keeps them and refuses new ones.
+"${CO[@]}" -f "$ROOT/supabase/sql/migrations/20261129i_collaboration_outcome_event_type.sql" >/dev/null
+"${CO[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a', 'collaboration_outcome_recorded')" >/dev/null
+"${CO[@]}" -f "$ROOT/supabase/sql/rollback/20261129i_collaboration_outcome_event_type_rollback.sql" >/dev/null
+[ "$("${CO[@]}" -At -c "SELECT count(*) FROM product_events WHERE event_type = 'collaboration_outcome_recorded'")" = "1" ] || { echo "   FAIL: rollback removed a recorded event"; exit 1; }
+if "${CO[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a', 'collaboration_outcome_recorded')" >/dev/null 2>&1; then
+  echo "   FAIL: rollback still accepts new collaboration_outcome_recorded rows"; exit 1; fi
+echo "   ok (event stored without pointer; pointers to any connection refused; allow-list-only variant shown to accept another member's connection; other 13 types unchanged; idempotent; unexpected state refused; rollback exact, and keeps recorded rows)"
 echo "Capability Journey steps in product_events"
 "${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_capability_journey" >/dev/null
 CJ=("${PSQL[@]}" -d ie_capability_journey)
@@ -187,6 +226,33 @@ if "${CJ[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaa
   echo "   FAIL: rollback still accepts new capability rows"; exit 1; fi
 "${CJ[@]}" -c "INSERT INTO product_events (user_id, event_type) VALUES ('aaaaaaaa-0000-4000-8000-00000000000a','message_sent')" >/dev/null
 echo "   ok (idempotent; rollback keeps $kept_before recorded rows and refuses new ones)"
+echo "product_events keeps only the privileges it uses"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_product_events_privileges" >/dev/null
+PE=("${PSQL[@]}" -d ie_product_events_privileges)
+pe_acl() { "${PE[@]}" -At -c "SELECT coalesce(string_agg(pg_get_userbyid(a.grantee) || ':' || a.privilege_type, ',' ORDER BY pg_get_userbyid(a.grantee), a.privilege_type), '') FROM pg_class c, aclexplode(c.relacl) a WHERE c.oid IN ('public.product_events'::regclass, 'public.product_sessions'::regclass) GROUP BY c.oid ORDER BY c.oid::regclass::text"; }
+pe_rules() { "${PE[@]}" -At -c "SELECT string_agg(policyname || ' ' || cmd || ' ' || array_to_string(roles, ',') || ' ' || coalesce(qual, '') || ' ' || coalesce(with_check, ''), E'\n' ORDER BY policyname) FROM pg_policies WHERE tablename = 'product_events'"; }
+"${PE[@]}" -f "$ROOT/scripts/tests/fixtures/product-events-privileges-bootstrap.sql" >/dev/null
+if out="$("${PE[@]}" -f "$ROOT/scripts/tests/product-events-privileges-db.sql" 2>&1)"; then
+  echo "   FAIL: product-events-privileges-db.sql passed before the migration"; exit 1; fi
+echo "   expected failure before the migration: $(grep -m1 -oE 'FAIL: [^(]*' <<<"$out")"
+acl_before="$(pe_acl)"; rules_before="$(pe_rules)"
+"${PE[@]}" -f "$ROOT/supabase/sql/migrations/20261129h_product_events_privileges.sql" >/dev/null
+"${PE[@]}" -f "$ROOT/supabase/sql/migrations/20261129h_product_events_privileges.sql" >/dev/null
+"${PE[@]}" -f "$ROOT/scripts/tests/product-events-privileges-db.sql" >/dev/null
+[ "$(pe_rules)" = "$rules_before" ] || { echo "   FAIL: a product_events rule changed"; exit 1; }
+"${PE[@]}" -f "$ROOT/supabase/sql/rollback/20261129h_product_events_privileges_rollback.sql" >/dev/null
+[ "$(pe_acl)" = "$acl_before" ] || { echo "   FAIL: rollback did not restore the privileges exactly"; echo "   before: $acl_before"; echo "   after:  $(pe_acl)"; exit 1; }
+# Unexpected states stop the migration with nothing changed.
+"${PE[@]}" -c "REVOKE DELETE ON public.product_events FROM anon" >/dev/null
+if "${PE[@]}" -f "$ROOT/supabase/sql/migrations/20261129h_product_events_privileges.sql" >/dev/null 2>&1; then
+  echo "   FAIL: migration applied over unexpected anon privileges"; exit 1; fi
+"${PE[@]}" -c "GRANT DELETE ON public.product_events TO anon" >/dev/null
+"${PE[@]}" -c "CREATE POLICY \"anyone reads\" ON public.product_events FOR SELECT TO anon USING (true)" >/dev/null
+if "${PE[@]}" -f "$ROOT/supabase/sql/migrations/20261129h_product_events_privileges.sql" >/dev/null 2>&1; then
+  echo "   FAIL: migration applied over unexpected rules"; exit 1; fi
+"${PE[@]}" -c "DROP POLICY \"anyone reads\" ON public.product_events" >/dev/null
+[ "$(pe_acl)" = "$acl_before" ] || { echo "   FAIL: a refused migration changed privileges"; exit 1; }
+echo "   ok (unused privileges removed, member insert and own reads kept, admin report and service_role unaffected, idempotent, unexpected state refused, rollback exact)"
 echo "award_xp is server-side only (I1); XP stays member-editable display data"
 "${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_award_xp" >/dev/null
 AX=("${PSQL[@]}" -d ie_award_xp)
@@ -240,6 +306,90 @@ before="$(al_state)"
 "${AL[@]}" -f "$ROOT/supabase/sql/rollback/20261129e_activity_log_integrity_rollback.sql" >/dev/null
 [ "$(al_state)" = "$before" ] || { echo "   FAIL: rollback did not restore the original rules and privileges"; diff <(echo "$before") <(al_state) | head; exit 1; }
 echo "   ok (fabrication and role-based read reproduced, closed, idempotent, writers preserved, rollback exact)"
+ID_ACL="coalesce((SELECT string_agg(g, ',' ORDER BY g) FROM (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END || ':' || a.privilege_type AS g FROM aclexplode(p.proacl) a) x), 'default')"
+echo "Signed-in member resolved by account id (get_community_id_from_auth)"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_identity" >/dev/null
+ID=("${PSQL[@]}" -d ie_identity)
+id_bob_renames_ana() { "${ID[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='b0000000-0000-4000-8000-00000000000b'; SET LOCAL request.jwt.claim.email='bob@example.test'; SET LOCAL ROLE authenticated; WITH u AS (UPDATE projects SET title = title WHERE id = 'a2000000-0000-4000-8000-00000000000a' RETURNING 1) SELECT count(*) FROM u; ROLLBACK;" | grep -E '^[0-9]+$'; }
+# Connection rules alone (trigger off): rows Bob can reach with an unfiltered update.
+id_bob_conn_reach() { "${ID[@]}" -At -c "BEGIN; ALTER TABLE connections DISABLE TRIGGER enforce_connection_authorization; SET LOCAL request.jwt.claim.sub='b0000000-0000-4000-8000-00000000000b'; SET LOCAL request.jwt.claim.email='bob@example.test'; SET LOCAL ROLE authenticated; WITH u AS (UPDATE connections SET context_reason = 'x' RETURNING 1) SELECT count(*) FROM u; ROLLBACK;" | grep -E '^[0-9]+$'; }
+# Function definition, settings and grants (grants compared as a sorted set).
+id_fn() { "${ID[@]}" -At -c "SELECT md5(pg_get_functiondef(p.oid)) || ' ' || md5(p.prosrc) || ' ' || coalesce(array_to_string(p.proconfig, ','), '-') || ' ' || p.prosecdef || ' ' || p.provolatile::text || ' ' || pg_get_userbyid(p.proowner) || ' ' || $ID_ACL FROM pg_proc p WHERE p.oid = 'public.get_community_id_from_auth()'::regprocedure"; }
+id_settings() { "${ID[@]}" -At -c "SELECT coalesce(array_to_string(p.proconfig, ','), '-') || ' ' || p.prosecdef || ' ' || p.provolatile::text || ' ' || pg_get_userbyid(p.proowner) || ' ' || $ID_ACL FROM pg_proc p WHERE p.oid = 'public.get_community_id_from_auth()'::regprocedure"; }
+id_rules() { "${ID[@]}" -At -c "SELECT string_agg(tablename || ' ' || policyname || ' ' || cmd || ' ' || array_to_string(roles, ',') || ' ' || coalesce(qual, '') || ' ' || coalesce(with_check, ''), E'\n' ORDER BY tablename, policyname) FROM pg_policies WHERE schemaname = 'public'"; }
+"${ID[@]}" -f "$ROOT/scripts/tests/fixtures/identity-by-account-id-bootstrap.sql" >/dev/null
+[ "$(id_bob_renames_ana)" = "1" ] || { echo "   FAIL: fixture does not reproduce email-based resolution"; exit 1; }
+[ "$(id_bob_conn_reach)" = "3" ] || { echo "   FAIL: fixture does not reproduce the connection rules reaching another member's connections"; exit 1; }
+if out="$("${ID[@]}" -f "$ROOT/scripts/tests/identity-by-account-id-db.sql" 2>&1)"; then
+  echo "   FAIL: identity-by-account-id-db.sql passed before the migration"; exit 1; fi
+echo "   expected failure before the migration: $(grep -m1 -oE 'FAIL: [^(]*' <<<"$out")"
+fn_before="$(id_fn)"; settings_before="$(id_settings)"; rules_before="$(id_rules)"
+# The live function's source, normalised; the rollback must reproduce it exactly.
+[ "$("${ID[@]}" -At -c "SELECT md5(prosrc) FROM pg_proc WHERE oid = 'public.get_community_id_from_auth()'::regprocedure")" = "c9224e101505069895184961149dc8b1" ] \
+  || { echo "   FAIL: fixture function source differs from production"; exit 1; }
+"${ID[@]}" -f "$ROOT/supabase/sql/migrations/20261129f_identity_by_account_id.sql" >/dev/null
+"${ID[@]}" -f "$ROOT/supabase/sql/migrations/20261129f_identity_by_account_id.sql" >/dev/null
+[ "$(id_bob_renames_ana)" = "0" ] || { echo "   FAIL: email-based resolution still applies"; exit 1; }
+[ "$(id_bob_conn_reach)" = "1" ] || { echo "   FAIL: connection rules still reach another member's connections"; exit 1; }
+[ "$(id_rules)" = "$rules_before" ] || { echo "   FAIL: a rule changed"; exit 1; }
+# Only the body and search_path change: owner, grants, SECURITY DEFINER and STABLE stay.
+[ "$(id_settings)" = "${settings_before/#-/search_path=public, pg_temp}" ] \
+  || { echo "   FAIL: settings or grants changed"; echo "   before: $settings_before"; echo "   after:  $(id_settings)"; exit 1; }
+"${ID[@]}" -f "$ROOT/scripts/tests/identity-by-account-id-db.sql" >/dev/null
+# A different (unreviewed) function body makes the migration stop without changes.
+"${ID[@]}" -c "CREATE OR REPLACE FUNCTION public.get_community_id_from_auth() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER AS \$\$ SELECT NULL::uuid \$\$" >/dev/null
+if "${ID[@]}" -f "$ROOT/supabase/sql/migrations/20261129f_identity_by_account_id.sql" >/dev/null 2>&1; then
+  echo "   FAIL: migration applied over an unreviewed function body"; exit 1; fi
+"${ID[@]}" -f "$ROOT/supabase/sql/rollback/20261129f_identity_by_account_id_rollback.sql" >/dev/null
+"${ID[@]}" -f "$ROOT/supabase/sql/migrations/20261129f_identity_by_account_id.sql" >/dev/null
+"${ID[@]}" -f "$ROOT/supabase/sql/rollback/20261129f_identity_by_account_id_rollback.sql" >/dev/null
+[ "$(id_fn)" = "$fn_before" ] || { echo "   FAIL: rollback did not restore the original function exactly"; echo "   before: $fn_before"; echo "   after:  $(id_fn)"; exit 1; }
+[ "$(id_bob_renames_ana)" = "1" ] && [ "$(id_bob_conn_reach)" = "3" ] || { echo "   FAIL: rollback did not restore the original behaviour"; exit 1; }
+echo "   ok (email resolution reproduced and closed; case-insensitive, deterministic legacy match; 3 project and 5 connection rules with and without the trigger; settings and grants unchanged; stops on an unreviewed body; idempotent; rollback exact)"
+
+echo "Existing connection, membership and notification suites with 20261129f applied"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_identity_suites" >/dev/null
+IS=("${PSQL[@]}" -d ie_identity_suites)
+# Roles are cluster-wide and earlier suites create service_role without
+# BYPASSRLS; production's service_role bypasses RLS (as the authorization
+# baselines declare). Match production for this block, then restore.
+is_bypass="$("${PSQL[@]}" -d postgres -At -c "SELECT rolbypassrls FROM pg_roles WHERE rolname = 'service_role'")"
+"${PSQL[@]}" -d postgres -c "ALTER ROLE service_role BYPASSRLS" >/dev/null
+for f in scripts/tests/fixtures/notification-connection-prod-baseline.sql scripts/tests/fixtures/membership-edge-prod-baseline.sql \
+  scripts/tests/fixtures/nearify-peers-prod-baseline.sql scripts/tests/fixtures/authz-test-helpers.sql \
+  supabase/sql/migrations/20261013_notification_connection_authz.sql supabase/sql/migrations/20261013b_membership_and_proximity_authz.sql \
+  supabase/sql/migrations/20261028_nearify_peers_hidden_members.sql scripts/tests/fixtures/identity-suites-adapter.sql; do
+  "${IS[@]}" -f "$ROOT/$f" >/dev/null 2>&1 || { echo "   FAIL: could not apply $f"; exit 1; }
+done
+IS_SUITES=(connection-authz-db.sql membership-authz-db.sql notification-authz-db.sql)
+for t in "${IS_SUITES[@]}"; do
+  out="$("${IS[@]}" -f "$ROOT/scripts/tests/$t" 2>&1)" || { echo "   FAIL: $t before 20261129f (setup problem)"; echo "$out" | tail -3; exit 1; }
+done
+"${IS[@]}" -f "$ROOT/supabase/sql/migrations/20261129f_identity_by_account_id.sql" >/dev/null
+for t in "${IS_SUITES[@]}"; do
+  out="$("${IS[@]}" -f "$ROOT/scripts/tests/$t" 2>&1)" || { echo "   FAIL: $t after 20261129f"; echo "$out" | tail -3; exit 1; }
+done
+"${IS[@]}" -f "$ROOT/supabase/sql/rollback/20261129f_identity_by_account_id_rollback.sql" >/dev/null
+for t in "${IS_SUITES[@]}"; do
+  out="$("${IS[@]}" -f "$ROOT/scripts/tests/$t" 2>&1)" || { echo "   FAIL: $t after rollback"; echo "$out" | tail -3; exit 1; }
+done
+[ "$is_bypass" = "t" ] || "${PSQL[@]}" -d postgres -c "ALTER ROLE service_role NOBYPASSRLS" >/dev/null
+echo "   ok (all three suites pass before, after and after rollback)"
+echo "Nearify presence is stored only while authorized"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_nearify_presence" >/dev/null
+NP=("${PSQL[@]}" -d ie_nearify_presence)
+np_fns() { "${NP[@]}" -At -c "SELECT md5(pg_get_functiondef('public.ingest_nearify_event_presence(text,text,timestamp with time zone,text,uuid,uuid,text)'::regprocedure)) || ' ' || md5(pg_get_functiondef('public.set_nearify_event_live_presence(text,text,timestamp with time zone,boolean)'::regprocedure))"; }
+np_revoked_stores() { "${NP[@]}" -At -c "BEGIN; SET LOCAL request.jwt.claim.sub='a0000000-0000-4000-8000-0000000000a2'; SET LOCAL ROLE authenticated; SELECT (public.ingest_nearify_event_presence('ev9')->>'success'); ROLLBACK;" | grep -E '^(true|false)$'; }
+"${NP[@]}" -f "$ROOT/scripts/tests/fixtures/nearify-presence-authorization-bootstrap.sql" >/dev/null
+[ "$(np_fns)" = "947b67db6e7361de375f7734ba55d269 a22336c1e01cf47b04cdcd6f2a743f3d" ] || { echo "   FAIL: fixture functions differ from production"; exit 1; }
+[ "$(np_revoked_stores)" = "true" ] || { echo "   FAIL: fixture does not reproduce storing presence after revocation"; exit 1; }
+"${NP[@]}" -f "$ROOT/supabase/sql/migrations/20261129g_nearify_presence_requires_authorization.sql" >/dev/null
+"${NP[@]}" -f "$ROOT/supabase/sql/migrations/20261129g_nearify_presence_requires_authorization.sql" >/dev/null
+[ "$(np_revoked_stores)" = "false" ] || { echo "   FAIL: a revoked member still stores presence"; exit 1; }
+"${NP[@]}" -f "$ROOT/scripts/tests/nearify-presence-authorization-db.sql" >/dev/null
+"${NP[@]}" -f "$ROOT/supabase/sql/rollback/20261129g_nearify_presence_requires_authorization_rollback.sql" >/dev/null
+[ "$(np_fns)" = "947b67db6e7361de375f7734ba55d269 a22336c1e01cf47b04cdcd6f2a743f3d" ] || { echo "   FAIL: rollback did not restore the production functions byte for byte"; exit 1; }
+echo "   ok (post-revocation storage reproduced and closed for revoked/unconfirmed/none, authorized unchanged, idempotent, rollback byte-exact)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"
@@ -317,3 +467,13 @@ done
 [[ "$("${QUOTA_PSQL[@]}" -c "SET ROLE service_role; SELECT public.hpoe_reserve_generation('${quota_actors[1]}')")" == f ]]
 "${QUOTA_PSQL[@]}" -f "$ROOT/supabase/sql/rollback/20261129_hpoe_generative_limits_rollback.sql" >/dev/null
 echo "   ok (including concurrent reservations and rollback)"
+
+
+echo "Explicitly published community-need feed"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_public_needs" >/dev/null
+PN=( "${PSQL[@]}" -d ie_public_needs )
+"${PN[@]}" -f "$ROOT/scripts/tests/fixtures/public-community-needs-bootstrap.sql" >/dev/null
+"${PN[@]}" -f "$ROOT/supabase/sql/migrations/20261201_public_community_needs.sql" >/dev/null
+"${PN[@]}" -f "$ROOT/scripts/tests/public-community-needs-db.sql" >/dev/null
+"${PN[@]}" -f "$ROOT/supabase/sql/rollback/20261201_public_community_needs_rollback.sql" >/dev/null
+echo "   ok (owner-only drafts, explicit publication, public-field allowlist, expiry, withdrawal and rollback)"

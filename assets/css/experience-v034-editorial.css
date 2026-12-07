@@ -1,0 +1,159 @@
+/* Experience Presentation 0.3.4: editorial, image-led layer after the
+   Experience Lab (large type, photography, generous space, restrained green).
+   Pilot only: every rule is scoped to html.xp-v033. Photos come from
+   assets/js/editorial-photos.js and are always labelled. */
+
+html.xp-v033 {
+  --xp-lab-radius: 24px;
+  --xp-lab-radius-hero: 32px;
+  --xp-lab-surface: #151916;
+  --xp-lab-line: #303a32;
+}
+
+/* ---------------------------------------------------------------- photographs */
+
+html.xp-v033 .xp-art {
+  position: relative; margin: 0; overflow: hidden;
+  background: linear-gradient(135deg, #294237, #101b17);
+  aspect-ratio: 16 / 9;
+}
+html.xp-v033 .xp-art img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;
+}
+html.xp-v033 .xp-art::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, transparent 45%, rgba(8, 12, 9, .78));
+}
+html.xp-v033 .xp-art-label {
+  position: absolute; left: 14px; right: 14px; bottom: 10px; z-index: 1;
+  font-size: 12px; line-height: 1.3; letter-spacing: .02em; color: #f3f5ef;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
+}
+html.xp-v033 .xp-art-credit { color: #d4dbd5; }
+html.xp-v033 .xp-art-missing::after,
+html.xp-v033 .xp-art-missing > .xp-art-label { display: none; }
+
+/* ---------------------------------------------------------------- Home hero */
+
+/* Room for the photograph: the Home column widens to the Lab's measure. */
+@media (min-width: 1024px) {
+  html.xp-v033 .home-view[data-layout="desktop"] .home-grid { max-width: 1180px; }
+  html.xp-v033 .home-view[data-layout="desktop"] .home-grid > :not(.xp-hero, .xp-ways) { max-width: 56rem; }
+}
+
+html.xp-v033 .home-view .home-idea.xp-hero {
+  display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 48px; align-items: start;
+  padding-top: 8px;
+}
+html.xp-v033 .xp-eyebrow {
+  margin: 0 0 4px; color: var(--xp-accent); font-size: 12px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase;
+}
+html.xp-v033 .home-view .xp-hero #home-idea-title {
+  font-size: clamp(38px, 4.6vw, 66px) !important; line-height: 1.03 !important; letter-spacing: -.055em !important;
+  margin: 12px 0 18px !important; max-width: 14ch;
+}
+html.xp-v033 .home-view .xp-hero .home-entry-description { font-size: 18px; max-width: 34ch; margin-bottom: 8px; }
+html.xp-v033 .xp-hero-art {
+  border-radius: var(--xp-lab-radius-hero); margin: 24px 0 8px; aspect-ratio: 16 / 10;
+}
+@media (min-width: 1024px) {
+  html.xp-v033 .home-view .home-idea.xp-hero { grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr); }
+  html.xp-v033 .home-view .home-idea.xp-hero > * { grid-column: 1; }
+  html.xp-v033 .home-view .home-idea.xp-hero > .xp-hero-art {
+    grid-column: 2; grid-row: 1 / span 5; align-self: stretch; margin: 0; aspect-ratio: auto; min-height: 340px;
+  }
+}
+
+/* ---------------------------------------------------------------- Home: ways in */
+
+html.xp-v033 .xp-ways { margin: 56px 0 8px; }
+html.xp-v033 .xp-ways-title {
+  font-size: clamp(25px, 3vw, 38px); line-height: 1.12; letter-spacing: -.04em; margin: 0 0 20px; color: var(--xp-ink);
+}
+html.xp-v033 .xp-ways-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+@media (min-width: 760px) { html.xp-v033 .xp-ways-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+html.xp-v033 .xp-tile {
+  overflow: hidden; border: 1px solid var(--xp-lab-line); border-radius: var(--xp-lab-radius);
+  background: var(--xp-lab-surface); display: flex; flex-direction: column;
+}
+html.xp-v033 .xp-tile .xp-art { aspect-ratio: 16 / 10; }
+html.xp-v033 .xp-tile-copy { padding: 20px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+html.xp-v033 .xp-tile-copy h3 { margin: 0; font-size: 23px; line-height: 1.2; letter-spacing: -.035em; color: var(--xp-ink); }
+html.xp-v033 .xp-tile-copy p { margin: 0 0 8px; color: var(--xp-muted); }
+html.xp-v033 .xp-tile-action {
+  margin-top: auto; align-self: flex-start; min-height: 44px; padding: 10px 18px; border-radius: 999px;
+  background: transparent; color: var(--xp-ink); border: 1px solid var(--xp-lab-line); font: inherit; cursor: pointer;
+}
+html.xp-v033 .xp-tile-action:hover { border-color: var(--xp-accent); }
+html.xp-v033 .xp-tile-action:focus-visible { outline: 2px solid var(--xp-accent); outline-offset: 3px; }
+
+/* ---------------------------------------------------------------- Explore: image-led cards */
+
+html.xp-v033 #cd-explore-toggle {
+  font-size: clamp(34px, 4vw, 56px) !important; font-weight: 750 !important; letter-spacing: -.05em !important; line-height: 1.05 !important;
+}
+html.xp-v033 #cd-explore-toggle i { font-size: 18px !important; }
+html.xp-v033 .home-hello { color: var(--xp-muted) !important; }
+
+html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) {
+  display: grid !important; grid-template-columns: minmax(0, 1fr); gap: 20px;
+}
+@media (min-width: 760px) {
+  html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) {
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  }
+}
+html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) .udc-resource-item:has(> .xp-art) {
+  padding: 0 !important;
+}
+html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) .udc-resource-item {
+  display: flex !important; flex-direction: column !important; align-items: stretch !important; gap: 0 !important;
+  overflow: hidden; border: 1px solid var(--xp-lab-line) !important;
+  border-radius: var(--xp-lab-radius) !important; background: var(--xp-lab-surface) !important;
+}
+html.xp-v033 #udc-resource-list .udc-resource-item > .xp-art { aspect-ratio: 16 / 9; flex: none; }
+/* Selected stays visible on image cards (beats the card border above). */
+html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) .udc-resource-item.udc-resource-item.udc-resource-item:is(.is-selected, [aria-selected="true"]) {
+  border-color: var(--xp-accent) !important; box-shadow: 0 0 0 1px var(--xp-accent) !important;
+}
+html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) > .udc-resource-empty { grid-column: 1 / -1; }
+html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) .udc-resource-item > :not(.xp-art) {
+  margin-left: 20px !important; margin-right: 20px !important;
+}
+html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) .udc-resource-info { padding-top: 16px; }
+html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) .udc-resource-name {
+  font-size: 21px !important; letter-spacing: -.03em; line-height: 1.2;
+}
+html.xp-v033 #udc-resource-list:is([data-xp-kind="projects"], [data-xp-kind="organizations"], [data-xp-kind="opportunities"]) .udc-resource-item > :last-child {
+  margin-top: 8px !important; margin-bottom: 18px !important; align-self: flex-start;
+}
+
+/* ---------------------------------------------------------------- Discover: past projects */
+
+html.xp-v033 .dsc-overlay .dsc-orgs.xp-past-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+@media (min-width: 760px) {
+  html.xp-v033 .dsc-overlay .dsc-orgs.xp-past-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+html.xp-v033 .dsc-overlay .dsc-past:has(> .xp-art) { padding: 0 0 16px !important; }
+html.xp-v033 .dsc-overlay .dsc-past {
+  overflow: hidden; border: 1px solid var(--xp-lab-line) !important;
+  border-radius: var(--xp-lab-radius) !important; background: var(--xp-lab-surface) !important;
+}
+html.xp-v033 .dsc-overlay .dsc-past > .xp-art { margin-bottom: 14px; }
+html.xp-v033 .dsc-overlay .dsc-past > :not(.xp-art) { margin-left: 20px; margin-right: 20px; }
+html.xp-v033 .dsc-overlay .dsc-past strong { font-size: 21px; letter-spacing: -.03em; line-height: 1.2; display: block; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html.xp-v033 .xp-tile-action { transition: border-color .15s; }
+}
+
+/* The photograph replaces the letter mark on past-project cards. */
+html.xp-v033 .dsc-overlay .dsc-past:has(> .xp-art) > .xp-symbol { display: none !important; }
+html.xp-v033 .dsc-overlay .dsc-past[data-xp-symbol]:has(> .xp-art) { padding-left: 0 !important; }
+
+/* On phones and tablets, when Home has something waiting for the member,
+   that comes before the photograph: the hero photo steps aside so "Needs
+   your attention" stays on the first screen. */
+@media (max-width: 1023px) {
+  html.xp-v033 .home-grid:has(> [data-home="attention"]:not([hidden])) > [data-home="goal"] > .xp-hero-art { display: none; }
+}

@@ -441,7 +441,7 @@ async function _renderWhyExpansion(container, why_key) {
     // Keywords
     if (payload.keywords && payload.keywords.length) {
       const kw = document.createElement('div');
-      kw.style.cssText = 'color:rgba(255,255,255,0.42);margin-bottom:0.22rem;';
+      kw.style.cssText = 'color:rgba(255,255,255,0.66);margin-bottom:0.22rem;';
       kw.textContent   = 'Keywords: ' + payload.keywords.join(', ');
       box.appendChild(kw);
     }
@@ -594,7 +594,7 @@ function _renderBriefItem(item) {
   // Optional subhead
   if (item.subhead) {
     const sub = document.createElement('div');
-    sub.style.cssText = 'color:rgba(255,255,255,0.42);font-size:0.77rem;margin-top:0.18rem;';
+    sub.style.cssText = 'color:rgba(255,255,255,0.66);font-size:0.77rem;margin-top:0.18rem;';
     sub.textContent   = item.subhead;
     card.appendChild(sub);
   }
@@ -718,7 +718,7 @@ function _renderBriefSection(meta, items, excludePersonId = null) {
 
   const label = document.createElement('div');
   label.style.cssText = [
-    'color:rgba(255,255,255,0.48)',
+    'color:rgba(255,255,255,0.66)',
     'font-size:0.71rem',
     'font-weight:600',
     'text-transform:uppercase',

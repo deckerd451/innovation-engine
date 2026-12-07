@@ -304,6 +304,9 @@ try {
   await waitFor(`document.querySelector('[data-pick-project]')`, 'project choice');
   const options = await evaluate(`[...document.querySelectorAll('[data-pick-project] strong')].map(n => n.textContent)`);
   check(options.includes('Harborhack 2026 prep') && options.includes('Startup lab') && !options.includes('Investor day'), 'Only the member’s own projects are offered', options.join(', '));
+  // A person reads the choice before tapping it (a tap within ~250ms of the
+  // previous one can be taken as a double tap).
+  await sleep(500);
   await tap('[data-pick-project]', 'Pick project');
   await waitFor(`document.querySelector('[data-mta-go-report]') && document.querySelector('.mta-context')?.textContent.includes('Harborhack')`, 'converted to task');
   const created = await evaluate(`window.supabase.__db.project_tasks.find(t => t.title === 'Validate my business idea for a campus food app')`);

@@ -65,7 +65,8 @@ const ON_SCREEN = {
   '#network-reflection': `window.__ieOnScreen(document.getElementById('network-reflection'))`,
 };
 const onScreen = sel => ON_SCREEN[sel] || fail(`unknown selector ${sel}`);
-const signalsText = `document.querySelector('.home-signals')?.innerText || ''`;
+// Your activity is collapsed on Home; it is read with its disclosure open.
+const signalsText = `((document.querySelector('.home-signals details') || {}).open = true, document.querySelector('.home-signals')?.innerText || '')`;
 
 const app = await appHarness();
 const results = [];
@@ -76,6 +77,8 @@ try {
     await app.evaluate(seed(true, null));
     await app.evaluate(visibleCheck);
     await app.wait(`document.querySelector('.home-signals') && !document.querySelector('.home-signals').hidden`, `${layout}: Your activity shown`);
+    // Your activity sits, collapsed, at the end of Already working on something?
+    await app.evaluate(`document.querySelector('.home-signals details').open = true; true`);
     await app.evaluate(`document.querySelector('.home-signals').scrollIntoView({block:'start'}); true`);
     await app.sleep(300);
     if (!await app.evaluate(onScreen('.home-signals'))) fail(`${layout}: Your activity is not on screen`);

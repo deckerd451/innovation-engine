@@ -24,6 +24,9 @@ const fs = require('node:fs');
   assert.match(sql, /REVOKE ALL ON public.site_visit_sessions FROM anon, authenticated/);
   assert.match(sql, /user_id = auth.uid\(\) AND user_role = 'Admin'/);
   assert.match(sql, /auth_user_id IS DISTINCT FROM auth.uid\(\)/);
+  // Nothing is collected, or stored, when the browser asks not to be tracked.
+  const collector = fs.readFileSync('assets/js/site-visits.js','utf8');
+  assert.match(collector, /if \(!navigator\.globalPrivacyControl && navigator\.doNotTrack !== '1'\) \{/, 'Privacy preference gates collection');
   const shell = fs.readFileSync('assets/js/dashboard-actions.js','utf8');
   assert.match(shell, /loadAdminTabContent\('overview'\)/);
   console.log('Visitor session and integration checks passed');

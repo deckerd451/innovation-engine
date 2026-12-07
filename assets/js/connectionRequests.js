@@ -179,6 +179,7 @@ async function loadReceivedRequests() {
   
   try {
     const requests = await getPendingRequestsReceived();
+    const notes = await (window.ConnectionNotes?.notesFor(requests.map(r => r.id)) ?? new Map());
     
     if (requests.length === 0) {
       container.innerHTML = '<div class="crp-empty">No pending requests</div>';
@@ -199,6 +200,7 @@ async function loadReceivedRequests() {
             <div class="crp-item-name">${user.name || 'Unknown'}</div>
             <div class="crp-item-meta">${formatTimeAgo(req.created_at)}</div>
             ${collaborationContextMarkup(req)}
+            ${window.ConnectionNotes?.html(notes.get(String(req.id)), { mine: false, name: String(user.name || '').split(/\s+/)[0] }) || ''}
           </div>
           <div class="crp-item-actions">
             <button class="crp-accept" data-id="${req.id}" title="Accept">
@@ -263,6 +265,7 @@ async function loadSentRequests() {
   
   try {
     const requests = await getPendingRequestsSent();
+    const notes = await (window.ConnectionNotes?.notesFor(requests.map(r => r.id)) ?? new Map());
     
     if (requests.length === 0) {
       container.innerHTML = '<div class="crp-empty">No pending requests</div>';
@@ -283,6 +286,7 @@ async function loadSentRequests() {
             <div class="crp-item-name">${user.name || 'Unknown'}</div>
             <div class="crp-item-meta">Sent ${formatTimeAgo(req.created_at)}</div>
             ${collaborationContextMarkup(req)}
+            ${window.ConnectionNotes?.html(notes.get(String(req.id)), { mine: true }) || ''}
           </div>
           <div class="crp-item-actions">
             <button class="crp-cancel" data-id="${req.id}" title="Cancel request">

@@ -419,6 +419,16 @@ try {
     check(!nearify.settings && nearify.focused && nearify.inView && /^Nearify/.test(nearify.text),
       `${name}: "Nearify" shows the existing Nearify choice in You`, JSON.stringify(nearify));
     await snap(`settings-${name}-nearify`);
+    // Moving on straight away keeps focus where the member put it.
+    await openSettings();
+    await press('#settings-privacy-nearify', 'Nearify');
+    await sleep(150);
+    await key('Tab', 9);
+    const movedTo = await evaluate(`document.activeElement?.id || document.activeElement?.className || ''`);
+    await sleep(1300);
+    const stillThere = await evaluate(`document.activeElement?.id || document.activeElement?.className || ''`);
+    check(movedTo && movedTo !== 'nearify-experience-row' && stillThere === movedTo,
+      `${name}: tabbing away right after opening keeps focus where the member moved it`, JSON.stringify({ movedTo, stillThere }));
 
     // 6. Debug Mode is for developers: only while debugging is on.
     await loadHome('established', vp, '&debug=1');

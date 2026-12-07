@@ -107,8 +107,14 @@ body[data-destination=explore] #command-dashboard .cd-section-toggle{
  #messages-modal .conversations-sidebar{border:0!important;border-radius:0}
  #profile-modal .ch-profile-top{padding:1rem!important}
  #profile-modal .ch-profile-actions .btn{flex:1 1 8rem;min-width:0}
- body[data-destination=explore] #command-dashboard.cd-mobile-panel .cd-scroll-area{padding-top:calc(env(safe-area-inset-top,0px) + 52px)}
+ /* Clear the floating Actions button (44px, 12px below the safe area). */
+ body[data-destination=explore] #command-dashboard.cd-mobile-panel .cd-scroll-area{padding-top:calc(env(safe-area-inset-top,0px) + 64px)!important}
  #command-dashboard.cd-mobile-panel .udc-resource-tab{min-height:44px!important;font-size:.9rem!important;padding:.6rem!important}
+}
+/* At 320px "Organizations" and its count must fit a half-width tab. */
+@media(max-width:359px){
+ #command-dashboard.cd-mobile-panel .udc-resource-tab{font-size:.8rem!important;padding:.6rem .35rem!important;gap:.15rem}
+ #command-dashboard.cd-mobile-panel .udc-resource-count{padding:0 .2rem;min-width:1.1rem}
 }
 /* Let existing high-specificity dashboard rules consume the shared palette. */
 #command-dashboard{--cd-bg:var(--bs-page);--cd-border:var(--bs-line);--cd-text:var(--bs-text);--cd-text-dim:var(--bs-muted);--cd-accent:var(--bs-accent)}
@@ -139,3 +145,8 @@ body[data-destination=explore] #command-dashboard #cd-explore{border-top:0;margi
 #node-side-panel .direct-value-action{display:block;box-sizing:border-box;width:100%;min-height:44px;padding:.8rem 1rem;border:0;border-radius:10px;background:var(--bs-accent);color:#061018;text-align:center;text-decoration:none;font:inherit;font-weight:750;cursor:pointer}
 #node-side-panel .direct-value-action:disabled{opacity:.65;cursor:wait}
 #node-side-panel .direct-value-action:focus-visible{outline:2px solid var(--bs-accent);outline-offset:3px}
+
+/* A note sent with a connection request (connection-notes.js), wherever it shows. */
+.connection-request-note{margin:0 0 .75rem;padding:.6rem .8rem;border-left:3px solid var(--bs-accent,#00e0ff);border-radius:6px;background:rgba(255,255,255,.04);display:grid;gap:.2rem}
+.connection-request-note-label{font-size:.8rem;font-weight:700;color:var(--bs-muted,#9aa)}
+.connection-request-note-text{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--bs-text,#fff)}

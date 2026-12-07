@@ -14,6 +14,9 @@
 #   5. Simultaneous Connect taps from both members end in one accepted
 #      connection (two concurrent sessions), and fail without the pair lock.
 #   6. Each rollback restores the catalog it started from, exactly.
+#   7. Connection request notes (20261207): fails before, passes after,
+#      idempotent, the immutability rule is load-bearing, stops on an
+#      unreviewed trigger body, and the rollback is exact.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -25,6 +28,8 @@ R1="$ROOT/supabase/sql/rollback/20261013_notification_connection_authz_rollback.
 R2="$ROOT/supabase/sql/rollback/20261013b_membership_and_proximity_authz_rollback.sql"
 M3="$ROOT/supabase/sql/migrations/20261028_nearify_peers_hidden_members.sql"
 R3="$ROOT/supabase/sql/rollback/20261028_nearify_peers_hidden_members_rollback.sql"
+M4="$ROOT/supabase/sql/migrations/20261207_connection_request_note.sql"
+R4="$ROOT/supabase/sql/rollback/20261207_connection_request_note_rollback.sql"
 TESTS=(notification-authz-db.sql connection-authz-db.sql membership-authz-db.sql nearify-peers-authz-db.sql)
 PORT="${AUTHZ_PG_PORT:-54331}"
 
@@ -208,6 +213,46 @@ for pair in "s2:s2b:People you met rollback" "s1:s1b:membership rollback" "s0:s0
     echo "   FAILED: $label"; diff <(echo "${!a}") <(echo "${!b}") | sed 's/^/     /'; fail=1
   fi
 done
+
+echo "7. Connection request notes (20261207)"
+NOTE_TEST="$ROOT/scripts/tests/connection-request-note-db.sql"
+note_catalog() { # snapshot plus the connections table's columns and constraints
+  snapshot "$1"
+  "${PSQL[@]}" -d "$1" -At -c "SELECT 'column|' || column_name || '|' || data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'connections' UNION ALL SELECT 'constraint|' || conname || '|' || pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'public.connections'::regclass ORDER BY 1"
+}
+fresh_db authz_note "$M1" "$M2" "$M3"
+if out="$("${PSQL[@]}" -d authz_note -f "$NOTE_TEST" 2>&1)"; then
+  echo "   UNEXPECTED PASS: notes test passed without 20261207"; fail=1
+else
+  echo "   expected failure before 20261207: $(first_failure "$out")"
+fi
+for t in connection-authz-db.sql; do "${PSQL[@]}" -d authz_note -f "$ROOT/scripts/tests/$t" >/dev/null 2>&1 || { echo "   FAILED: $t before 20261207"; fail=1; }; done
+note_before="$(note_catalog authz_note)"
+apply authz_note "$M4" && apply authz_note "$M4" || { echo "   FAILED: 20261207 did not apply twice"; fail=1; }
+for t in connection-request-note-db.sql connection-authz-db.sql; do
+  if out="$("${PSQL[@]}" -d authz_note -f "$ROOT/scripts/tests/$t" 2>&1)"; then echo "   $out"; else echo "   FAILED: $t after 20261207"; echo "$out" | tail -3 | sed 's/^/     /'; fail=1; fi
+done
+# The rule that keeps the note unchanged is load-bearing.
+fresh_db authz_note_sabotage "$M1" "$M2" "$M3" "$M4"
+"${PSQL[@]}" -d authz_note_sabotage -c "$(sed -n '/^CREATE OR REPLACE FUNCTION public.enforce_connection_authorization/,/^\$\$;/p' "$R4")" >/dev/null 2>&1
+if out="$("${PSQL[@]}" -d authz_note_sabotage -f "$NOTE_TEST" 2>&1)"; then
+  echo "   NOT CAUGHT: notes editable after sending"; fail=1
+else
+  echo "   caught: notes editable after sending -> $(first_failure "$out")"
+fi
+# An unreviewed trigger body stops the migration before it changes anything.
+fresh_db authz_note_guard "$M1" "$M2" "$M3"
+"${PSQL[@]}" -d authz_note_guard -c "CREATE OR REPLACE FUNCTION public.enforce_connection_authorization() RETURNS trigger LANGUAGE plpgsql AS \$f\$ BEGIN RETURN NEW; END \$f\$" >/dev/null
+if apply authz_note_guard "$M4"; then echo "   FAILED: 20261207 applied over an unreviewed trigger body"; fail=1
+elif "${PSQL[@]}" -d authz_note_guard -At -c "SELECT 1 FROM information_schema.columns WHERE table_name = 'connections' AND column_name = 'request_note'" | grep -q 1; then
+  echo "   FAILED: 20261207 left a column behind when it stopped"; fail=1
+else echo "   ok: stops on an unreviewed trigger body, changing nothing"; fi
+apply authz_note "$R4"
+if [ "$(note_catalog authz_note)" = "$note_before" ]; then
+  echo "   ok: rollback restores the catalog exactly"
+else
+  echo "   FAILED: rollback"; diff <(echo "$note_before") <(note_catalog authz_note) | head | sed 's/^/     /'; fail=1
+fi
 
 if [ "$fail" -ne 0 ]; then echo "authorization database checks FAILED"; exit 1; fi
 echo "authorization database checks passed"

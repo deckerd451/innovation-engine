@@ -1399,6 +1399,13 @@ window.CommandDashboard = (() => {
      SECTION 3: YOUR RESOURCES (people / projects / skills)
      ================================================================ */
 
+  // The direct path follows the Experience Presentation on and off.
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('experience-presentation-change', () => {
+      if (_activeResourceTab === 'people') _renderResources(_currentTier);
+    });
+  }
+
   function _renderResources(tier) {
     const list = $id('udc-resource-list');
     if (!list) return;
@@ -1420,6 +1427,7 @@ window.CommandDashboard = (() => {
       }
     }
     const items = _getResourceItems(tier, _activeResourceTab);
+    const directPeople = _activeResourceTab === 'people' && _directPeopleOn() && !!directory;
 
     if (_activeResourceTab === 'projects') {
       console.log(`[Projects UI] rendered ${items.length} items`);
@@ -1435,8 +1443,9 @@ window.CommandDashboard = (() => {
               <span class="udc-resource-name" title="${_escapeHtml(item.name)}">${_escapeHtml(item.name)}</span>
               ${item.meta ? `<span class="udc-resource-meta${_activeResourceTab === 'people' ? ' udc-resource-context' : ''}">${_escapeHtml(item.meta)}</span>` : ''}
               ${item.pending && !item.meta ? `<span class="udc-resource-meta udc-pending-label">pending request</span>` : ''}
+              ${directPeople && item.why ? `<span class="udc-resource-why">${_escapeHtml(item.why)}</span>` : ''}
             </div>
-            ${item.isStub
+            ${_activeResourceTab === 'people' && directPeople && item.relation ? _personActions(item) : item.isStub
               ? `<span class="udc-resource-stub-badge">sample</span>`
               : item.joinable
                 ? `<button class="udc-resource-join-btn" data-id="${item.id}" data-name="${_escapeHtml(item.name)}" type="button" title="Request to join ${_escapeHtml(item.name)}">Join</button>`
@@ -1498,6 +1507,8 @@ window.CommandDashboard = (() => {
       });
     });
 
+    if (directPeople) _wirePersonActions(list);
+
     // Wire "Show in Graph" buttons — for people, focus in graph;
     // for projects/orgs, set as context lens (highlights related people)
     const TAB_TYPE = {
@@ -1551,7 +1562,7 @@ window.CommandDashboard = (() => {
     // Clicking the row also triggers the same action
     list.querySelectorAll('.udc-resource-item').forEach(row => {
       row.addEventListener('click', e => {
-        if (e.target.closest('.udc-resource-show-btn')) return;
+        if (e.target.closest('.udc-resource-show-btn, .udc-person-actions, .udc-person-note')) return;
         if (row.dataset.stub === 'true') return;
         const id = row.dataset.id;
         if (!id) return;
@@ -1678,19 +1689,31 @@ window.CommandDashboard = (() => {
       // and full profile only for accepted connections (and admins); anyone
       // else shows as "First L." with at most their first three skills.
       const isAdmin = typeof window.isAdminUser === 'function' && window.isAdminUser();
-      return _enrichedData.directory
+      const direct = _directPeopleOn();
+      const items = _enrichedData.directory
         .map(p => {
           const id = String(p.id);
-          if (connectedIds.has(id)) return { id: p.id, name: p.name, meta: 'Connected' };
+          const words = terms => terms.map(term => term.replace(/\b\w/g, letter => letter.toUpperCase())).join(', ');
+          if (connectedIds.has(id)) {
+            const sharedWith = [...new Set([..._resourceTerms(p.skills), ..._resourceTerms(p.interests)].filter(term => myTerms.has(term)))];
+            return { id: p.id, name: p.name, meta: 'Connected', relation: 'connected', score: 1 + sharedWith.length,
+              why: sharedWith.length ? `You both list ${_naturalList(sharedWith.slice(0, 2))}` : '' };
+          }
           const name = isAdmin ? p.name : _limitedDisplayName(p.name);
-          if (pendingIds.has(id)) return { id: p.id, name, pending: true, meta: 'Connection request' };
+          if (pendingIds.has(id)) return { id: p.id, name, pending: true, meta: 'Connection request', relation: 'pending', score: 0 };
           const theirs = isAdmin ? [..._resourceTerms(p.skills), ..._resourceTerms(p.interests)] : _resourceTerms(p.skills).slice(0, 3);
           const shared = [...new Set(theirs.filter(term => myTerms.has(term)))];
           const listed = _resourceTerms(p.skills).slice(0, 2);
-          const words = terms => terms.map(term => term.replace(/\b\w/g, letter => letter.toUpperCase())).join(', ');
-          return { id: p.id, name, meta: shared.length ? `Shares ${words(shared.slice(0, 2))}` : words(listed) };
-        })
-        .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+          // Declared evidence only: what both of you list, or what they list.
+          const meta = direct
+            ? (shared.length ? `You both list ${_naturalList(shared.slice(0, 2))}` : (listed.length ? `Lists ${_naturalList(listed)}` : ''))
+            : (shared.length ? `Shares ${words(shared.slice(0, 2))}` : words(listed));
+          return { id: p.id, name, meta, relation: 'none', score: shared.length ? 10 + shared.length : 0 };
+        });
+      // With the direct path, the people who share something with you come first.
+      return direct
+        ? items.sort((a, b) => (b.score - a.score) || String(a.name).localeCompare(String(b.name)))
+        : items.sort((a, b) => String(a.name).localeCompare(String(b.name)));
 
     } else if (resourceType === 'people') {
       // Network → People: the member's relationships. Accepted connections
@@ -1780,6 +1803,113 @@ window.CommandDashboard = (() => {
     return [];
   }
 
+  // Message (connected) or Connect (not yet), with View profile kept as the
+  // quieter way to learn more. A request is never sent from one tap: Connect
+  // shows what will happen, and only "Send request" sends it.
+  function _personActions(item) {
+    const id = _escapeHtml(String(item.id));
+    const name = _escapeHtml(item.name);
+    const profile = `<button type="button" class="udc-resource-show-btn udc-person-profile" data-id="${id}" title="View profile" aria-label="View profile of ${name}">Profile</button>`;
+    let primary = '';
+    if (item.relation === 'connected') primary = `<button type="button" class="udc-person-message" data-id="${id}" aria-label="Message ${name}">Message</button>`;
+    else if (item.relation === 'none') primary = `<button type="button" class="udc-person-connect" data-id="${id}" aria-expanded="false" aria-label="Connect with ${name}">Connect</button>`;
+    // Pending: the row already says "Connection request"; nothing to repeat.
+    return `<div class="udc-person-actions">${primary}${profile}</div>`;
+  }
+
+  function _wirePersonActions(list) {
+    list.querySelectorAll('.udc-person-message').forEach(btn => btn.addEventListener('click', event => {
+      event.stopPropagation();
+      window.openMessageForUser?.(btn.dataset.id);
+    }));
+    list.querySelectorAll('.udc-person-connect').forEach(btn => btn.addEventListener('click', event => {
+      event.stopPropagation();
+      const row = btn.closest('.udc-resource-item');
+      const open = row.querySelector(':scope > .udc-person-note');
+      if (open) { open.remove(); btn.setAttribute('aria-expanded', 'false'); btn.focus(); return; }
+      const person = row.querySelector('.udc-resource-name')?.textContent || 'them';
+      const why = row.querySelector('.udc-resource-meta')?.textContent || '';
+      const form = document.createElement('form');
+      form.className = 'udc-person-note';
+      // An optional note goes with the request (only the two of them can
+      // read it, and it can't be changed once sent). The member confirms
+      // exactly what is sent and who sees it.
+      const noteId = `udc-person-note-${String(btn.dataset.id).replace(/[^a-zA-Z0-9_-]/g, '')}`;
+      const max = window.ConnectionNotes?.MAX || 280;
+      form.innerHTML = `
+        <p class="udc-person-note-hint">Send ${_escapeHtml(person)} a connection request? They see your profile and can accept or decline. Once connected, you can message each other.</p>
+        ${window.ConnectionNotes ? `<label class="udc-person-note-label" for="${noteId}">Add a note <span>(optional, only ${_escapeHtml(person)} sees it)</span></label>
+        <textarea id="${noteId}" class="udc-person-note-text" rows="2" maxlength="${max}" placeholder="Why you’d like to connect"></textarea>` : ''}
+        <div class="udc-person-note-actions"><button type="submit">Send request</button><button type="button" class="udc-person-note-cancel">Cancel</button></div>
+        <p class="udc-person-note-status" role="status"></p>`;
+      row.append(form);
+      btn.setAttribute('aria-expanded', 'true');
+      form.querySelector('button[type="submit"]').focus();
+      form.addEventListener('click', e => e.stopPropagation());
+      form.querySelector('.udc-person-note-cancel').addEventListener('click', () => { form.remove(); btn.setAttribute('aria-expanded', 'false'); btn.focus(); });
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const send = form.querySelector('button[type="submit"]');
+        const status = form.querySelector('.udc-person-note-status');
+        if (send.disabled) return;
+        send.disabled = true; status.textContent = 'Sending…';
+        const sent = await _sendConnectionRequest(btn.dataset.id, form.querySelector('.udc-person-note-text')?.value || '');
+        const result = sent.result;
+        if (result === 'accepted') {
+          // Connected meanwhile (another tab or device): show Message, not a request.
+          if (!(_enrichedData.acceptedConnections || []).some(p => String(p.id) === String(btn.dataset.id))) {
+            _enrichedData.acceptedConnections = [...(_enrichedData.acceptedConnections || []), { id: btn.dataset.id, name: person, skills: [] }];
+          }
+          window.showToast?.(`You’re already connected with ${person}.`, 'success');
+          _renderResources(_currentTier);
+          $id('udc-resource-list')?.querySelector(`.udc-resource-item[data-id="${CSS.escape(btn.dataset.id)}"] .udc-person-message`)?.focus();
+        } else if (result === 'sent' || result === 'pending') {
+          _enrichedData.pendingConnections = [...(_enrichedData.pendingConnections || []), { id: btn.dataset.id, name: person }];
+          window.showToast?.(result === 'sent'
+            ? (sent.noteDropped ? `Request sent to ${person}, without your note (notes aren’t available yet).` : `Request sent to ${person}.`)
+            : `You already have a request with ${person}.`, 'success');
+          _renderResources(_currentTier);
+          $id('udc-resource-list')?.querySelector(`.udc-resource-item[data-id="${CSS.escape(btn.dataset.id)}"] .udc-person-profile`)?.focus();
+        } else {
+          send.disabled = false;
+          status.textContent = 'Couldn’t send the request. Try again.';
+        }
+      });
+    }));
+  }
+
+  // A plain pending request, as the profile panel sends. Row rules decide who
+  // may insert; an existing request or connection is reported, not duplicated.
+  async function _sendConnectionRequest(toId, note = '') {
+    const done = (result, noteDropped = false) => ({ result, noteDropped });
+    if (!window.supabase || !_userId || !toId || String(toId) === String(_userId)) return done('failed');
+    try {
+      const { data: existing } = await window.supabase.from('connections').select('id, status')
+        .or(`and(from_user_id.eq.${_userId},to_user_id.eq.${toId}),and(from_user_id.eq.${toId},to_user_id.eq.${_userId})`)
+        .in('status', ['pending', 'accepted']);
+      if (existing?.some(row => row.status === 'accepted')) return done('accepted');
+      if (existing?.length) return done('pending');
+      const row = { from_user_id: _userId, to_user_id: toId, status: 'pending', type: 'generic' };
+      const { error, noteDropped } = window.ConnectionNotes
+        ? await window.ConnectionNotes.insertRequest(row, note)
+        : { error: (await window.supabase.from('connections').insert(row)).error, noteDropped: false };
+      if (!error) { window.Telemetry?.logEvent?.('connection_requested', { entityType: 'person', entityId: toId }); return done('sent', noteDropped); }
+      return done(error.code === '23505' ? 'pending' : 'failed');
+    } catch (_) { return done('failed'); }
+  }
+
+  // The direct path to people (hybrid decision, 2026-12-03): pilot members
+  // with the Experience Presentation see why each person matters and contact
+  // them from the row. Everyone else keeps the existing rows.
+  function _directPeopleOn() {
+    return !!document.documentElement?.classList?.contains?.('xp-v033');
+  }
+
+  function _naturalList(terms) {
+    const t = terms.map(term => String(term).toLowerCase());
+    return t.length < 2 ? (t[0] || '') : `${t.slice(0, -1).join(', ')} and ${t[t.length - 1]}`;
+  }
+
   // "First L." for people the member is not connected to (as searchEngine.js
   // and node-panel.js show them).
   function _limitedDisplayName(rawName) {
@@ -1790,7 +1920,9 @@ window.CommandDashboard = (() => {
 
   function _resourceTerms(value) {
     const values = Array.isArray(value) ? value : (typeof value === 'string' ? value.split(',') : []);
-    return values.map(item => String(item || '').trim().toLowerCase()).filter(Boolean);
+    // Some skills were saved as a list written into one string ('["a","b"]');
+    // drop the brackets and quotes so "[marketing" reads as "marketing".
+    return values.map(item => String(item || '').trim().replace(/^[\[\s"']+|[\]\s"']+$/g, '').toLowerCase()).filter(Boolean);
   }
 
   function _connectionContext(person, myTerms) {
