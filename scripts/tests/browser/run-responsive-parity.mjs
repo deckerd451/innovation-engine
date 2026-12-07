@@ -1161,8 +1161,9 @@ async function homeRefreshChecks(P, { realTimer = false } = {}) {
     // Nothing else on Home is collapsed ("Have an idea?" is always open; Your
     // community folds only past four projects, and this member has two).
     check(opened.length === count, `${P}: Home sections open with a ${phone ? 'tap' : 'click'}`, JSON.stringify({ opened, count }));
-    // A message arriving while Home is just being read shows in "Waiting on
-    // you" straight away.
+    // A message arriving while Home is just being read is counted on the
+    // Inbox badge straight away (Home is one question; unread messages are
+    // not repeated as a Waiting on you row).
     {
       const base = Number((await homeState()).badge);
       await addUnread(0);
@@ -1170,7 +1171,7 @@ async function homeRefreshChecks(P, { realTimer = false } = {}) {
       await waitUntil(function (n) { const b = document.getElementById('app-nav-inbox-badge'); return !b.hidden && b.textContent === n; }, [String(base + 1)], 'unread refresh', 8000);
       await sleep(300);
       const waiting = (await homeState()).waiting;
-      check(new RegExp(`\\b${base + 1} unread messages?\\b`).test(waiting), `${P}: "Needs your attention" shows a new unread message`, waiting);
+      check(!/unread message/.test(waiting), `${P}: a new unread message is counted on the Inbox badge, not repeated as a row`, waiting);
     }
     // Type an unfinished goal (not submitted) and scroll Home a little.
     const text = 'Find a co-founder for my harbor sensor';
@@ -2224,24 +2225,27 @@ async function homeChecks(P) {
   // run-home-*.mjs journeys; here, that every width shows the same order.
   await step(`${P}: Home leads with the idea`, async () => {
     await go('home');
-    await waitFor(`document.querySelector('${root} [data-home="mine"] .home-mine-row')`, 'Home sections', 10000);
+    await waitFor(`document.querySelector('${root} #home-idea-input')`, 'Home', 10000);
     const h = await homeLayout();
-    const order = h.sections.filter(name => ['goal', 'mine', 'happening'].includes(name));
-    check(order[0] === 'goal' && order.includes('mine'), `${P}: Home leads with the idea, then the member's projects`, JSON.stringify(h.sections));
+    // Home is the question alone; the member's projects are in You (Your work).
+    const order = [...await evaluate(`JSON.stringify([...document.querySelectorAll('${root} .home-grid > [data-home]')].filter(el => !el.hidden).map(el => el.dataset.home))`).then(JSON.parse)];
+    check(order.join() === 'goal', `${P}: Home is the question alone`, JSON.stringify(order));
     check(!/\bMeet [A-Z]/.test(h.text) && !h.meet, `${P}: Home suggests no people`, h.text.slice(0, 300));
     check(h.goalFields === 1, `${P}: one goal field on the page`, String(h.goalFields));
     await shot(`${current.name}-home`);
   });
 
-  await step(`${P}: a project on Home opens it`, async () => {
-    const title = await evaluate(`document.querySelector('${root} [data-home="mine"] .home-mine-row strong')?.textContent.trim() || ''`);
-    await callInPage(function (sel) { document.querySelector(sel).scrollIntoView({ block: 'center' }); return true; }, `${root} [data-home="mine"] .home-mine-row`);
+  await step(`${P}: a project in You opens it`, async () => {
+    await go('you');
+    await waitFor(`document.querySelector('#profile-modal [data-home="mine"] .home-mine-row')?.getClientRects().length`, 'Your work', 10000);
+    const title = await evaluate(`document.querySelector('#profile-modal [data-home="mine"] .home-mine-row strong')?.textContent.trim() || ''`);
+    await callInPage(function (sel) { document.querySelector(sel).scrollIntoView({ block: 'center' }); return true; }, `#profile-modal [data-home="mine"] .home-mine-row`);
     await sleep(150);
-    await press(`${root} [data-home="mine"] .home-mine-row`, 'a project on Home');
+    await press(`#profile-modal [data-home="mine"] .home-mine-row`, 'a project in You');
     await waitFor(`document.getElementById('project-detail-overlay')`, 'project', 8000);
     await sleep(800);
     const text = await evaluate(`document.getElementById('project-detail-overlay')?.innerText || ''`);
-    check(!!title && text.includes(title), `${P}: a project on Home opens it`, title);
+    check(!!title && text.includes(title), `${P}: a project in You (Your work) opens it`, title);
     await evaluate(`document.getElementById('pd-close-btn')?.click(); true`);
     await sleep(400);
   });
@@ -2334,11 +2338,13 @@ async function assistanceChecks(P) {
     return;
   }
   await step(`${P}: task assistance opens from a project's Work and closes when navigating away`, async () => {
-    await go('home');
-    // Home lists the member's projects; a task opens assistance from its
-    // project's Work.
-    await waitFor(`document.querySelector('#mobile-you-content [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]')`, 'Your community', 8000);
-    await press('#mobile-you-content [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]', 'Harborhack');
+    await go('you');
+    // You (Your work) lists the member's projects; a task opens assistance
+    // from its project's Work.
+    await waitFor(`document.querySelector('#profile-modal [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]')?.getClientRects().length`, 'Your work', 8000);
+    await callInPage(function (sel) { document.querySelector(sel).scrollIntoView({ block: 'center' }); return true; }, '#profile-modal [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]');
+    await sleep(150);
+    await press('#profile-modal [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]', 'Harborhack');
     await waitFor(`document.querySelector('#pd-tabs [data-tab="work"]')`, 'project', 8000);
     await press('#pd-tabs [data-tab="work"]', 'Work');
     await waitFor(`document.querySelector('.pt-task[data-task-id="dddddddd-dddd-4ddd-8ddd-dddddddddddd"] .pt-row')`, 'tasks', 8000);
@@ -2402,12 +2408,14 @@ async function resizeChecks() {
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
     await waitFor(`document.querySelector('#mobile-you-content .home-view')`, 'phone Home', 8000);
-    const phone = await evaluate(`[document.querySelectorAll('.home-view').length, document.querySelectorAll('#home-idea-input').length, !!document.querySelector('#cd-home .home-view')].join()`);
+    // The question's Home view; Waiting on you and Your work (.home-moved)
+    // are parts of Inbox and You.
+    const phone = await evaluate(`[document.querySelectorAll('.home-view:not(.home-moved)').length, document.querySelectorAll('#home-idea-input').length, !!document.querySelector('#cd-home .home-view')].join()`);
     current = WIDTHS[2];
     await send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
     await send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await waitFor(`document.querySelector('#cd-home .home-view')`, 'desktop Home again', 8000);
-    const desktop = await evaluate(`[document.querySelectorAll('.home-view').length, document.querySelectorAll('#home-idea-input').length, !!document.querySelector('#mobile-you-content .home-view')].join()`);
+    const desktop = await evaluate(`[document.querySelectorAll('.home-view:not(.home-moved)').length, document.querySelectorAll('#home-idea-input').length, !!document.querySelector('#mobile-you-content .home-view')].join()`);
     check(phone === '1,1,false' && desktop === '1,1,false', 'resize: Home moves with the layout and is on the page once', JSON.stringify({ phone, desktop }));
   });
   // Every page keeps only its own content through phone, tablet, iPad

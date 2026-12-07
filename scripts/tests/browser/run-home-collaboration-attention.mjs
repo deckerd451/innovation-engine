@@ -1,9 +1,9 @@
-// Home "Needs your attention": collaboration steps another member is waiting
-// on, in the real app (headless Chrome, fake backend), at desktop and phone
-// widths:
-//   1. An outcome the collaborator proposed is a row in Needs your attention,
-//      the first section, with its button on the first screen; the button
-//      opens that collaboration with the existing Confirm button focused;
+// "Waiting on you" (at the top of Inbox): collaboration steps another member
+// is waiting on, in the real app (headless Chrome, fake backend), at desktop
+// and phone widths. Home itself is the question alone.
+//   1. An outcome the collaborator proposed is a row in Waiting on you, with
+//      its button on the first screen of Inbox; the button opens that
+//      collaboration (in You) with the existing Confirm button focused;
 //      confirming sends hpoe_change_reusable_outcome. It is not repeated in
 //      Your activity.
 //   2. An invitation the member received is a row that names nobody; it opens
@@ -61,19 +61,21 @@ const setup = `(async () => {
   return true;
 })()`;
 const visit = `(async () => {
+  window.AppNav.go('home');
   window.HomeView.clear(); window.HomeView.show();
   await window.StartDailyDigest.renderNetworkReflection(window.currentUserProfile);
+  window.AppNav.go('inbox');
   return true;
 })()`;
 const rowButton = `document.querySelector('[data-home=attention] [data-attention-collaboration]')`;
 const rowText = `(${rowButton}?.closest('.home-row')?.innerText || '')`;
-// Your activity is collapsed on Home; it is read with its disclosure open.
-const signalsText = `(document.querySelector('.home-signals')?.hidden ? '' : ((document.querySelector('.home-signals details') || {}).open = true, document.querySelector('.home-signals')?.innerText || ''))`;
-const scrollTop = `document.querySelector('#mobile-you-content')?.scrollTo(0,0); document.querySelector('#cd-home')?.scrollTo(0,0); document.querySelector('.home-view')?.scrollIntoView({block:'start'}); true`;
+// Your activity is in You (Your work); read whether or not You is open.
+const signalsText = `(document.querySelector('.home-signals')?.hidden ? '' : (document.querySelector('.home-signals')?.textContent || ''))`;
+const scrollTop = `document.querySelector('#messages-modal .modal-content')?.scrollTo(0,0); document.querySelector('#messages-modal .home-waiting')?.scrollIntoView({block:'start'}); true`;
 const onFirstScreen = `(() => { const r = ${rowButton}?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight; })()`;
 // Harness-only notices from the fake client (as run-home-purpose-flow.mjs).
 const clearToasts = `document.querySelectorAll('.toast,.toast-notification,.unified-network-notification,.synapse-notification').forEach(n => n.remove()); true`;
-const firstSection = `[...document.querySelector('.home-grid').children].filter(el => el.dataset.home).find(el => !el.hidden)?.dataset.home`;
+const homeSections = `[...document.querySelector('.home-grid').children].filter(el => el.dataset.home && !el.hidden).map(el => el.dataset.home).join()`;
 
 const app = await appHarness();
 const results = [];
@@ -83,13 +85,13 @@ try {
     await app.load(width, height);
     await app.evaluate(setup);
     await app.evaluate(visit);
-    await app.wait(rowButton, `${layout}: proposal row in Needs your attention`);
+    await app.wait(rowButton, `${layout}: proposal row in Waiting on you`);
     const proposal = await app.evaluate(rowText);
     if (!/proposed an outcome of "Explore a small community garden"\. Confirm it if you agree\./.test(proposal)) fail(`${layout}: proposal text ${proposal}`);
     if (!proposal.includes('Review the outcome')) fail(`${layout}: proposal action`);
     if (/PAIR-PRIVATE/.test(proposal)) fail(`${layout}: outcome text copied into attention`);
-    if ((await app.evaluate(firstSection)) !== 'goal') fail(`${layout}: Discover is not the first section`);
-    if ((await app.evaluate(`[...document.querySelector('.home-grid').children].filter(el => el.dataset.home).filter(el => !el.hidden)[1]?.dataset.home`)) !== 'attention') fail(`${layout}: attention does not follow Discover`);
+    if ((await app.evaluate(homeSections)) !== 'goal') fail(`${layout}: Home is not the question alone`);
+    if (!await app.evaluate(`Boolean(document.querySelector('#messages-modal [data-home=attention] .home-row [data-attention-collaboration]'))`)) fail(`${layout}: the row is not in Inbox`);
     await app.evaluate(scrollTop); await app.sleep(200);
     if (!await app.evaluate(onFirstScreen)) fail(`${layout}: the action is not on the first screen`);
     const below = await app.evaluate(signalsText);
@@ -99,7 +101,7 @@ try {
     fs.writeFileSync(path.join(out, `proposal-${layout}.png`), Buffer.from(shot.data, 'base64'));
     await app.evaluate(`${rowButton}.click(); true`);
     await app.wait(`document.activeElement?.textContent === 'Confirm outcome and agree to reuse together'`, `${layout}: Confirm focused`);
-    if (!await app.evaluate(`Boolean(document.activeElement.closest('.home-collaboration details[open]'))`)) fail(`${layout}: not in the opened collaboration`);
+    if (!await app.evaluate(`Boolean(document.activeElement.closest('#profile-modal .home-collaboration details[open]')) && document.body.dataset.destination === 'you'`)) fail(`${layout}: not in the opened collaboration in You`);
     await app.evaluate(clearToasts);
     shot = await app.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(out, `proposal-confirm-focused-${layout}.png`), Buffer.from(shot.data, 'base64'));

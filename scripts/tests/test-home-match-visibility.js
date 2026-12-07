@@ -19,8 +19,8 @@
 //     appear
 // The screen rule for Your next step mirrors paintPicked: it is hidden while
 // an inbound request is in Needs your attention, and otherwise shows the
-// choice preferParticipation makes. The browser test
-// (scripts/tests/browser/run-home-match-visibility.mjs) checks the real page.
+// choice preferParticipation makes. (Home is now one question and paints
+// neither; the browser test for them was retired with that change.)
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

@@ -3,14 +3,10 @@
 // community (test-only fake client; nothing reaches a database), with a rich
 // and a sparse project and opportunity and several open tasks. On iPhone and
 // desktop:
-//   - Ways to get involved: each project and opportunity is one card, opened
-//     anywhere on it, saying only what its rows hold (its own description,
-//     what it needs, who runs it, its type and deadline, how many people are
-//     on it, and which of its needs the member lists); a sparse one is just
-//     its kind and title, with no filler
-//   - Your projects: each opens its own page, where its tasks and actions
-//     are; no ranked task, Continue or task list on Home
-//   - Home is idea-first (the idea journey itself is run-home-idea.mjs)
+//   - Home is the question alone: no ways to get involved, cards or photos
+//     (the idea journey itself is run-home-idea.mjs)
+//   - Your projects, in You (Your work): each opens its own page, where its
+//     tasks and actions are; no ranked task, Continue or task list
 //
 //   node scripts/tests/browser/run-home-community.mjs [outDir]
 import http from 'node:http';
@@ -376,18 +372,16 @@ const extra = `(() => {
   return true;
 })();`;
 
-const cards = () => callInPage(function (root) {
-  const visible = el => !!el && el.getClientRects().length > 0;
-  return [...document.querySelectorAll(`${root} [data-home="happening"] .home-invite`)].filter(visible).map(card => ({
-    tag: card.tagName, kind: card.querySelector('.home-invite-kind')?.textContent.trim() || '', title: card.querySelector('.home-invite-title')?.textContent.trim() || '',
-    about: card.querySelector('.home-invite-about')?.textContent.trim() || '', meta: card.querySelector('.home-invite-meta')?.textContent.trim() || '',
-    match: card.querySelector('.home-invite-match')?.textContent.trim() || '', height: Math.round(card.getBoundingClientRect().height),
-  }));
-}, rootSel());
-const mineText = () => evaluate(`document.querySelector('${rootSel()} [data-home="mine"]')?.innerText || ''`);
-const mineRows = () => callInPage(function (root) {
-  return [...document.querySelectorAll(`${root} [data-home="mine"] .home-mine-row`)].filter(b => b.getClientRects().length).map(b => b.innerText.replace(/\s+/g, ' ').trim());
-}, rootSel());
+// Your projects are in You (Your work), not on Home.
+const mineText = () => evaluate(`document.querySelector('#profile-modal [data-home="mine"]')?.innerText || ''`);
+const mineRows = () => callInPage(function () {
+  return [...document.querySelectorAll('#profile-modal [data-home="mine"] .home-mine-row')].filter(b => b.getClientRects().length).map(b => b.innerText.replace(/\s+/g, ' ').trim());
+});
+async function openYou() {
+  await evaluate(`window.AppNav.go('you'); true`);
+  await waitFor(`document.querySelector('#profile-modal .home-work')`, 'Your work in You', 8000);
+  await sleep(800);
+}
 
 try {
   await send('Page.enable');
@@ -402,62 +396,32 @@ try {
     await loadHome('established', VIEWPORTS[name]);
     const root = rootSel();
 
-    // ---------------------------------------------- Ways to get involved
-    // Each card says only what its rows hold. A rich project and opportunity
-    // and a sparse project first; then a sparse opportunity on its own.
-    await loadHome('established&cards=rich', VIEWPORTS[name]);
-    let list = await cards();
-    const byTitle = new Map(list.map(c => [c.title, c]));
-    const flood = byTitle.get('Flood map for West Ashley');
-    const fridge = byTitle.get('Community fridge network');
-    const judge = byTitle.get('Judge the spring pitch night');
-    check(list.every(c => c.tag === 'BUTTON') && list.length === 3, `${name}: each project and opportunity is one card, a single button`, JSON.stringify(list.map(c => [c.tag, c.title])));
-    check(flood?.kind.toLowerCase() === 'project · 3 people' && flood.about === RICH_PROJECT && flood.meta === 'Needs GIS, Python' && flood.match === 'You list Python',
-      `${name}: a rich project says what it is, what it needs, how many are on it (not a pending request) and which need the member lists`, JSON.stringify(flood));
-    check(judge?.kind.toLowerCase() === 'opportunity · volunteer' && judge.about === RICH_OPP && /^Tidewater Schools · Closes [A-Z][a-z]{2} \d{1,2}$/.test(judge.meta) && !judge.match,
-      `${name}: a rich opportunity says what it involves, who runs it and when it closes; no invented match`, JSON.stringify(judge));
-    check(fridge?.kind.toLowerCase() === 'project' && !fridge.about && !fridge.meta && !fridge.match,
-      `${name}: a sparse project is just its kind and title`, JSON.stringify(fridge));
-    const happening = await evaluate(`document.querySelector('${root} [data-home="happening"]').innerText`);
-    check(!/No deadline|people interested|popular|trending|recommended/i.test(happening), `${name}: no filler, social proof or invented recommendations`, happening.slice(0, 400));
-    await evaluate(`document.querySelector('${root} [data-home="happening"]').scrollIntoView({ block: 'start' }); true`);
-    await sleep(300);
-    await snap(`happening-${name}`);
+    // ---------------------------------------------- Home is the question
+    // No ways to get involved, projects or anything else under it.
+    const homeParts = await evaluate(`[...document.querySelectorAll('${root} .home-grid > [data-home]')].filter(el => !el.hidden).map(el => el.dataset.home).join()`);
+    check(homeParts === 'goal' && !(await evaluate(`!!document.querySelector('${root} [data-home="happening"] .home-invite, ${root} .xp-ways, ${root} .xp-hero-art')`)),
+      `${name}: Home is the question alone, with no ways in, cards or photographs`, homeParts);
 
-    // The whole card opens it (a tap on its description, not just the title).
-    await evaluate(`[...document.querySelectorAll('${root} .home-invite')].find(c => /Judge the spring/.test(c.textContent)).querySelector('.home-invite-about').click(); true`);
-    await waitFor(`/Judge the spring pitch night/.test(document.getElementById('node-side-panel')?.innerText || '')`, 'opportunity', 6000).catch(() => {});
-    check(/Judge the spring pitch night/.test(await panelText()), `${name}: tapping anywhere on an opportunity opens it`, (await panelText()).slice(0, 100));
-    await backHome();
-    await evaluate(`[...document.querySelectorAll('${root} .home-invite')].find(c => /Community fridge/.test(c.textContent)).click(); true`);
-    await waitFor(`/Community fridge network/.test(document.getElementById('node-side-panel')?.innerText || '')`, 'project', 6000).catch(() => {});
-    check(/Community fridge network/.test(await panelText()), `${name}: a sparse project opens too`, (await panelText()).slice(0, 100));
-    await backHome();
-
-    await loadHome('established&cards=sparse', VIEWPORTS[name]);
-    const photo = (await cards()).find(c => c.title === 'Photographer for the spring showcase');
-    check(photo?.kind.toLowerCase() === 'opportunity' && !photo.about && !photo.meta && !photo.match,
-      `${name}: a sparse opportunity is just its kind and title (no “No deadline” filler)`, JSON.stringify(photo));
-
-    // ---------------------------------------------- Your projects
+    // ---------------------------------------------- Your projects, in You
     await loadHome('established', VIEWPORTS[name]);
+    const homeText = await evaluate(`document.querySelector('${root} .home-view')?.innerText || ''`);
+    await openYou();
     let mine = await mineText();
     let rows = await mineRows();
     check(/Your projects \(2\)/.test(mine) && rows.includes('H Harborhack 2026 prep') && rows.includes('S Startup lab'),
-      `${name}: Home lists the projects the member is on`, JSON.stringify(rows));
+      `${name}: Your work in You lists the projects the member is on`, JSON.stringify(rows));
     // Home suggests no people (Explore is the way to people), and a member
     // hidden from discovery appears nowhere on it.
-    const homeText = await evaluate(`document.querySelector('${root} .home-view')?.innerText || ''`);
     check(!/Quinn/.test(homeText) && !/\bMeet [A-Z]/.test(homeText) && !(await evaluate(`!!document.querySelector('${root} [data-home="picked"] .home-person, ${root} .home-meet')`)),
       `${name}: no person suggestions on Home, and a hidden member appears nowhere on it`, homeText.slice(0, 300));
     check(!/Next:|Continue|open task|select speaker|Book the venue|Confirm catering|Recommended|For you/i.test(mine),
-      `${name}: no ranked task, Continue, task list or recommendation on Home`, mine);
+      `${name}: no ranked task, Continue, task list or recommendation in Your work`, mine);
     check(!(await evaluate(`!!document.querySelector('${root} [data-next-task], ${root} [data-home="work"]')`)), `${name}: the old “Your work” next task is gone`);
-    await evaluate(`document.querySelector('${root} [data-home="mine"]').scrollIntoView({ block: 'center' }); true`);
+    await evaluate(`document.querySelector('#profile-modal [data-home="mine"]').scrollIntoView({ block: 'center' }); true`);
     await sleep(300);
     await snap(`community-${name}`);
     // A project opens on its own page, where every task and action still is.
-    await press(`${root} [data-home="mine"] [data-project-id]`, 'Harborhack');
+    await press(`#profile-modal [data-home="mine"] [data-project-id]`, 'Harborhack');
     await waitFor(`document.getElementById('project-detail-overlay')`, 'project', 8000);
     await sleep(1200);
     await evaluate(`document.querySelector('#pd-tabs [data-tab="${name === 'phone' ? 'work' : 'tasks'}"]').click(); true`);
@@ -473,25 +437,18 @@ try {
     await evaluate(`document.getElementById('pd-close-btn')?.click(); true`);
     await sleep(400);
 
-    // ---------------------------------------------- the idea comes first
-    const order = await callInPage(function (root) {
-      const goal = document.querySelector(`${root} [data-home="goal"]`);
-      const later = ['mine', 'happening'].map(key => document.querySelector(`${root} [data-home="${key}"]`));
-      return { goal: !!goal, before: later.every(el => el && !!(goal.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)), text: goal?.innerText.slice(0, 120) };
-    }, root);
-    check(order.goal && order.before && /What would you like to change, create, or make possible\?/.test(order.text),
-      `${name}: Home is idea-first: the idea question comes before projects and ways to get involved`, JSON.stringify(order));
-
     // ---------------------------------------------- no connections; a newcomer
     await loadHome('established&noconn=1', VIEWPORTS[name]);
+    await openYou();
     rows = await mineRows();
     check(JSON.stringify(rows) === JSON.stringify(['H Harborhack 2026 prep', 'S Startup lab']),
       `${name}: without connections, the projects stay and nothing is invented`, JSON.stringify(rows));
     await loadHome('newcomer', VIEWPORTS[name]);
+    const newcomerHome = await evaluate(`[...document.querySelectorAll('${root} .home-grid > [data-home]')].filter(el => !el.hidden).map(el => el.dataset.home).join()`);
+    await openYou();
     rows = await mineRows();
-    const newcomerCards = await cards();
-    check(!rows.length && newcomerCards.length > 0 && newcomerCards.every(c => !c.match),
-      `${name}: a newcomer sees what is open, with no project rows and no invented reasons`, JSON.stringify([rows, newcomerCards.map(c => [c.title, c.match])]));
+    check(!rows.length && newcomerHome === 'goal',
+      `${name}: a newcomer sees the same question on Home, and no project rows in Your work`, JSON.stringify([rows, newcomerHome]));
     await snap(`community-newcomer-${name}`);
     // Back to Home, so the next viewport starts there (the app remembers
     // the last destination).

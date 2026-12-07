@@ -140,7 +140,7 @@
     const interpretation = decision.playbook
       ? `<p class="mta-interpretation">Looks like <strong>${esc(decision.playbook.label.toLowerCase())}</strong>${decision.stepCount ? ` · step ${Math.min(decision.stepIndex + 1, decision.stepCount)} of ${decision.stepCount}` : ''} <button type="button" class="mta-link" data-mta-not-this>Not this?</button></p>`
       : '';
-    return `<header class="mta-header"><button type="button" class="mta-back" data-mta-back>‹ My Space</button><button type="button" class="mta-close" aria-label="Close" data-mta-close>×</button></header>
+    return `<header class="mta-header"><button type="button" class="mta-back" data-mta-back>‹ ${backLabel()}</button><button type="button" class="mta-close" aria-label="Close" data-mta-close>×</button></header>
       <p class="mta-context">${session.project ? esc(session.project.title || 'Project') : 'New objective'}${session.task ? ` · ${esc(statusLabel(session.task.status))}` : ''}</p>
       <h1 id="mta-title" tabindex="-1">${esc(session.objective)}</h1>
       ${session.purpose ? `<p class="mta-description">${esc(session.purpose)}</p>` : ''}
@@ -336,7 +336,7 @@
     ]);
     if (!document.contains(root)) return;
     if (taskError || projectError || !task || !project) {
-      panel.innerHTML = `<header class="mta-header"><button type="button" class="mta-back" data-mta-back>‹ My Space</button></header>${note('This task isn’t available to you.', 'It may be private to its project team, or it no longer exists. You can still get help with what you’re trying to do.', '<button type="button" class="mta-primary" data-mta-own-objective>Describe what you’re working on</button>')}`;
+      panel.innerHTML = `<header class="mta-header"><button type="button" class="mta-back" data-mta-back>‹ ${backLabel()}</button></header>${note('This task isn’t available to you.', 'It may be private to its project team, or it no longer exists. You can still get help with what you’re trying to do.', '<button type="button" class="mta-primary" data-mta-own-objective>Describe what you’re working on</button>')}`;
       return;
     }
     const memberId = window.currentUserProfile?.id || null;
@@ -525,6 +525,9 @@
     try { await navigator.clipboard.writeText(text); if (button) button.textContent = done; return true; }
     catch (_) { if (button) button.textContent = 'Copy failed — select the text and copy it'; return false; }
   }
+
+  // Back returns to where the task was opened: You (Your work) or Home.
+  function backLabel() { return document.body.dataset.destination === 'you' ? 'You' : 'My Space'; }
 
   async function handleClick(event, root) {
     const session = current;

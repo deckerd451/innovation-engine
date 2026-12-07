@@ -1234,15 +1234,16 @@
 
   // Daily Brief -> Home: show Home and open one collaboration there. The
   // action itself is taken with the existing controls (hpoe_advance,
-  // hpoe_change_reusable_outcome), under the same consent checks. If Home
-  // has not mounted the panel yet, it opens the collaboration once it does.
+  // hpoe_change_reusable_outcome), under the same consent checks. If Your
+  // work has not mounted the panel yet, it opens the collaboration once it does.
   // options.focus: 'propose' | 'confirm' | 'reuse' opens the outcome form on
   // that existing control (otherwise the collaboration's heading).
   function openCollaboration(id, options = {}) {
     if (id == null || id === '') return false;
     const request = { id: String(id), focus: options?.focus || null };
     root.__hpoePendingOpen = request;
-    try { root.AppNav?.go?.('home'); } catch { /* navigation is best effort */ }
+    // The collaboration panel is in You (Your work).
+    try { root.AppNav?.go?.('you'); } catch { /* navigation is best effort */ }
     try {
       root.dispatchEvent?.(new CustomEvent('hpoe-open-collaboration', { detail: request }));
     } catch { /* the panel picks up the pending id when it mounts */ }

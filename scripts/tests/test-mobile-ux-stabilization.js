@@ -46,7 +46,7 @@ assert.match(nav, /unread > 0/);
 // profile biography/intent is never presented as the member's objective.
 assert.match(home, /Your projects/);
 assert.doesNotMatch(home, /Your next step/);
-assert.match(home, /Already working on something\?/);
+assert.match(home, /Your work/);
 assert.match(home, /window\.viewProjectDetails\?\.\(button\.dataset\.projectId\)/);
 assert.match(home, /What would you like to change, create, or make possible/);
 assert.doesNotMatch(home, /profile\.(bio|intent)|p\?\.(bio|intent) *\?/);

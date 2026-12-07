@@ -1,13 +1,14 @@
-// Home "Your activity" in the real app (headless Chrome, fake backend).
+// "Your activity" (Your work, in You) in the real app (headless Chrome, fake backend).
 //
 //   node scripts/tests/browser/run-home-signals.mjs [outDir]
 //
 // Serves this repository locally with the test-only fake client (no
 // production service is contacted) and checks, at desktop and phone widths:
-//   - a member with records sees "Your activity" on Home, visible on screen,
+//   - a member with records sees "Your activity" in You (Your work), visible,
 //     with collaborations, Capability Memory, requests and offers and finished
 //     work, each item labelled by where it comes from
-//   - the Next steps panel is not on screen on Home, so nothing is shown twice
+//   - Home is the question alone, and the Next steps panel is not on screen
+//     on Home or You, so nothing is shown twice
 //   - desktop Explore still shows the same sections in the Next steps panel,
 //     and Home's section is not on screen there
 //   - another member's private playbook, attempt and finished task, and a
@@ -76,9 +77,10 @@ try {
     await app.load(width, height);
     await app.evaluate(seed(true, null));
     await app.evaluate(visibleCheck);
-    await app.wait(`document.querySelector('.home-signals') && !document.querySelector('.home-signals').hidden`, `${layout}: Your activity shown`);
-    // Your activity is its own open section, before Already working on something?
-    if (!await app.evaluate(`!document.querySelector('.home-signals details') && document.querySelector('.home-signals').compareDocumentPosition(document.querySelector('[data-home=more]')) & Node.DOCUMENT_POSITION_FOLLOWING`)) fail(`${layout}: Your activity is not an open section before Already working on something?`);
+    await app.wait(`document.querySelector('.home-signals') && !document.querySelector('.home-signals').hidden`, `${layout}: Your activity built`);
+    if (await app.evaluate(onScreen('.home-signals'))) fail(`${layout}: Your activity is on Home`);
+    await app.evaluate(`window.AppNav.go('you'); true`);
+    await app.wait(`document.querySelector('#profile-modal .home-signals')`, `${layout}: Your activity in You`);
     await app.evaluate(`document.querySelector('.home-signals').scrollIntoView({block:'start'}); true`);
     await app.sleep(300);
     if (!await app.evaluate(onScreen('.home-signals'))) fail(`${layout}: Your activity is not on screen`);
@@ -87,11 +89,11 @@ try {
       'First action confirmed by both · no outcome yet', 'Self-reported · in progress', 'Your request · matches are listed skills, not verified', 'Marked done by your project team · not verified']) {
       if (!text.toLowerCase().includes(expected.toLowerCase())) fail(`${layout}: missing "${expected}"`);
     }
-    for (const secret of ['SECRET keynote plan', 'SECRET investor call', 'Quinn']) if (text.includes(secret)) fail(`${layout}: ${secret} leaked onto Home`);
-    if (await app.evaluate(onScreen('#network-reflection'))) fail(`${layout}: the Next steps panel is on screen on Home (duplicate)`);
+    for (const secret of ['SECRET keynote plan', 'SECRET investor call', 'Quinn']) if (text.includes(secret)) fail(`${layout}: ${secret} leaked into Your activity`);
+    if (await app.evaluate(onScreen('#network-reflection'))) fail(`${layout}: the Next steps panel is on screen in You (duplicate)`);
     const shot = await app.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(out, `home-signals-${layout}.png`), Buffer.from(shot.data, 'base64'));
-    results.push(`${layout}: Home shows Your activity (4 sections, labelled); Next steps panel not on screen`);
+    results.push(`${layout}: You shows Your activity (4 sections, labelled); not on Home; Next steps panel not on screen`);
 
     if (layout === 'desktop') {
       await app.evaluate(`window.AppNav.go('explore'); true`);
@@ -110,6 +112,9 @@ try {
     await app.load(width, height);
     await app.evaluate(seed(true, 'admin'));
     await app.wait(`document.querySelector('.home-signals') && !document.querySelector('.home-signals').hidden`, `${layout}: admin Your activity`);
+    await app.evaluate(`window.AppNav.go('you'); true`);
+    await app.wait(`document.querySelector('#profile-modal .home-signals')`, `${layout}: admin Your activity in You`);
+    await app.sleep(300);
     const adminText = await app.evaluate(signalsText);
     if (adminText !== text) fail(`${layout}: administrator sees different content than a member`);
     results.push(`${layout}: administrator sees the same content as a member; no other member's private records`);

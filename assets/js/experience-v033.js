@@ -296,6 +296,10 @@
     const have = [...parent.children].filter(child => want.includes(child));
     const tail = [...parent.children].slice(-want.length);
     if (have.length === want.length && want.every((node, i) => tail[i] === node)) return;
+    // Moving a node drops focus inside it; give it back (for example a
+    // collaboration opened in You just before You was arranged).
+    const focused = document.activeElement;
+    const keep = focused && focused !== document.body && want.some(node => node.contains(focused)) ? focused : null;
     for (const node of want) {
       if (node.parentNode !== parent && node.dataset?.xpName) { parent.append(node); continue; }
       if (!moves.some(m => m.node === node) && node.parentNode) {
@@ -305,6 +309,7 @@
       }
       parent.append(node);
     }
+    if (keep && keep.isConnected && document.activeElement !== keep) keep.focus({ preventScroll: true });
   }
 
   function within(body, selector) {
@@ -599,7 +604,7 @@
   }
 
   // You: the person first, then what they bring and look for, their
-  // network, and the account (connected apps, settings, sign out) last.
+  // network, their work, and the account (connected apps, settings, sign out) last.
   function enhanceYou() {
     const top = document.querySelector('#profile-modal .ch-profile-top');
     if (!top) return;
@@ -613,9 +618,12 @@
     const actions = pick('.ch-profile-actions');
     let label = pick('.xp-account-label');
     if (!label && (apps || actions)) { label = created('h2', 'xp-account-label'); label.textContent = 'Account'; top.append(label); }
-    const known = [header, edit, rightNow, cards, network, label, apps, actions];
+    // Your work (home-view.js) follows the network, so the network stays on
+    // the first screen.
+    const work = pick('.ch-your-work');
+    const known = [header, edit, rightNow, cards, network, work, label, apps, actions];
     const others = [...top.children].filter(el => !known.includes(el));
-    arrange(top, [header, edit, rightNow, cards, ...others, network, label, apps, actions]);
+    arrange(top, [header, edit, rightNow, cards, ...others, network, work, label, apps, actions]);
   }
 
   // ---------------------------------------------------------------- editorial (0.3.4)
@@ -646,35 +654,13 @@
     return figure;
   }
 
-  // Explore on a tab, through the dashboard's own API, with focus moved to
-  // that tab so keyboard users land where they went.
-  function openExplore(tab) {
-    window.AppNav?.go?.('explore');
-    let tries = 0;
-    const pickTab = () => {
-      if (!observer) return;
-      const button = document.querySelector(`#udc-resource-tabs [data-resource="${tab}"]`);
-      const api = window.CommandDashboard?.selectResourceTab;
-      if (button && (api || button.getClientRects().length)) {
-        if (api) api(tab); else if (button.getAttribute('aria-selected') !== 'true') button.click();
-        requestAnimationFrame(() => button.focus());
-        return;
-      }
-      if (++tries < 30) setTimeout(pickTab, 100);
-    };
-    pickTab();
-  }
-
-  const WAYS = [
-    // No "Start with an idea" tile: the question at the top of Home is that
-    // way in, and a second copy of it only lengthened the page.
-    { photo: 'hands-seedlings', title: 'Build on what came before', text: 'Projects members are working on now, and what earlier CharlestonHacks teams built.', action: 'Explore projects', run: () => openExplore('projects') },
-    { photo: 'planting-together', title: 'Meet people who care too', text: 'People in the community: what they bring, and what they’re looking for.', action: 'Explore people', run: () => openExplore('people') },
-  ];
-
+  // Home is one question (home-view.js): no photograph, credit line or
+  // ways in. The presentation only sets the large type of the question.
   function enhanceHome() {
     const goal = document.querySelector('.home-view [data-home="goal"]');
-    if (!goal || !goal.querySelector('#home-idea-title') || !window.EditorialPhotos) return;
+    if (!goal || !goal.querySelector('#home-idea-title')) return;
+    // One line of identity above the question (the Nearify wordmark and its
+    // attribution for branded members): text, not a control or a photograph.
     const branded = root.classList.contains(BRAND_CLASS);
     let eyebrow = goal.querySelector(':scope > .xp-eyebrow');
     if (!eyebrow || eyebrow.classList.contains('xp-nearify') !== branded) {
@@ -690,47 +676,12 @@
       }
       if (prior) prior.replaceWith(eyebrow); else goal.prepend(eyebrow);
     }
-    if (!goal.querySelector(':scope > .xp-hero-art')) {
-      // Last in the section: on phones it follows the composer's results and
-      // settings, so search results are never pushed below a photograph.
-      goal.append(artFor(window.EditorialPhotos.pick('home'), 'xp-art xp-hero-art', { eager: true }));
-    }
     goal.classList.add('xp-hero');
-    if (!goal.parentElement.querySelector(':scope > .xp-ways')) {
-      const section = created('section', 'xp-ways', { 'aria-labelledby': 'xp-ways-title' });
-      const heading = document.createElement('h2');
-      heading.id = 'xp-ways-title';
-      heading.className = 'xp-ways-title';
-      heading.textContent = 'Possibility begins here.';
-      const grid = document.createElement('div');
-      grid.className = 'xp-ways-grid';
-      for (const way of WAYS) {
-        const photo = window.EditorialPhotos.PHOTOS.find(p => p.id === way.photo) || window.EditorialPhotos.pick('start');
-        const tile = document.createElement('article');
-        tile.className = 'xp-tile';
-        const copy = document.createElement('div');
-        copy.className = 'xp-tile-copy';
-        const h3 = document.createElement('h3'); h3.textContent = way.title;
-        const p = document.createElement('p'); p.textContent = way.text;
-        const button = document.createElement('button'); button.type = 'button'; button.className = 'xp-tile-action'; button.textContent = way.action;
-        const arrow = document.createElement('span'); arrow.setAttribute('aria-hidden', 'true'); arrow.textContent = ' ↗'; button.append(arrow);
-        button.addEventListener('click', way.run);
-        copy.append(h3, p, button);
-        tile.append(artFor(photo), copy);
-        grid.append(tile);
-      }
-      section.append(heading, grid);
-      // After the member's own attention and next steps, before "Already
-      // working on something?": discovery never pushes actionable items down.
-      const more = goal.parentElement.querySelector(':scope > .home-more');
-      if (more) more.before(section); else goal.parentElement.append(section);
-    }
-    // Home may render "Already working on something?" after the ways in were
-    // added (the presentation is on from first load): keep them before it.
-    const ways = goal.parentElement.querySelector(':scope > .xp-ways');
-    const moreNow = goal.parentElement.querySelector(':scope > .home-more');
-    if (ways && moreNow && ways.nextElementSibling !== moreNow) moreNow.before(ways);
+    // Left from an earlier version of this page in the same session.
+    goal.querySelectorAll(':scope > .xp-hero-art').forEach(el => el.remove());
+    goal.parentElement?.querySelectorAll(':scope > .xp-ways').forEach(el => el.remove());
   }
+
 
   const ART_TABS = { projects: 'projects', organizations: 'organizations', opportunities: 'opportunities' };
   function enhanceExploreArt(list, tab) {

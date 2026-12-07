@@ -96,12 +96,17 @@ async function openObjective(text) {
   await evaluate(`window.MobileTaskAssistance.openObjective(${JSON.stringify(text)}); true`);
 }
 
-// Home lists the member's projects (Your community) rather than picking a
-// task; a task opens assistance from its project's Work: the project, Work,
-// the task, then "Work on this or report progress".
-const MINE = '#mobile-you-content [data-home="mine"] [data-project-id]';
+// You (Your work) lists the member's projects rather than picking a task;
+// Home is the one question. A task opens assistance from its project's Work:
+// You, the project, Work, the task, then "Work on this or report progress".
+const MINE = '#profile-modal [data-home="mine"] [data-project-id]';
 async function openSpeakerTask() {
-  await tap('#mobile-you-content [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]', 'Harborhack in Your community');
+  if ((await evaluate(`document.body.dataset.destination`)) !== 'you') {
+    await evaluate(`document.querySelector('#app-nav [data-destination="you"]')?.click(); true`);
+    await waitFor(`document.querySelector('${MINE}')?.getClientRects().length`, 'You: Your work', 15000);
+    await sleep(400);
+  }
+  await tap('#profile-modal [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]', 'Harborhack in Your work');
   await waitFor(`document.querySelector('#pd-tabs [data-tab="work"]')`, 'project');
   await sleep(600);
   await tap('#pd-tabs [data-tab="work"]', 'Work');
@@ -177,14 +182,17 @@ try {
   }
   check(true, `Fixture member ${adopted ? 'signed in through the app’s own auth bootstrap' : 'injected after auth bootstrap (login screen bypassed for the test)'}`);
   await evaluate(`document.querySelector('#app-nav [data-destination="home"]')?.click()`);
-  await waitFor(`document.querySelector('${MINE}')`, 'My Space: Your community', 15000);
+  await waitFor(`document.querySelector('#mobile-you-content #home-idea-input')`, 'My Space: the question', 15000);
   await sleep(400);
   await shot('01-my-space');
   let s = await surfaceReport();
   check(s.youVisible && s.centreOwner === 'my-space', 'My Space owns the viewport', JSON.stringify(s));
   check(s.goalForms === 1, 'Exactly one objective entry is mounted', `forms=${s.goalForms}`);
-  const mine = await evaluate(`document.querySelector('#mobile-you-content [data-home="mine"]')?.textContent || ''`);
-  check(/Harborhack 2026 prep/.test(mine) && !(await evaluate(`!!document.querySelector('#mobile-you-content [data-next-task]')`)), 'Scenario A: My Space lists the member’s projects, without ranking a task', mine);
+  check(!(await evaluate(`!!document.querySelector('#mobile-you-content [data-home="mine"]')?.getClientRects().length`)), 'Home is the question alone; projects are not on it');
+  await evaluate(`document.querySelector('#app-nav [data-destination="you"]')?.click(); true`);
+  await waitFor(`document.querySelector('${MINE}')?.getClientRects().length`, 'You: Your work', 15000);
+  const mine = await evaluate(`document.querySelector('#profile-modal [data-home="mine"]')?.textContent || ''`);
+  check(/Harborhack 2026 prep/.test(mine) && !(await evaluate(`!!document.querySelector('#profile-modal [data-next-task], #mobile-you-content [data-next-task]')`)), 'Scenario A: You (Your work) lists the member’s projects, without ranking a task', mine);
   check(!(await evaluate(`/Python/.test(document.getElementById('mobile-you-content').textContent)`)), 'Profile details are not shown as the objective');
 
   // Scenario A: from the project's Work to substantive help.
@@ -234,11 +242,13 @@ try {
   check(primary.bottom <= primary.barTop, 'Primary action is fully above the bottom navigation', JSON.stringify(primary));
   await shot('05-primary-above-tabbar');
 
-  // Return to My Space without losing context.
-  await tap('[data-mta-back]', 'Back to My Space');
-  await waitFor(`!document.getElementById('mobile-task-assistance') && document.querySelector('${MINE}')`, 'My Space');
+  // Return to You (where the task was opened, from Your work) without losing
+  // context.
+  check((await evaluate(`document.querySelector('[data-mta-back]').textContent`)) === '‹ You', 'Back names where the task was opened (You)');
+  await tap('[data-mta-back]', 'Back to You');
+  await waitFor(`!document.getElementById('mobile-task-assistance') && document.querySelector('${MINE}')?.getClientRects().length`, 'You');
   s = await surfaceReport();
-  check(s.overlays === 0 && s.centreOwner === 'my-space', 'Back returns to My Space; no leftover overlay', JSON.stringify(s));
+  check(s.overlays === 0 && (await evaluate(`document.body.dataset.destination === 'you' && !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('#profile-modal')`)), 'Back returns to You; no leftover overlay', JSON.stringify(s));
   await shot('06-my-space-after-progress');
   await openSpeakerTask();
   await waitFor(`document.querySelector('#mta-next-title')?.textContent === 'Invite your top choices'`, 'resumed step');

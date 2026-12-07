@@ -530,44 +530,26 @@ try {
     let bad = await legacy('#main-content, #app-nav');
     check(!bad.length, `${name}: Home has no legacy palette`, JSON.stringify(bad));
 
-    // Editorial Home (0.3.4): a labelled photograph and two image-led ways in
-    // (the question at the top is the third way in; no second copy of it).
-    await waitFor(`document.querySelectorAll('.xp-ways .xp-tile img').length === 2`, 'ways in', 4000).catch(() => {});
-    await sleep(500);
+    // Home is one question: large type, no photograph, no ways in (Explore
+    // is in the navigation), nothing else in the grid. One line of identity
+    // stays above the question.
     const ed = await callInPage(function () {
-      const hero = document.querySelector('.home-idea .xp-hero-art');
-      const img = hero?.querySelector('img');
-      const tiles = [...document.querySelectorAll('.xp-ways .xp-tile')];
-      const label = el => el?.querySelector('figcaption')?.textContent || '';
       return {
-        hero: !!hero, alt: img?.getAttribute('alt'), loaded: !!img && img.complete && img.naturalWidth > 0, local: !!img && new URL(img.src).origin === location.origin,
-        heroLabel: label(hero), eyebrow: !!document.querySelector('.home-idea > .xp-eyebrow'),
-        tiles: tiles.length, tileLabels: tiles.every(t => /^Illustrative photo/.test(label(t))), tileButtons: tiles.map(t => t.querySelector('button')?.textContent.trim()),
-        tilesLoaded: tiles.every(t => { const i = t.querySelector('img'); return i && i.getAttribute('alt') === '' && (i.complete ? i.naturalWidth > 0 : true); }),
-        heroWide: innerWidth >= 1024 ? hero.getBoundingClientRect().left > document.getElementById('home-idea-title').getBoundingClientRect().right : true,
+        hero: !!document.querySelector('.home-idea .xp-hero-art'), ways: !!document.querySelector('.xp-ways'),
+        photos: document.querySelectorAll('.home-view:not(.home-moved) img').length,
+        eyebrow: !!document.querySelector('.home-idea > .xp-eyebrow'),
+        sections: [...document.querySelectorAll('.home-grid > [data-home]')].filter(el => !el.hidden).map(el => el.dataset.home).join(),
+        inputs: [...document.querySelectorAll('.home-grid input, .home-grid textarea, .home-grid select')].filter(el => el.getClientRects().length).map(el => el.id),
         headingPx: parseFloat(getComputedStyle(document.getElementById('home-idea-title')).fontSize),
       };
     });
-    check(ed.hero && ed.alt === '' && ed.loaded && ed.local && /^Illustrative photo · .+ \/ Unsplash$/.test(ed.heroLabel) && ed.eyebrow,
-      `${name}: Home leads with a local photograph, decorative to assistive technology and labelled "Illustrative photo" with its credit`, JSON.stringify(ed));
-    check(ed.heroWide && ed.headingPx >= 38, `${name}: large type, photograph beside it on desktop`, JSON.stringify({ heroWide: ed.heroWide, px: ed.headingPx }));
-    check(ed.tiles === 2 && ed.tileLabels && ed.tilesLoaded && !ed.tileButtons.includes('Start here ↗'), `${name}: two image-led ways in (no duplicate of the question), each photo labelled illustrative`, JSON.stringify(ed));
-    await callInPage(function () { document.querySelector('.xp-ways')?.scrollIntoView({ block: 'start' }); return true; });
-    await sleep(500);
-    await snap(name, 'after', 'home-ways');
-    const tinyWays = await small('.xp-ways .xp-tile-action');
-    check(!tinyWays.length, `${name}: ways-in actions are at least 44px`, JSON.stringify(tinyWays));
+    check(!ed.hero && !ed.ways && !ed.photos && ed.eyebrow && ed.sections === 'goal' && ed.inputs.join() === 'home-idea-input',
+      `${name}: Home is the question alone (one input, no photograph, no ways in)`, JSON.stringify(ed));
+    check(ed.headingPx >= 38, `${name}: large type for the question`, JSON.stringify({ px: ed.headingPx }));
     const axeHome = await axe('#main-content');
-    check(!axeHome.filter(v => !axeOff.home.includes(v)).length, `${name}: axe finds nothing new on the editorial Home`, JSON.stringify({ on: axeHome, off: axeOff.home }));
-    const homeOrder = await evaluate(`(() => { const g = document.querySelector('.home-grid'); const k = [...g.children]; const at = s => k.findIndex(e => e.matches(s)); return JSON.stringify({ goal: at('.home-idea'), ways: at('.xp-ways'), more: at('.home-more'), heroLast: document.querySelector('.home-idea').lastElementChild?.classList.contains('xp-hero-art') }); })()`);
-    const o2 = JSON.parse(homeOrder);
-    check(o2.goal < o2.ways && (o2.more < 0 || o2.ways < o2.more) && o2.heroLast, `${name}: the photo follows the composer's results; ways in come after the member's own sections`, homeOrder);
-    await callInPage(function () { [...document.querySelectorAll('.xp-ways .xp-tile-action')].find(b => /Explore projects/.test(b.textContent))?.click(); return true; });
-    await waitFor(`document.querySelector('#udc-resource-tabs [data-resource="projects"]')?.classList.contains('active') || document.querySelector('#udc-resource-tabs [data-resource="projects"]')?.getAttribute('aria-selected') === 'true'`, 'projects tab', 5000).catch(() => {});
-    const landed = await evaluate(`(() => { const t = document.querySelector('#udc-resource-tabs [data-resource="projects"]'); return !!t && (t.classList.contains('active') || t.getAttribute('aria-selected') === 'true') && !!document.getElementById('udc-resource-list')?.getClientRects().length; })()`);
-    check(landed, `${name}: "Explore projects" opens Explore on Projects`);
-    await sleep(200);
-    check(await evaluate(`document.activeElement === document.querySelector('#udc-resource-tabs [data-resource="projects"]')`), `${name}: keyboard focus moves to the Projects tab`);
+    check(!axeHome.filter(v => !axeOff.home.includes(v)).length, `${name}: axe finds nothing new on Home`, JSON.stringify({ on: axeHome, off: axeOff.home }));
+    await go('explore');
+    await sleep(300);
     await evaluate(`document.querySelector('#udc-resource-tabs [data-resource="people"]')?.click(); true`);
     await sleep(300);
     await go('home');

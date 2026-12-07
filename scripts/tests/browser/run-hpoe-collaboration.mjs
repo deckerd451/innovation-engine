@@ -204,7 +204,8 @@ try {
     await click('Generate a fictional development chain');
     await waitText('AI generation is unavailable');
     assert.equal(await run("document.querySelectorAll('.home-idea input:not([type=checkbox])').length"), 1);
-    await run("window.__test.noMatch=true;document.querySelector('[data-idea-example]').click();true");
+    // Home has no example links: the member types into the one question.
+    await run("window.__test.noMatch=true;document.querySelector('#home-idea-input').value='Explore a community garden';document.querySelector('#home-idea-input').focus();true");
     assert.equal(await run("document.activeElement.id"), 'home-idea-input');
     await app.send('Input.dispatchKeyEvent', {
       type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r'
