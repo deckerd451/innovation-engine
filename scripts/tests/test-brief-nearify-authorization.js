@@ -16,11 +16,13 @@ const root = path.resolve(__dirname, '../..');
 const ME = 'c-me';
 const AUTH = 'auth-me';
 const calls = [];
+const eqCalls = [];
 let authorization = { data: { status: 'authorized' }, error: null };
 
 function query(table) {
   const chain = {};
-  for (const method of ['select', 'eq', 'or', 'is', 'not', 'gte', 'gt', 'in', 'order', 'limit', 'contains']) chain[method] = () => chain;
+  for (const method of ['select', 'or', 'is', 'not', 'gte', 'gt', 'in', 'order', 'limit', 'contains']) chain[method] = () => chain;
+  chain.eq = (column, value) => { eqCalls.push([table, column, value]); return chain; };
   chain.single = () => Promise.resolve({ data: table === 'community' ? { id: ME, user_id: AUTH, name: 'Me' } : null, error: null });
   chain.maybeSingle = chain.single;
   chain.then = (resolve, reject) => {
@@ -77,9 +79,14 @@ global.window = {
   assert.equal(adapter.nearifyPresenceEvidence({ community_id: 'ann', nearify_event_id: 'ev1', status: 'joined' }, { viewerId: ME }), null, "another member's presence is never the viewer's evidence");
   assert.equal(adapter.nearifyPresenceEvidence({ community_id: ME, nearify_event_id: 'ev1', status: 'left' }, { viewerId: ME }), null);
 
-  // People Worth Knowing: if a co-attendee row ever reached the builder, the
-  // reason carries only the member's own presence as evidence, at the
-  // participation level -- never a relationship or verified signal.
+  // The presence read asks for the member's own rows only, so a widened
+  // policy could not hand the brief anyone else's attendance.
+  assert.ok(eqCalls.some(([table, column, value]) => table === 'nearify_event_presence' && column === 'community_id' && value === ME),
+    "presence is filtered to the member's own community id");
+
+  // People Worth Knowing: another member's attendance is never a reason,
+  // even if a co-attendee row reached the builder ("You're both at X" would
+  // rest on attendance Nearify does not share).
   const memberships = engine.__testBuildMembershipMaps({ communityId: ME, connections: [], pendingConnections: [], projectMembers: [], orgMembers: [], themeParticipants: [] });
   const items = engine.__testBuildPeopleWorthKnowing({
     userProfile: { id: ME, user_id: AUTH },
@@ -90,10 +97,8 @@ global.window = {
       { community_id: 'ann', nearify_event_id: 'ev1', event_name: 'Hack Night', status: 'joined' },
     ],
   });
-  const reason = items[0]?.reasons?.find(r => r.category === 'shared_nearify_event');
-  assert.ok(reason, 'the co-presence reason is produced from rows the builder is given');
-  assert.equal(reason.evidence.level, 'observed_participation');
-  assert.equal(reason.evidence.subject.id, ME, 'the evidence is about the member, not the other attendee');
+  assert.equal(items.length, 0, 'a stranger at the same event is not suggested on that basis');
+  assert.ok(!JSON.stringify(items).includes('Hack Night'), 'no co-presence reason');
 
   console.log('daily brief nearify authorization: ok');
 })().catch((error) => { console.error(error); process.exit(1); });

@@ -55,11 +55,15 @@
       p_nearify_event_id: event.nearify_event_id,
       p_limit: 5,
     });
+    // A failed request is not "nobody here": say so instead of showing the
+    // empty state (production once lost this RPC's grant and every member
+    // silently saw "no one").
     if (error) {
       console.warn('[NearifyMobileContext] Recommendation load failed:', error.message);
-      return { event, recommendations: [] };
+      return { event, recommendations: [], failed: true };
     }
     const result = typeof data === 'string' ? JSON.parse(data) : data;
+    if (result?.success === false) return { event, recommendations: [], failed: true };
     return { event, recommendations: Array.isArray(result?.recommendations) ? result.recommendations : [] };
   }
 
@@ -101,7 +105,7 @@
       }
       const heading = kind === 'event' ? 'This Nearify event' : 'Nearify-established people';
       const intro = kind === 'event' ? 'What matters about the event you’re in' : 'What to know about people Nearify has established as relevant';
-      content.innerHTML = `<h2>${heading}</h2><p>${escape(context.event.event_name || 'Current Nearify event')}</p><small>${intro}</small><div class="nearify-mobile-people">${recommendationMarkup(context.recommendations)}</div>`;
+      content.innerHTML = `<h2>${heading}</h2><p>${escape(context.event.event_name || 'Current Nearify event')}</p><small>${intro}</small><div class="nearify-mobile-people">${context.failed ? '<p class="nearify-mobile-empty">Couldn’t load suggestions right now. Please try again later.</p>' : recommendationMarkup(context.recommendations)}</div>`;
     } catch (error) {
       console.error('[NearifyMobileContext] Context load failed:', error);
       content.innerHTML = `<h2>${kind === 'event' ? 'Event' : 'Nearby'}</h2><p>${EMPTY_EVENT}</p>`;
