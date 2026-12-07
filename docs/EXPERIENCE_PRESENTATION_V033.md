@@ -170,8 +170,9 @@ The owner's hybrid decision (see the architecture doc): Home stays idea-first, a
 - **Order:** people who share something with you come first, then the rest, alphabetically.
 - **Contact from the row:**
   - **Message** for connections opens the conversation in Inbox, through the existing `openMessageForUser`.
-  - **Connect** for others shows, in place, what will happen ("They see your profile and can accept or decline"). Only **Send request** sends anything: a plain pending request (`type: 'generic'`), checked first for an existing request or connection. Requests carry no note, because the `connections` table only stores notes for collaboration invitations.
+  - **Connect** for others shows, in place, what will happen ("They see your profile and can accept or decline"). Only **Send request** sends anything: a plain pending request (`type: 'generic'`), checked first for an existing request or connection. An optional note (up to 280 characters, labelled "only they see it") can go with the request.
   - A pending request says "Connection request" once, with no second label.
+- **Request notes** (`assets/js/connection-notes.js`, migration `20261207_connection_request_note.sql`): `connections.request_note` is written once by the sender and can't be changed afterwards by either member (the connection trigger rejects it). Only the two members can read it, as with the rest of the row; notifications don't include it. It shows as plain text in the person panel ("Their note" / "Your note") and in the requests panel, for everyone, not only pilot members. Before the migration is applied, reads show no notes and a send goes without the note, with a toast saying so.
 - **Profile** stays on every row, as before.
 
 **Unchanged:** consent (a first message still follows an accepted connection), data reads, and everyone without the flag. Turning the presentation off re-renders the old rows. The `experience-presentation-change` event tells Explore to redraw.
