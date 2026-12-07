@@ -391,9 +391,10 @@ html.xp-v033 #messages-area :is(.message-timestamp, .msg-date-separator, .msg-da
 
 /* ================================================================ phones */
 @media (max-width: 760px) {
-  html.xp-v033 :is(#profile-modal) > .modal-content { padding: 24px 16px !important; border-radius: 0 !important; border: 0 !important; }
+  /* Full screen on phones: keep clear of the clock and Dynamic Island. */
+  html.xp-v033 :is(#profile-modal) > .modal-content { padding: calc(env(safe-area-inset-top, 0px) + 24px) 16px 24px !important; border-radius: 0 !important; border: 0 !important; }
   html.xp-v033 #node-side-panel { border-left: 0 !important; border-top: 1px solid #1f1f1f !important; border-radius: 22px 22px 0 0 !important; }
-  html.xp-v033 .chat-header { padding: 12px 60px 12px 16px !important; }
+  html.xp-v033 #chat-panel .chat-header { padding: calc(env(safe-area-inset-top, 0px) + 12px) 60px 12px 16px !important; }
   html.xp-v033 .messages-area { padding: 16px !important; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -403,6 +404,14 @@ html.xp-v033 #messages-area :is(.message-timestamp, .msg-date-separator, .msg-da
 /* ================================================================ Explore: direct path to people (hybrid, 2026-12-03) */
 
 html.xp-v033 #udc-resource-list .udc-person-actions { display: flex; align-items: center; gap: 8px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+/* On phones the actions take their own line under the name, so the name and
+   why-this-person keep a readable width (at 320px they were squeezed to a
+   few characters per line). */
+@media (max-width: 599px) {
+  html.xp-v033 #udc-resource-list .udc-resource-item:has(> .udc-person-actions) { flex-wrap: wrap !important; }
+  html.xp-v033 #udc-resource-list .udc-resource-item:has(> .udc-person-actions) > .udc-resource-info { flex: 1 1 0 !important; min-width: 0 !important; }
+  html.xp-v033 #udc-resource-list .udc-resource-item > .udc-person-actions { flex: 1 0 100%; justify-content: flex-start; }
+}
 html.xp-v033 #udc-resource-list :is(.udc-person-message, .udc-person-connect) {
   min-height: 44px; padding: 8px 16px; border-radius: 999px; font: inherit; font-weight: 650; cursor: pointer;
   background: transparent; color: var(--xp-accent); border: 1px solid var(--xp-accent);

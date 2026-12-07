@@ -268,9 +268,17 @@ ${debug ? `
         if (!el.matches('input, button, a, [tabindex]')) el.setAttribute('tabindex', '-1');
         // To the top: on phones You's actions are pinned along the bottom.
         // The Nearify row fills in when Nearify answers, so look again.
-        el.scrollIntoView({ block: 'start' });
-        el.focus({ preventScroll: true });
-        setTimeout(() => { if (document.activeElement === el) el.scrollIntoView({ block: 'nearest' }); }, 800);
+        // The Experience Presentation may recompose You just after it opens,
+        // which can move the row and drop focus: settle it again.
+        const show = () => {
+          const now = document.querySelector(selector) || el;
+          if (!now.matches('input, button, a, [tabindex]')) now.setAttribute('tabindex', '-1');
+          now.scrollIntoView({ block: 'start' });
+          if (document.activeElement !== now) now.focus({ preventScroll: true });
+        };
+        show();
+        setTimeout(show, 400);
+        setTimeout(show, 1000);
       } else if (++tries < 40) {
         setTimeout(find, 100);
       }

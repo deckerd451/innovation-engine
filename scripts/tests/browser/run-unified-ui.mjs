@@ -483,7 +483,12 @@ try {
     await load(w);
 
     // ---- flag off: nothing of the presentation
-    check(!(await isOn()), `${name}: off by default (the pilot flag doesn't list this member)`);
+    // Shipped: on for every signed-in member (owner decision, 2026-12-03).
+    // The rest starts from the rollback (flag off) and turns it on again.
+    check(await isOn() && await evaluate(`window.ExperiencePresentationV033?.allMembers === true`), `${name}: on by default for every signed-in member`);
+    await setFlag(false);
+    await sleep(300);
+    check(!(await isOn()), `${name}: the flag turns it off again (rollback)`);
     await go('explore');
     await sleep(400);
     await sleep(400);

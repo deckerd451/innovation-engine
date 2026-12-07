@@ -156,7 +156,12 @@ async function phoneShot(name) {
 // production data. Names are placeholders.
 const fixtures = fs.readFileSync(path.join(here, 'scripts/tests/fixtures/assistance-fixtures.js'), 'utf8');
 const fake = fs.readFileSync(path.join(here, 'scripts/tests/fixtures/fake-supabase.js'), 'utf8');
-const boot = `${fixtures}\n${fake}\n(() => {
+// Discover's own behaviour is checked with the Experience Presentation off
+// (its rollback path): the shipped flag line in index.html is ignored, and
+// the checks that want the presentation turn it on themselves.
+// run-experience.mjs covers Discover with the presentation on.
+const pinPresentationOff = `(() => { let value, first = true; Object.defineProperty(window, 'ExperiencePresentationV033', { configurable: true, get: () => value, set: next => { if (first) { first = false; value = { members: [] }; return; } value = next; } }); })();`;
+const boot = `${pinPresentationOff}\n${fixtures}\n${fake}\n(() => {
   const scenario = new URLSearchParams(location.search).get('scenario') || 'established';
   const { ID } = window.AssistanceFixtures;
   const seed = window.AssistanceFixtures.seed();

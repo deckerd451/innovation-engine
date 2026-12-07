@@ -150,3 +150,10 @@ html.xp-v033 .dsc-overlay .dsc-past strong { font-size: 21px; letter-spacing: -.
 /* The photograph replaces the letter mark on past-project cards. */
 html.xp-v033 .dsc-overlay .dsc-past:has(> .xp-art) > .xp-symbol { display: none !important; }
 html.xp-v033 .dsc-overlay .dsc-past[data-xp-symbol]:has(> .xp-art) { padding-left: 0 !important; }
+
+/* On phones and tablets, when Home has something waiting for the member,
+   that comes before the photograph: the hero photo steps aside so "Needs
+   your attention" stays on the first screen. */
+@media (max-width: 1023px) {
+  html.xp-v033 .home-grid:has(> [data-home="attention"]:not([hidden])) > [data-home="goal"] > .xp-hero-art { display: none; }
+}

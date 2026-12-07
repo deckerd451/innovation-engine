@@ -687,6 +687,9 @@ async function scrollToReach(selector, mode) {
     last = now;
     if (still >= 4) break;
   }
+  // A finger drag leaves momentum; a tap during it only stops the scroll, as
+  // on a phone. Let it settle before whatever is tapped next.
+  if (mode === 'touch') await sleep(800);
   return { ok: last.ok, scrolled: first.top !== last.top, navStill: first.navTop === last.navTop, first, last };
 }
 
@@ -711,7 +714,9 @@ async function scrollChecks(P) {
   await step(`${P}: Home scrolls to its last item`, async () => {
     await go('home');
     await waitFor(`document.querySelector('${phoneLayout() ? '#mobile-you-content' : '#cd-home'} [data-home="goal"]')`, 'Home', 8000);
-    await expectReach(`${P}: Home scrolls to its last item`, `${phoneLayout() ? '#mobile-you-content' : '#cd-home'} [data-home="goal"]`);
+    // The idea form, not the whole section: with the Experience Presentation
+    // the section also holds a photograph and can be taller than the screen.
+    await expectReach(`${P}: Home scrolls to its last item`, `${phoneLayout() ? '#mobile-you-content' : '#cd-home'} [data-home="goal"] .home-idea-form`);
   });
   await step(`${P}: Explore scrolls to the last Skill`, async () => {
     await go('explore');
@@ -794,7 +799,7 @@ async function scrollScenarioChecks() {
       const e = await edges();
       check(e.navTop === 844 - 60 - 34 && e.home === e.navTop, 'safe area: Home ends at the bottom bar', JSON.stringify(e));
       await waitFor(`document.querySelector('#mobile-you-content [data-home="goal"]')`, 'Home', 8000);
-      await expectReach('safe area: Home scrolls to its last item', '#mobile-you-content [data-home="goal"]');
+      await expectReach('safe area: Home scrolls to its last item', '#mobile-you-content [data-home="goal"] .home-idea-form');
     });
     await step('safe area: Explore ends at the bottom bar', async () => {
       await go('explore');

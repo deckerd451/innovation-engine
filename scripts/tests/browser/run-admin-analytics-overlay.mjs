@@ -7,7 +7,7 @@ let passed=0;
 const check=(ok,label)=>{assert.ok(ok,label);passed++;console.log('PASS',label);};
 async function tap(selector) {
   const {result:receiver}=await app.send('Runtime.evaluate',{expression:'window'});
-  const result=await app.send('Runtime.callFunctionOn',{objectId:receiver.objectId,functionDeclaration:`function(selector){const el=document.querySelector(selector),r=el.getBoundingClientRect();const x=r.x+r.width/2,y=r.y+r.height/2;return{x,y,hit:el.contains(document.elementFromPoint(x,y))};}`,arguments:[{value:selector}],returnByValue:true});
+  const result=await app.send('Runtime.callFunctionOn',{objectId:receiver.objectId,functionDeclaration:`function(selector){const el=document.querySelector(selector);el.scrollIntoView({block:"center"});const r=el.getBoundingClientRect();const x=r.x+r.width/2,y=r.y+r.height/2;return{x,y,hit:el.contains(document.elementFromPoint(x,y))};}`,arguments:[{value:selector}],returnByValue:true});
   const point=result.result.value;check(point.hit,selector+' is visible and unobstructed');
   await app.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:point.x,y:point.y}]});await app.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await sleep(100);
 }
