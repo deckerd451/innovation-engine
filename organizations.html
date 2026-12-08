@@ -446,17 +446,82 @@
         min-width: 0;
       }
     }
+
+    /* ------------------------------------------------------------------
+       The app's look (2026-12-08): black canvas, cream headline, green
+       accent, system type, as on Home. Later rules on purpose: they
+       override the older look above. On phones the filters stack in two
+       columns at full width (they were squeezed to one letter each).
+       ------------------------------------------------------------------ */
+    body { background: #080808; color: #fafafa; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    *, *::before, *::after { box-sizing: border-box; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+    .organizations-page { max-width: 72rem; padding: max(1.25rem, env(safe-area-inset-top, 0px)) 1.25rem 3rem; }
+    .org-back { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; color: #b7b7b7; text-decoration: none; font-size: 15px; }
+    .org-back:hover, .org-back:focus-visible { color: #fafafa; }
+    .page-header { text-align: left; margin: .5rem 0 1.5rem; }
+    .page-header .org-eyebrow { margin: 0 0 .5rem; color: #80d6a3; font-size: 12px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+    .page-header h1 { margin: 0 0 .6rem; font-size: clamp(34px, 6vw, 56px); line-height: 1.05; letter-spacing: -.035em; font-weight: 800;
+      background: none; -webkit-background-clip: initial; background-clip: initial; -webkit-text-fill-color: #fbf6ea; color: #fbf6ea; }
+    .page-header p { margin: 0; max-width: 40rem; color: #b7b7b7; font-size: 17px; line-height: 1.5; }
+    .page-header .org-create { margin-top: 1.1rem; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 44px; padding: .6rem 1.1rem; border-radius: 999px;
+      font: inherit; font-size: 15px; font-weight: 700; text-decoration: none; cursor: pointer; transition: none; transform: none; box-shadow: none; }
+    .btn-primary { background: #80d6a3; border: 1px solid #80d6a3; color: #092418; }
+    .btn-primary:hover { background: #95e0b3; transform: none; box-shadow: none; }
+    .btn-secondary { background: #1b1b1b; border: 1px solid #4a4a4a; color: #fafafa; }
+    .btn-secondary:hover { border-color: #80d6a3; background: #1f2421; }
+    .btn:focus-visible, .view-btn:focus-visible, .filter-select:focus-visible, .search-box input:focus-visible { outline: 3px solid #80d6a3; outline-offset: 2px; }
+    .controls-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem; align-items: center; padding: 1rem; border: 1px solid #2a2a2a; border-radius: 18px;
+      background: #111; backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .search-box { grid-column: 1 / -1; min-width: 0; }
+    .search-box input { min-height: 48px; padding: .7rem 1rem; border: 1px solid #4a4a4a; border-radius: 999px; background: #1b1b1b; color: #fafafa; font: inherit; font-size: 16px; }
+    .search-box input::placeholder { color: #9a9a9a; }
+    .filters-group { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; min-width: 0; }
+    .filter-select { width: 100%; min-width: 0; min-height: 44px; padding: .55rem .6rem; border: 1px solid #4a4a4a; border-radius: 12px; background: #1b1b1b; color: #fafafa; font: inherit; font-size: 14px; }
+    .filter-select option { background: #1b1b1b; color: #fafafa; }
+    .view-toggle { display: flex; gap: .4rem; }
+    .view-btn { min-width: 44px; min-height: 44px; border: 1px solid #4a4a4a; border-radius: 12px; background: #1b1b1b; color: #b7b7b7; }
+    .view-btn:hover, .view-btn.active { background: #1f2421; border-color: #80d6a3; color: #80d6a3; }
+    .organization-card, .organization-list-item { background: #111; border: 1px solid #2a2a2a; border-radius: 18px; box-shadow: none; }
+    .organization-card:hover, .organization-list-item:hover { border-color: #3d4a41; transform: none; box-shadow: none; }
+    .org-card-header { justify-content: flex-start; }
+    .org-card-body, .org-card-footer { text-align: left; }
+    .org-card-logo, .org-list-logo { object-fit: cover; border: 1px solid #2a2a2a; background: #1b1b1b; }
+    .org-card-logo { width: 64px; height: 64px; border-radius: 16px; }
+    .org-list-logo { width: 52px; height: 52px; border-radius: 14px; flex: 0 0 auto; }
+    .org-logo-initials { display: inline-flex; align-items: center; justify-content: center; color: #80d6a3; font-weight: 800; font-size: 20px; letter-spacing: .02em; }
+    .org-card-name, .org-list-name { color: #fafafa; overflow-wrap: anywhere; }
+    .org-card-description, .org-list-description { color: #b7b7b7; overflow-wrap: anywhere; }
+    .industry-tag-sm, .size-badge { background: #1b1b1b; border: 1px solid #3a3a3a; color: #d8d8d8; border-radius: 999px; }
+    .org-card-stats, .location-text, .stat-item span { color: #a9a9a9; }
+    .stat-item strong { color: #fbf6ea; }
+    .org-card-stats i, .verified-badge-inline { color: #80d6a3; }
+    .verified-badge-small { position: static; width: auto; height: auto; margin-left: .6rem; background: none; color: #80d6a3; font-size: 18px; }
+    .org-card-name, .org-card-description { text-align: left; }
+    .org-card-tags, .org-card-stats, .org-card-footer { justify-content: flex-start; }
+    .org-card-stats { flex-wrap: wrap; gap: .35rem 1rem; }
+    .loading-spinner, .empty-state, .error-container { color: #b7b7b7; }
+    @media (max-width: 768px) {
+      .controls-bar { grid-template-columns: 1fr; }
+      .filters-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .view-toggle { justify-content: flex-start; }
+      .organization-list-item { text-align: left; align-items: flex-start; }
+      .org-list-actions { justify-content: flex-start; }
+    }
   </style>
 </head>
 <body>
   <div class="organizations-page">
     <!-- Header -->
+    <a class="org-back" href="index.html"><span aria-hidden="true">‹</span> Back to Innovation Engine</a>
     <div class="page-header">
-      <h1>Discover Organizations</h1>
-      <p>Connect with companies, nonprofits, and groups in the CharlestonHacks community</p>
-      <div style="margin-top: 1.5rem;">
-        <a href="/organization-admin.html" class="btn btn-primary">
-          <i class="fas fa-plus"></i> Create Organization
+      <p class="org-eyebrow">CharlestonHacks · Innovation Engine</p>
+      <h1>Organizations</h1>
+      <p>Companies, nonprofits and groups in the CharlestonHacks community.</p>
+      <div class="org-create">
+        <a href="organization-admin.html" class="btn btn-primary">
+          <i class="fas fa-plus" aria-hidden="true"></i> Create an organization
         </a>
       </div>
     </div>
@@ -464,12 +529,14 @@
     <!-- Controls -->
     <div class="controls-bar">
       <div class="search-box">
-        <input type="text" id="org-search-input" placeholder="Search organizations...">
+        <label class="sr-only" for="org-search-input">Search organizations</label>
+        <input type="search" id="org-search-input" placeholder="Search organizations…">
       </div>
 
       <div class="filters-group">
+        <label class="sr-only" for="org-industry-filter">Industry</label>
         <select id="org-industry-filter" class="filter-select">
-          <option value="">All Industries</option>
+          <option value="">Any industry</option>
           <option value="Technology">Technology</option>
           <option value="Healthcare">Healthcare</option>
           <option value="Finance">Finance</option>
@@ -480,8 +547,9 @@
           <option value="Manufacturing">Manufacturing</option>
         </select>
 
+        <label class="sr-only" for="org-size-filter">Size</label>
         <select id="org-size-filter" class="filter-select">
-          <option value="">All Sizes</option>
+          <option value="">Any size</option>
           <option value="startup">Startup (1-10)</option>
           <option value="small">Small (11-50)</option>
           <option value="medium">Medium (51-200)</option>
@@ -489,25 +557,27 @@
           <option value="enterprise">Enterprise (1000+)</option>
         </select>
 
+        <label class="sr-only" for="org-verified-filter">Verified</label>
         <select id="org-verified-filter" class="filter-select">
-          <option value="">All Organizations</option>
-          <option value="true">Verified Only</option>
+          <option value="">Verified or not</option>
+          <option value="true">Verified only</option>
         </select>
 
+        <label class="sr-only" for="org-sort-select">Sort by</label>
         <select id="org-sort-select" class="filter-select">
-          <option value="follower_count-desc">Most Followers</option>
-          <option value="opportunity_count-desc">Most Opportunities</option>
+          <option value="follower_count-desc">Most followed</option>
+          <option value="opportunity_count-desc">Most opportunities</option>
           <option value="name-asc">Name (A-Z)</option>
-          <option value="created_at-desc">Newest First</option>
+          <option value="created_at-desc">Newest first</option>
         </select>
       </div>
 
       <div class="view-toggle">
-        <button class="view-btn active" id="grid-view-btn">
-          <i class="fas fa-th"></i>
+        <button type="button" class="view-btn active" id="grid-view-btn" aria-label="Grid view" aria-pressed="true">
+          <i class="fas fa-th" aria-hidden="true"></i>
         </button>
-        <button class="view-btn" id="list-view-btn">
-          <i class="fas fa-list"></i>
+        <button type="button" class="view-btn" id="list-view-btn" aria-label="List view" aria-pressed="false">
+          <i class="fas fa-list" aria-hidden="true"></i>
         </button>
       </div>
     </div>

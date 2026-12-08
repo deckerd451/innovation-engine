@@ -432,7 +432,7 @@
         e.target.reset();
         // Leave the button disabled — we're navigating away momentarily,
         // so re-enabling it would just invite a redundant second create.
-        setTimeout(() => { window.location.href = '/organizations.html'; }, 2000);
+        setTimeout(() => { window.location.href = 'organizations.html'; }, 2000);
 
       } catch (error) {
         console.error('[org-admin] createOrganization() threw:', error);
@@ -471,7 +471,7 @@
 
         // Leave the button disabled — we're navigating away momentarily.
         setTimeout(() => {
-          window.location.href = '/opportunities.html';
+          window.location.href = 'opportunities.html';
         }, 2000);
       } catch (error) {
         showMessage(error.message || 'Failed to post opportunity', 'error');
