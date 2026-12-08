@@ -52,9 +52,10 @@ function inventory() {
     row('book-sorting', 'Book sorting room', 'Fixture Library Friends', ['literacy', 'volunteering'], -1, 6),
   ] };
 }
-// External knowledge pilot: the reviewed file, built by the real publish()
-// from fictional records under a signed synthetic production authorization,
-// plus a context-only record named for the platform. null = no file (404).
+// CharlestonHacks projects: rows as published_hackathon_projects() returns
+// them, built from fictional records by the real publish() under a signed
+// synthetic production authorization, plus a context-only project named for
+// the platform.
 const requireCjs = createRequire(import.meta.url);
 const EK = (rel) => requireCjs(path.join(here, 'scripts/external-knowledge', rel));
 function externalFixture() {
@@ -65,18 +66,34 @@ function externalFixture() {
   const records = [...F.UNAUTHORIZED_RECORDS.filter(r => r.kind === 'historical-project'), platform];
   return publish({ records, authorization: { ...F.SYNTHETIC_AUTHORIZATION, scope: 'production', records: Object.fromEntries(records.map(r => [r.id, { reuse: true, aiProcessing: true, fields: ['title', 'summary', 'builtWith'] }])) } });
 }
-let externalFile = null, externalHits = 0, externalDelayMs = 0;
+function externalRows(file = externalFixture()) {
+  return file.records.map((r, i) => ({
+    id: `0000000${i}-0000-4000-8000-00000000000${i}`, source_url: r.source.url, hackathon: r.source.name, submitted_at: r.facts?.submittedAt || null,
+    title: r.title, summary: r.summary, built_with: r.builtWith || [], status: i === 0 ? 'open_to_help' : 'unknown',
+    context_only: r.rights?.recommend === false, team: i === 0 ? [{ name: 'Ana Team' }] : [], can_message: i === 0,
+  }));
+}
+// In the page: published_hackathon_projects() and hackathon_team_contacts()
+// answer from window.__hp; every other call goes to the fake backend.
+const projectsFake = `(() => {
+  if (window.__hp) return true;
+  window.__hp = { rows: [], delayMs: 0, error: null, calls: 0, contacts: [], contactCalls: [] };
+  const rpc = window.supabase.rpc.bind(window.supabase);
+  // Like the real client's query builder: thenable, with no catch().
+  const thenable = (work) => ({ then: (ok, fail) => work().then(ok, fail) });
+  window.supabase.rpc = (name, args) => {
+    if (name === 'published_hackathon_projects') return thenable(async () => {
+      window.__hp.calls++;
+      if (window.__hp.delayMs) await new Promise(r => setTimeout(r, window.__hp.delayMs));
+      return window.__hp.error ? { data: null, error: window.__hp.error } : { data: JSON.parse(JSON.stringify(window.__hp.rows)), error: null };
+    });
+    if (name === 'hackathon_team_contacts') return thenable(async () => { window.__hp.contactCalls.push(args); return { data: window.__hp.contacts, error: null }; });
+    return rpc(name, args);
+  };
+  return true;
+})()`;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
-  if (url.pathname === '/data/external-knowledge.json') {
-    externalHits++;
-    const send = () => {
-      if (!externalFile) { res.writeHead(404); return res.end(); }
-      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(externalFile));
-    };
-    if (externalDelayMs) { setTimeout(send, externalDelayMs); return; }
-    return send();
-  }
   if (url.pathname.endsWith('/supabaseClient.js')) { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(stubClient); }
   if (url.pathname === '/sw.js') { res.writeHead(404); return res.end(); }
   if (url.pathname === '/data/hpe-published-opportunities.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify(inventory())); }
@@ -636,107 +653,130 @@ try {
       `${name}: closing the form gives Home back: nothing inert, and a real tap reaches Home`, JSON.stringify([closeTap, after, homeTap]));
     check((await evaluate('window.supabase.__db.projects.length')) === projectsBefore0, `${name}: no project was created`);
 
-    // External knowledge pilot (flag-gated, past CharlestonHacks projects).
-    const me = await evaluate('String(window.__fixtureProfile.id)');
+    // CharlestonHacks projects that teams published (published_hackathon_projects).
     const pastSection = () => callInPage(function () {
       const sec = document.querySelector('.dsc-overlay [data-dsc-external]');
       if (!sec) return null;
       const order = [...document.querySelectorAll('.dsc-overlay .dsc-section, .dsc-overlay .dsc-hero')].map(el => el.matches('[data-dsc-external]') ? 'external' : (el.querySelector('.dsc-h2, .dsc-hero-title')?.textContent || '').trim());
       return { text: sec.innerText.replace(/\s+/g, ' '), titles: [...sec.querySelectorAll('strong')].map(s => s.textContent), links: [...sec.querySelectorAll('a')].map(a => [a.getAttribute('href'), a.target, a.rel]), order };
     });
+    await evaluate(projectsFake);
     await evaluate(`(() => { window.__invokes = 0; const f = window.supabase.functions; if (f && typeof f.invoke === 'function' && !f.__counted) { const inv = f.invoke.bind(f); f.invoke = (...a) => { window.__invokes++; return inv(...a); }; f.__counted = true; } return true; })()`);
+    const me = await evaluate('String(window.__fixtureProfile.id)');
     const pilotQuery = 'Build flood sensors for my street';
-    // No file yet (the owner hasn't published one): nothing shown, no errors.
-    externalFile = null; externalHits = 0;
-    await evaluate(`window.DiscoverExternalKnowledge = { members: ['${me}'] }; window.__errors = []; true`);
+    const good = externalRows();
+    // Data goes into the page as one escaped string literal, parsed there.
+    const UNSAFE = { '<': '\\u003C', '>': '\\u003E', '/': '\\u002F', '\u2028': '\\u2028', '\u2029': '\\u2029' };
+    const literal = text => JSON.stringify(String(text)).replace(/[<>/\u2028\u2029]/g, ch => UNSAFE[ch]);
+    const setRows = (rows, over = {}) => evaluate(`(() => { Object.assign(window.__hp, { rows: JSON.parse(${literal(JSON.stringify(rows))}), delayMs: 0, error: null, calls: 0 }, JSON.parse(${literal(JSON.stringify(over))})); window.DiscoverExternalPilot.refresh(); return true; })()`);
+    // Nothing published yet: nothing shown, no errors.
+    await setRows([]);
+    await evaluate('window.__errors = []; true');
     o = await discover(pilotQuery); o = await toWays();
-    check(!(await pastSection()) && externalHits === 1 && (await evaluate('window.__errors.length')) === 0, `${name}: pilot on without a published file: nothing shown, no errors`);
+    check(!(await pastSection()) && (await evaluate('window.__hp.calls')) === 1 && (await evaluate('window.__errors.length')) === 0, `${name}: nothing published: nothing shown, no errors`);
     await click('[data-dsc-close]');
-    // A stalled file never holds up native results for long.
-    externalFile = externalFixture(); externalDelayMs = 10000;
+    // A failed read: nothing shown, no errors.
+    await setRows(good, { error: { message: 'permission denied' } });
+    o = await discover(pilotQuery); o = await toWays();
+    check(!(await pastSection()) && (await evaluate('window.__errors.length')) === 0, `${name}: a failed read shows nothing and raises no error`);
+    await click('[data-dsc-close]');
+    // A stalled read never holds up native results for long.
+    await setRows(good, { delayMs: 10000 });
     o = await discover(pilotQuery);
     const stalledAt = Date.now();
     await click('[data-dsc-next]');
-    await waitFor(`/Who could help|Already happening|Start it as a project/i.test(document.querySelector('.dsc-overlay .dsc-body')?.innerText || '') && !/Looking across the community/.test(document.querySelector('.dsc-overlay .dsc-body')?.innerText || '')`, 'native results despite a stalled file', 8000);
+    await waitFor(`/Who could help|Already happening|Start it as a project/i.test(document.querySelector('.dsc-overlay .dsc-body')?.innerText || '') && !/Looking across the community/.test(document.querySelector('.dsc-overlay .dsc-body')?.innerText || '')`, 'native results despite a stalled read', 8000);
     const stalledMs = Date.now() - stalledAt;
-    check(stalledMs < 6000 && !(await pastSection()), `${name}: a stalled data file doesn't hold up native results (shown in ${stalledMs} ms)`);
-    externalDelayMs = 0;
+    check(stalledMs < 6000 && !(await pastSection()), `${name}: a stalled read doesn't hold up native results (shown in ${stalledMs} ms)`);
     await click('[data-dsc-close]');
-    // Flag off: no file request, no section.
-    externalFile = externalFixture(); externalHits = 0;
-    await evaluate('window.DiscoverExternalKnowledge = undefined; true');
-    o = await discover(pilotQuery); o = await toWays();
-    const invokesOff = await evaluate('window.__invokes');
-    check(!(await pastSection()) && externalHits === 0, `${name}: pilot flag off: no past projects and the file is not requested`);
-    await click('[data-dsc-close]');
-    // Another member listed: nothing.
-    await evaluate(`window.DiscoverExternalKnowledge = { members: ['someone-else'] }; true`);
-    o = await discover(pilotQuery); o = await toWays();
-    check(!(await pastSection()) && externalHits === 0, `${name}: pilot flag for another member: nothing for this one`);
-    await click('[data-dsc-close]');
-    // This member listed: past projects appear after native results.
-    await evaluate(`window.DiscoverExternalKnowledge = { members: ['${me}'] }; window.__invokes = 0; window.localStorage.removeItem('discover-external-pilot:v1:${me}'); true`);
+    // Published projects appear after native results, from the same search.
+    await setRows(good);
+    await evaluate(`window.__invokes = 0; window.localStorage.removeItem('discover-external-pilot:v1:${me}'); true`);
+    const invokesBefore = 0;
     o = await discover(pilotQuery); o = await toWays();
     const past = await pastSection();
-    check(!!past && past.titles.includes('TideWatch') && /Past hackathon project/i.test(past.text) && /may not be active, and their makers may not be available/.test(past.text)
+    check(!!past && past.titles.includes('TideWatch') && /From CharlestonHacks projects/.test(past.text) && /Built at /.test(past.text) && /shared by their teams/.test(past.text)
       && past.links.some(([href, target, rel]) => href === 'https://devpost.com/software/tidewatch' && target === '_blank' && /noopener/.test(rel)),
-      `${name}: pilot on: a past project, labelled as past, attributed, with its Devpost link`, JSON.stringify(past));
-    check(!!past && !past.titles.includes('Innovation Engine') && !/Innovation Engine/.test(past.text), `${name}: the platform-named past submission is never shown`, JSON.stringify(past?.titles));
+      `${name}: a published project: labelled with its event, attributed, with its Devpost link`, JSON.stringify(past));
+    check(!!past && !past.titles.includes('Innovation Engine') && !/Innovation Engine/.test(past.text), `${name}: the context-only project is never shown`, JSON.stringify(past?.titles));
+    const photos = await callInPage(function () {
+      return [...document.querySelectorAll('.dsc-overlay .dsc-past > .xp-art')].map(a => ({ caption: a.querySelector('figcaption')?.textContent || '', alt: a.querySelector('img')?.getAttribute('alt'),
+        people: window.EditorialPhotos?.PHOTOS.find(p => p.id === a.dataset.xpPhoto)?.people }));
+    });
+    check(photos.every(p => /^Illustrative photo, not of this project · /.test(p.caption) && p.alt === '' && p.people === false), `${name}: any photo on a project card is people-free and labelled "not of this project"`, JSON.stringify(photos));
     const ext = past?.order.indexOf('external') ?? -1;
     check(ext > 0 && past.order.slice(0, ext).some(t => /Who could help|Already happening|Build on|Start it as a project/i.test(t)), `${name}: native results come first`, JSON.stringify(past?.order));
-    check((await evaluate('window.__invokes')) === invokesOff, `${name}: the pilot adds no Gemini request`, `${await evaluate('window.__invokes')} vs ${invokesOff}`);
+    check((await evaluate('window.__invokes')) === invokesBefore, `${name}: projects add no Gemini request`, `${await evaluate('window.__invokes')}`);
+    const tideIndex = good.findIndex(r => r.title === 'TideWatch');
+    const tideText = await callInPage(function () { return [...document.querySelectorAll('.dsc-overlay [data-dsc-past]')].find(li => li.querySelector('strong').textContent === 'TideWatch')?.innerText || ''; });
+    const tideAsk = await callInPage(function () { return !![...document.querySelectorAll('.dsc-overlay [data-dsc-past]')].find(li => li.querySelector('strong').textContent === 'TideWatch')?.querySelector('[data-dsc-ask-team]'); });
+    check(tideIndex === 0 ? (/Open to help · Team: Ana Team/.test(tideText) && tideAsk) : (/Status not given/.test(tideText) && !/Team:/.test(tideText) && !tideAsk),
+      `${name}: status, names and Ask the team only as the team chose`, tideText.replace(/\n/g, ' / '));
     await callInPage(function () { document.querySelector('.dsc-overlay [data-dsc-past] [data-dsc-past-feedback="useful"]').click(); return true; });
-    const report = await evaluate('JSON.stringify(window.DiscoverExternalPilot.report())');
-    const rep = JSON.parse(report);
+    const rep = JSON.parse(await evaluate('JSON.stringify(window.DiscoverExternalPilot.report())'));
     check(rep.searches === 1 && rep.shown >= 1 && rep.useful === 1 && rep.geminiRequestsAdded === 0 && Number.isFinite(rep.medianLatencyMs) && rep.log[0].text === pilotQuery,
-      `${name}: monitoring on this device: what was shown, latency and feedback`, report.slice(0, 300));
+      `${name}: monitoring on this device: what was shown, latency and feedback`, JSON.stringify(rep).slice(0, 300));
     await click('[data-dsc-close]');
-    // A crafted or malformed data file: nothing unsafe renders, only canonical Devpost links.
-    const good = externalFixture();
-    const tide = good.records.find(r => r.title === 'TideWatch');
-    const evil = (over) => ({ ...tide, id: 'evil-' + Math.random().toString(36).slice(2), ...over });
-    externalFile = { ...good, records: [
-      ...good.records.filter(r => r.title !== 'TideWatch'),
-      evil({ title: 'TideWatch <img src=x onerror="window.__pwned=1">', summary: 'Flood sensors <script>window.__pwned=2</script> on every street' }),
-      evil({ title: 'Flood sensors evil link', source: { ...tide.source, url: 'javascript:window.__pwned=3' } }),
-      evil({ title: 'Flood sensors other host', source: { ...tide.source, url: 'https://evil.example/software/tidewatch' } }),
-      evil({ title: 'Flood sensors no rights', rights: { recommend: true } }),
-      evil({ title: 'Flood sensors malformed', builtWith: 'not-an-array', summary: ['x'] }),
-    ] };
-    await evaluate('window.DiscoverExternalPilot.refresh(); window.__pwned = 0; window.__errors = []; true');
+    // Ask the team: names only on request; one contact opens Inbox with an editable first message; several offer a choice.
+    const asker = good.map((r, i) => ({ ...r, can_message: r.title === 'TideWatch', team: r.title === 'TideWatch' ? [{ name: 'Ana Team' }] : [], status: r.title === 'TideWatch' ? 'open_to_help' : 'unknown' }));
+    await setRows(asker);
+    await evaluate(`window.__hp.contacts = [{ member_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', name: 'Ben Team' }, { member_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', name: 'Cy <b>Team</b>' }]; window.__hp.contactCalls = []; true`);
+    o = await discover(pilotQuery); o = await toWays();
+    check((await evaluate('window.__hp.contactCalls.length')) === 0, `${name}: who allows messages is not asked for until Ask the team is pressed`);
+    await callInPage(function () { [...document.querySelectorAll('.dsc-overlay [data-dsc-past]')].find(li => li.querySelector('strong').textContent === 'TideWatch').querySelector('[data-dsc-ask-team]').click(); return true; });
+    await waitFor(`document.querySelectorAll('.dsc-overlay [data-dsc-ask-one]').length === 2`, 'contact choice', 5000);
+    const choice = await callInPage(function () { const b = [...document.querySelectorAll('.dsc-overlay [data-dsc-ask-one]')]; return { labels: b.map(x => x.textContent), focused: document.activeElement === b[0], markup: !!document.querySelector('.dsc-overlay [data-dsc-ask-choices] b') }; });
+    check(choice.labels.join('|') === 'Ask Ben Team|Ask Cy <b>Team</b>' && choice.focused && !choice.markup, `${name}: several contacts: a choice, names as text, first focused`, JSON.stringify(choice));
+    await evaluate(`(() => { window.__startedWith = null; window.MessagingModule = window.MessagingModule || {}; window.__realStart = window.MessagingModule.startConversationWith; window.__realState = window.MessagingModule.getState;
+      window.MessagingModule.startConversationWith = async (id) => { window.__startedWith = id;
+        if (window.__failOpen) return null;
+        const panel = document.querySelector('#messages-modal #chat-panel') || (() => { const p = document.createElement('div'); p.id = 'chat-panel'; document.querySelector('#messages-modal .modal-content').append(p); return p; })();
+        const box = document.createElement('textarea'); box.className = 'message-input'; box.id = 'zz-test-message'; panel.append(box);
+        window.MessagingModule.getState = () => ({ activeConversation: { id: 'conv-' + id } });
+        return 'conv-' + id; }; return true; })()`);
+    await callInPage(function () { document.querySelector('.dsc-overlay [data-dsc-ask-one="0"]').click(); return true; });
+    await waitFor(`window.__startedWith === 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' && document.body.dataset.destination === 'inbox'`, 'conversation opened', 5000);
+    await waitFor(`document.getElementById('zz-test-message')?.value`, 'first message', 5000);
+    const draft = await evaluate(`({ value: document.getElementById('zz-test-message').value, focused: document.activeElement.id === 'zz-test-message' })`);
+    check(/^Hi Ben, I found TideWatch in Discover\. I'm working on: “Build flood sensors for my street”\./.test(draft.value) && draft.focused,
+      `${name}: Ask opens Inbox with the chosen team member and an editable first message, not sent`, JSON.stringify(draft));
+    await evaluate(`document.getElementById('zz-test-message')?.remove(); true`);
+    // Opening that conversation fails: nothing goes into another conversation's box.
+    await evaluate(`(() => { window.AppNav.go('home'); window.__failOpen = true; window.MessagingModule.getState = () => ({ activeConversation: { id: 'conv-other' } });
+      const p = document.querySelector('#messages-modal #chat-panel'); const other = document.createElement('textarea'); other.className = 'message-input'; other.id = 'zz-other'; p.append(other); return true; })()`);
+    o = await discover(pilotQuery); o = await toWays();
+    await callInPage(function () { [...document.querySelectorAll('.dsc-overlay [data-dsc-past]')].find(li => li.querySelector('strong').textContent === 'TideWatch').querySelector('[data-dsc-ask-team]').click(); return true; });
+    await waitFor(`document.querySelectorAll('.dsc-overlay [data-dsc-ask-one]').length === 2`, 'contact choice again', 5000);
+    await callInPage(function () { document.querySelector('.dsc-overlay [data-dsc-ask-one="1"]').click(); return true; });
+    await waitFor(`window.__startedWith === 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'`, 'failed open', 5000);
+    await sleep(800);
+    check((await evaluate(`document.getElementById('zz-other').value`)) === '', `${name}: when the conversation fails to open, no draft goes into another conversation`);
+    await evaluate(`(() => { document.getElementById('zz-other')?.remove(); window.__failOpen = false; return true; })()`);
+    await evaluate(`(() => { if (window.__realStart) window.MessagingModule.startConversationWith = window.__realStart; if (window.__realState) window.MessagingModule.getState = window.__realState; window.AppNav.go('home'); return true; })()`);
+    // A crafted response: text escaped, only canonical Devpost links, malformed rows dropped.
+    const tide = good.find(r => r.title === 'TideWatch');
+    const evil = (over) => ({ ...tide, id: 'eeeeeeee-0000-4000-8000-' + Math.random().toString(16).slice(2, 14).padEnd(12, '0'), ...over });
+    await setRows([...good.filter(r => r.title !== 'TideWatch'),
+      evil({ title: 'TideWatch <img src=x onerror="window.__pwned=1">', summary: 'Flood sensors <script>window.__pwned=2</script> on every street', team: [{ name: 'Ana <img src=x onerror="window.__pwned=4">' }] }),
+      evil({ title: 'Flood sensors evil link', source_url: 'javascript:window.__pwned=3' }),
+      evil({ title: 'Flood sensors other host', source_url: 'https://evil.example/software/tidewatch' }),
+      evil({ title: 'Flood sensors malformed', built_with: 'not-an-array', summary: ['x'] }),
+    ]);
+    await evaluate('window.__pwned = 0; window.__errors = []; true');
     o = await discover(pilotQuery); o = await toWays();
     const adv = await pastSection();
     check(!!adv && (await evaluate('window.__pwned')) === 0 && (await evaluate("document.querySelectorAll('.dsc-overlay [data-dsc-external] img, .dsc-overlay [data-dsc-external] script').length")) === 0
       && adv.titles.some(t => t.includes('<img')) && adv.links.every(([href]) => /^https:\/\/(devpost\.com\/software|innovation-engine\.devpost\.com\/submissions)\//.test(href))
-      && !/evil link|other host|no rights|malformed/.test(adv.text) && (await evaluate('window.__errors.length')) === 0,
-      `${name}: a crafted data file: text escaped, no script runs, only canonical Devpost links, unauthorized or malformed records dropped`, JSON.stringify(adv));
+      && !/evil link|other host|malformed/.test(adv.text) && (await evaluate('window.__errors.length')) === 0,
+      `${name}: a crafted response: text escaped, no script runs, only canonical Devpost links, malformed rows dropped`, JSON.stringify(adv));
     await click('[data-dsc-close]');
-    externalFile = good; await evaluate('window.DiscoverExternalPilot.refresh()');
+    await setRows(good);
     // Unrelated idea: abstains (no section), still logged.
     const searchesBefore = JSON.parse(await evaluate('JSON.stringify(window.DiscoverExternalPilot.report())')).searches;
     o = await discover('Write a fantasy novel'); o = await toWays();
-    check(!(await pastSection()) && JSON.parse(await evaluate('JSON.stringify(window.DiscoverExternalPilot.report())')).searches === searchesBefore + 1, `${name}: an unrelated idea shows no past projects`);
+    check(!(await pastSection()) && JSON.parse(await evaluate('JSON.stringify(window.DiscoverExternalPilot.report())')).searches === searchesBefore + 1, `${name}: an unrelated idea shows no projects`);
     await click('[data-dsc-close]');
-    // Editorial presentation (0.3.4) with the published file: each past
-    // project is an image-led card whose photo is labelled illustrative.
-    externalFile = JSON.parse(fs.readFileSync(path.join(root, 'data/external-knowledge.json'), 'utf8'));
-    await evaluate(`window.DiscoverExternalPilot.refresh(); window.ExperiencePresentationV033 = { members: ['${me}'] }; window.ExperiencePresentation?.apply(); true`);
-    o = await discover('Coordinate disaster relief supplies and emergency messages after a hurricane'); o = await toWays();
-    await waitFor(`document.querySelector('.dsc-overlay .dsc-past > .xp-art img')`, 'past-project photos', 5000).catch(() => {});
-    const editorial = await callInPage(function () {
-      const items = [...document.querySelectorAll('.dsc-overlay .dsc-past')];
-      return { items: items.length, titles: items.map(i => i.querySelector('strong')?.textContent),
-        labelled: items.filter(i => /^Illustrative photo, not of this (project|organization|opportunity) · /.test(i.querySelector(':scope > .xp-art figcaption')?.textContent || '') && i.querySelector(':scope > .xp-art img')?.getAttribute('alt') === ''
-          && window.EditorialPhotos.PHOTOS.find(p => p.id === i.querySelector(':scope > .xp-art').dataset.xpPhoto)?.people === false).length };
-    });
-    check(editorial.items >= 1 && editorial.labelled === editorial.items, `${name}: with the presentation, past projects are image cards with people-free photos labelled "not of this …"`, JSON.stringify(editorial));
-    await callInPage(function () { document.querySelector('.dsc-overlay [data-dsc-external]')?.scrollIntoView({ block: 'start' }); return true; });
-    await sleep(600);
-    await shot(`${name}-editorial-past-projects`);
-    await evaluate(`window.ExperiencePresentationV033 = { members: [] }; window.ExperiencePresentation?.apply(); true`);
-    await click('[data-dsc-close]');
-    externalFile = good; await evaluate('window.DiscoverExternalPilot.refresh()');
-    await evaluate('window.DiscoverExternalKnowledge = undefined; true');
+    await setRows([]);
     // The app keeps the form's fields when it closes; clear them for the next run.
     await evaluate(`(() => { ['project-name','project-description','project-skills'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); const i = document.querySelector('${rootSel()} #home-idea-input'); if (i) i.value = ''; document.activeElement?.blur?.(); return true; })()`);
 

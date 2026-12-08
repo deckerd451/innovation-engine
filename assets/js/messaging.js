@@ -1380,9 +1380,10 @@ const MessagingModule = (function () {
     if (conversation) await selectConversation(conversation);
   }
 
+  // Returns the conversation's id, or null when it could not be opened.
   async function startConversationWith(userIdOrCommunityId) {
     hideNewMessageModal();
-    await startConversation(userIdOrCommunityId);
+    return await startConversation(userIdOrCommunityId);
   }
 
   function showNewMessageModal() {

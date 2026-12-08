@@ -803,44 +803,52 @@
     };
   }
 
-  // ------------------------------------------------------------ external knowledge (pilot)
+  // ------------------------------------------------------------ CharlestonHacks projects
   //
-  // Past CharlestonHacks projects from the reviewed, owner-authorized file
-  // data/external-knowledge.json, matched by the shared ExternalKnowledge
-  // module (assets/js/external-knowledge.js). Only for members listed in the
-  // DiscoverExternalKnowledge flag. It adds no Gemini request: it reuses the
-  // concepts this Discover search already has. Native results come first and
-  // are unchanged; context-only records are never shown. Monitoring stays on
-  // this device: window.DiscoverExternalPilot.report().
+  // Projects from CharlestonHacks' own hackathons that a team member claimed
+  // and chose to publish (published_hackathon_projects, 20261208). Matched by
+  // the shared ExternalKnowledge module (assets/js/external-knowledge.js) on
+  // the member's own words and the concepts this Discover search already has:
+  // no added Gemini request. Native results come first and are unchanged;
+  // context-only projects are never shown. Team names appear only where each
+  // person chose to show theirs; "Ask the team" only when someone allows
+  // messages, and who that is is asked for only when the member presses it.
+  // Useful / Not relevant stays on this device: window.DiscoverExternalPilot.report().
   const PILOT_KEY = (id) => `discover-external-pilot:v1:${id}`;
   function externalEnabled() {
-    const flag = window.DiscoverExternalKnowledge;
-    const me = profile()?.id;
-    return !!(flag && Array.isArray(flag.members) && me && flag.members.map(String).includes(String(me)) && typeof window.ExternalKnowledge?.retrieve === 'function');
+    return !!(profile()?.id && typeof window.ExternalKnowledge?.retrieve === 'function' && typeof window.supabase?.rpc === 'function');
   }
   let externalCache = null;
   const EXTERNAL_TIMEOUT_MS = 2500;
+  const PROJECT_STATUS = { active: 'Still going', open_to_help: 'Open to help', done: 'Done' };
+  const eventName = (name) => String(name || '').replace(/\s*\(CharlestonHacks\)\s*$/, '').trim();
   async function loadExternal() {
-    if (externalCache && Date.now() - externalCache.at < 300000) return externalCache.records;
+    const me = profile()?.id;
+    if (externalCache && externalCache.me === me && Date.now() - externalCache.at < 300000) return externalCache.records;
     let records = [];
     try {
-      // Optional data: never allowed to hold up Discover for long.
-      const controller = typeof AbortController === 'function' ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), EXTERNAL_TIMEOUT_MS) : null;
-      const response = await fetch('./data/external-knowledge.json', { credentials: 'omit', cache: 'no-store', signal: controller?.signal });
-      if (response.ok) {
-        // The time limit covers the body too, so a late answer is never logged.
-        const file = await response.json().finally(() => clearTimeout(timer));
-        const canonical = window.ExternalKnowledge.canonicalDevpostUrl;
-        records = file?.schemaVersion === 1 && Array.isArray(file.records)
-          ? file.records.filter(r => r && r.kind === 'historical-project' && r.rights?.reuse === true && typeof r.id === 'string' && typeof r.title === 'string' && r.title
-            && (r.summary == null || typeof r.summary === 'string') && (r.builtWith == null || Array.isArray(r.builtWith))
-            && typeof r.source?.url === 'string' && canonical(r.source.url) === r.source.url)
-          : [];
-      }
-      else clearTimeout(timer);
-      // Only a successful read is cached: a missing file is retried next search.
-      if (response.ok) externalCache = { at: Date.now(), records };
+      // Optional data: never allowed to hold up Discover for long. (The query
+      // builder is thenable; Promise.resolve makes it a real Promise.)
+      const answer = await Promise.race([
+        Promise.resolve(window.supabase.rpc('published_hackathon_projects', {})),
+        new Promise(resolve => setTimeout(() => resolve({ timedOut: true }), EXTERNAL_TIMEOUT_MS)),
+      ]);
+      if (answer?.timedOut || answer?.error || !Array.isArray(answer?.data)) return [];
+      const canonical = window.ExternalKnowledge.canonicalDevpostUrl;
+      records = answer.data.filter(row => row && typeof row.id === 'string' && typeof row.title === 'string' && row.title
+          && (row.summary == null || typeof row.summary === 'string') && (row.built_with == null || Array.isArray(row.built_with))
+          && typeof row.source_url === 'string' && canonical(row.source_url) === row.source_url)
+        .map(row => ({
+          id: `hackathon:${row.id}`, projectId: row.id, kind: 'historical-project', label: `Built at ${eventName(row.hackathon) || 'a CharlestonHacks hackathon'}`,
+          title: row.title, summary: row.summary || '', builtWith: (row.built_with || []).filter(t => typeof t === 'string'),
+          source: { name: row.hackathon || 'CharlestonHacks', url: row.source_url }, facts: { submittedAt: row.submitted_at || null },
+          rights: { reuse: true, recommend: row.context_only !== true },
+          status: PROJECT_STATUS[row.status] || 'Status not given',
+          team: (Array.isArray(row.team) ? row.team : []).map(t => t && typeof t.name === 'string' ? t.name : '').filter(Boolean),
+          canMessage: row.can_message === true,
+        }));
+      // Only a successful read is cached.
+      externalCache = { at: Date.now(), me, records };
     } catch (_) { records = []; }
     return records;
   }
@@ -858,6 +866,12 @@
     const concepts = ai ? aiConcepts(ai) : [];
     const result = window.ExternalKnowledge.retrieve(session.reflection.text, {
       records, queryConcepts: concepts, nativeProjects: session.data?.projects || [], now: Date.now(),
+    });
+    // Carry the team's own fields (status, names, messaging) onto each result.
+    const byId = new Map(records.map(r => [r.id, r]));
+    result.results = result.results.map(item => {
+      const record = byId.get(item.id);
+      return record ? { ...item, projectId: record.projectId, status: record.status, team: record.team, canMessage: record.canMessage } : item;
     });
     const latencyMs = Math.round(performance.now() - started);
     const entry = {
@@ -877,7 +891,7 @@
     writePilot(rows);
   }
   window.DiscoverExternalPilot = Object.freeze({
-    // Forget the cached data file, so the next search re-reads it (e.g. after a rollback).
+    // Forget the cached projects, so the next search reads them again.
     refresh() { externalCache = null; return true; },
     // Searches, what was shown and why, latency, and your feedback (this device only).
     report() {
@@ -904,26 +918,66 @@
   function externalHTML(external) {
     if (!external || !external.results.length) return '';
     return `<section class="dsc-section" aria-labelledby="dsc-past-title" data-dsc-external>
-      <h2 class="dsc-h2" id="dsc-past-title">From past CharlestonHacks projects</h2>
-      <p class="dsc-note">Earlier hackathon work related to this. They’re past projects: they may not be active, and their makers may not be available.</p>
+      <h2 class="dsc-h2" id="dsc-past-title">From CharlestonHacks projects</h2>
+      <p class="dsc-note">Built at CharlestonHacks hackathons and shared by their teams. Check where each stands before you reach out.</p>
       <ul class="dsc-orgs">${external.results.map((item, index) => `<li class="dsc-org dsc-past" data-dsc-past="${index}">
         <span class="dsc-kind">${esc(item.label)}</span><strong>${esc(item.title)}</strong>
         ${item.summary ? `<span class="dsc-why-from">${esc(item.summary.length > 180 ? `${item.summary.slice(0, 180).replace(/\s+\S*$/, '')}…` : item.summary)}</span>` : ''}
+        <p class="dsc-fine dsc-past-status">${esc(item.status || 'Status not given')}${item.team?.length ? ` · Team: ${item.team.map(esc).join(', ')}` : ''}</p>
         ${item.why.length ? `<ul class="dsc-why" aria-label="Why this fits">${item.why.map(w => `<li>${esc(w.text)}</li>`).join('')}</ul>` : ''}
-        <p class="dsc-fine">Source: ${esc(item.source)} · <a class="dsc-link" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">View on Devpost</a></p>
+        <div class="dsc-actions">${item.canMessage ? '<button type="button" class="dsc-primary" data-dsc-ask-team>Ask the team</button>' : ''}
+          <a class="dsc-link" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">View on Devpost</a></div>
+        <div data-dsc-ask-choices></div>
         <div class="dsc-past-feedback" role="group" aria-label="Was this useful?"><button type="button" class="dsc-link" data-dsc-past-feedback="useful">Useful</button><button type="button" class="dsc-link" data-dsc-past-feedback="not-relevant">Not relevant</button></div>
         <p class="dsc-result" role="status"></p>
       </li>`).join('')}</ul>
     </section>`;
   }
+  // Opens a conversation in Inbox with one team member who allows messages,
+  // with a first message the member can change or delete before sending.
+  function messageTeamMember(contact, item, idea) {
+    close();
+    window.AppNav?.go?.('inbox');
+    setTimeout(async () => {
+      let opened = null;
+      try { opened = await window.MessagingModule?.startConversationWith?.(contact.member_id); } catch (_) { return; }
+      // Only into the conversation that just opened with this person: never
+      // into another conversation's box if opening this one failed.
+      const active = window.MessagingModule?.getState?.()?.activeConversation?.id;
+      if (!opened || active !== opened) return;
+      const input = document.querySelector('#messages-modal #chat-panel .message-input');
+      if (input && !input.value.trim()) {
+        input.value = `Hi ${contact.name ? contact.name.split(/\s+/)[0] : 'there'}, I found ${item.title} in Discover. I'm working on: “${String(idea).slice(0, 200)}”. Would you be open to talking about it?`;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+      }
+    }, 300);
+  }
   function bindExternal(panel, external) {
     panel.querySelectorAll('[data-dsc-past]').forEach(row => {
       const item = external.results[Number(row.dataset.dscPast)];
+      const result = row.querySelector('.dsc-result');
       row.querySelectorAll('[data-dsc-past-feedback]').forEach(button => button.addEventListener('click', () => {
         pilotFeedback(external.logAt, item.id, button.dataset.dscPastFeedback);
         row.querySelectorAll('[data-dsc-past-feedback]').forEach(b => b.setAttribute('aria-pressed', String(b === button)));
-        row.querySelector('.dsc-result').textContent = 'Thanks, noted on this device.';
+        result.textContent = 'Thanks, noted on this device.';
       }));
+      const ask = row.querySelector('[data-dsc-ask-team]');
+      ask?.addEventListener('click', async () => {
+        ask.disabled = true;
+        const idea = session.reflection.text;
+        // The client's query builder is thenable, not a full Promise: await it.
+        let data = null, error = null;
+        try { ({ data, error } = await window.supabase.rpc('hackathon_team_contacts', { p_project: item.projectId })); } catch (failure) { error = failure || true; }
+        ask.disabled = false;
+        const contacts = Array.isArray(data) ? data.filter(c => c && c.member_id) : [];
+        if (error || !contacts.length) { result.textContent = 'No one on this team can be messaged right now. Try the Devpost page.'; return; }
+        if (contacts.length === 1) { messageTeamMember(contacts[0], item, idea); return; }
+        const choices = row.querySelector('[data-dsc-ask-choices]');
+        choices.innerHTML = `<p class="dsc-fine">Who would you like to ask?</p><div class="dsc-actions">${contacts.map((c, i) => `<button type="button" class="dsc-secondary" data-dsc-ask-one="${i}">Ask ${esc(c.name || 'a team member')}</button>`).join('')}</div>`;
+        choices.querySelectorAll('[data-dsc-ask-one]').forEach(b => b.addEventListener('click', () => messageTeamMember(contacts[Number(b.dataset.dscAskOne)], item, idea)));
+        choices.querySelector('button')?.focus();
+      });
     });
   }
 
