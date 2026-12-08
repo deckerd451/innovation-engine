@@ -61,9 +61,14 @@ const fake = `(() => {
   return true;
 })()`;
 
-const card = title => `[...document.querySelectorAll('.admin-hp-project')].find(li => li.querySelector('h3').textContent === ${JSON.stringify(title)})`;
-const press = async (title, label) => run(`(() => { const b = [...${card(title)}.querySelectorAll('button')].find(b => b.textContent === ${JSON.stringify(label)}); if (!b) return false; b.click(); return true; })()`);
-const calls = name => run(`window.__hp.calls.filter(c => c.name === ${JSON.stringify(name)}).length`);
+// A string as a JavaScript literal for page code, with the characters that
+// could end the literal or a script escaped.
+const UNSAFE = { '<': '\\u003C', '>': '\\u003E', '/': '\\u002F', '\u2028': '\\u2028', '\u2029': '\\u2029' };
+const literal = text => JSON.stringify(String(text)).replace(/[<>/\u2028\u2029]/g, ch => UNSAFE[ch]);
+const card = title => `[...document.querySelectorAll('.admin-hp-project')].find(li => li.querySelector('h3').textContent === ${literal(title)})`;
+const press = async (title, label) => run(`(() => { const b = [...${card(title)}.querySelectorAll('button')].find(b => b.textContent === ${literal(label)}); if (!b) return false; b.click(); return true; })()`);
+const calls = name => run(`window.__hp.calls.filter(c => c.name === ${literal(name)}).length`);
+const made = `document.querySelector('.admin-hp > .admin-hp-made')`;
 
 try {
   for (const [width, layout] of [[1280, 'desktop'], [390, 'phone']]) {
@@ -89,15 +94,28 @@ try {
 
     // Make a link for a project that has none: shown once, code in the fragment.
     await press('DisasterMaps', 'Make claim link');
-    await wait(`${card('DisasterMaps')}.querySelector('.admin-hp-url')`, 'new link');
-    const url = await run(`${card('DisasterMaps')}.querySelector('.admin-hp-url').value`);
+    await wait(`${made}.querySelector('.admin-hp-url')`, 'new link');
+    const url = await run(`${made}.querySelector('.admin-hp-url').value`);
     const code = await run('window.__hp.lastCode');
     check(new URL(url).hash === `#claim=${code}` && !new URL(url).search, `${layout}: the claim link carries the code in the fragment only (${url})`);
-    check(await run(`document.activeElement === ${card('DisasterMaps')}.querySelector('.admin-hp-url') && /shown only once/.test(${card('DisasterMaps')}.innerText)`),
-      `${layout}: the new link is focused and says it is shown only once`);
-    check(await run(`${card('DisasterMaps')}.querySelector('.admin-hp-made button').textContent === 'Copy link'`), `${layout}: Copy link is offered`);
-    await run(`document.querySelector('.admin-hp-summary') && true`);
-    check(await run(`[...document.querySelectorAll('.admin-hp-summary strong')].map(s => s.textContent).join()`) === '3,1,1,2', `${layout}: active links count updates`);
+    check(await run(`document.activeElement === ${made}.querySelector('.admin-hp-url') && /shown only once/.test(${made}.innerText) && /DisasterMaps/.test(${made}.innerText)`),
+      `${layout}: the new link names its project, is focused and says it is shown only once`);
+    check(await run(`[...${made}.querySelectorAll('button')].map(b => b.textContent).join() === 'Copy link,Done, I copied it'`), `${layout}: Copy link is offered`);
+    await wait(`[...document.querySelectorAll('.admin-hp-summary strong')].map(s => s.textContent).join() === '3,1,1,2'`, 'summary');
+    check(await run(`!!${made}.querySelector('.admin-hp-url')`), `${layout}: active links count updates and the new link stays`);
+    await run(`[...${made}.querySelectorAll('button')].find(b => b.textContent === 'Done, I copied it').click(); true`);
+    check(await run(`!${made}.children.length && document.activeElement.closest('.admin-hp-project')`), `${layout}: Done closes the link and keeps focus in the list`);
+
+    // A failed refresh right after making a link never loses the link.
+    await run(`window.__hp.refuse = 'admin_hackathon_projects'; true`);
+    await press('Innovation Engine', 'Make a new link');
+    await wait(`/could not load/.test(document.querySelector('.admin-hp .admin-hub-status').textContent)`, 'refresh failure');
+    check(await run(`${made}.querySelector('.admin-hp-url')?.value.includes('#claim=')`), `${layout}: a failed refresh keeps the new link on screen`);
+    await run(`window.__hp.refuse = null; [...${made}.querySelectorAll('button')].find(b => b.textContent === 'Done, I copied it').click(); document.querySelector('[data-tab=community]') && true`);
+    await run(`document.querySelector('.admin-hp-back').click(); true`);
+    await wait(`[...document.querySelectorAll('.admin-hub-action')].some(b => b.textContent.includes('CharlestonHacks projects'))`, 'Community again');
+    await run(`[...document.querySelectorAll('.admin-hub-action')].find(b => b.textContent.includes('CharlestonHacks projects')).click(); true`);
+    await wait(`document.querySelectorAll('.admin-hp-project').length === 3`, 'projects again');
 
     // Replacing an active link asks first; Cancel changes nothing.
     const before = await calls('admin_create_hackathon_claim_code');
@@ -112,7 +130,7 @@ try {
     await press('Second Seating', 'Confirm: revoke this link');
     await wait(`/Claim link revoked/.test(${card('Second Seating')}.innerText)`, 'revoked');
     check(await run(`/revoked/.test(document.querySelector('.admin-hp .admin-hub-status').textContent)`), `${layout}: revoking is confirmed and announced`);
-    check(!(await run(`${card('DisasterMaps')}.querySelector('.admin-hp-url')`)), `${layout}: after a refresh the earlier link is not shown again`);
+    check(!(await run(`document.querySelector('.admin-hp-url')`)), `${layout}: after a refresh no earlier link is shown again`);
 
     // Remove one claim; then unpublish.
     await press('Second Seating', 'Remove claim');
@@ -130,6 +148,7 @@ try {
     // A refusal is reported.
     await run(`window.__hp.refuse = 'admin_create_hackathon_claim_code'; true`);
     await press('Innovation Engine', 'Make a new link');
+    await press('Innovation Engine', 'Confirm: the current link stops working');
     await wait(`/could not be made: Admins only/.test(document.querySelector('.admin-hp .admin-hub-status').textContent)`, 'refusal');
     check(true, `${layout}: a server refusal is reported`);
     await run(`window.__hp.refuse = null; true`);

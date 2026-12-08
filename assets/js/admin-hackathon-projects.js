@@ -70,6 +70,7 @@ export async function renderHackathonProjects(container, { navigate } = {}) {
       <p class="admin-hub-lede">A project appears in Discover only after a team member opens its claim link, signs in and chooses to publish it.
       Each person decides whether their name is shown and whether people can message them. You can unpublish a project or remove a wrong claim; only a team member can publish.</p></div></header>
     <p class="admin-hub-status" role="status" aria-live="polite"></p>
+    <div class="admin-hp-made" aria-live="polite"></div>
     <div class="admin-hub-metrics admin-hp-summary"></div>
     <ul class="admin-hp-list" aria-label="Projects"></ul>`;
   const back = button('‹ Community', 'admin-hp-back');
@@ -78,6 +79,9 @@ export async function renderHackathonProjects(container, { navigate } = {}) {
   const status = root.querySelector('.admin-hub-status');
   const summary = root.querySelector('.admin-hp-summary');
   const list = root.querySelector('.admin-hp-list');
+  // A new claim link is shown here, outside the list, so a failed refresh
+  // can never lose it: it stays until the owner closes it.
+  const made = root.querySelector('.admin-hp-made');
   const rpc = (name, args) => window.supabase.rpc(name, args);
   const say = text => { status.textContent = text; };
 
@@ -123,16 +127,11 @@ export async function renderHackathonProjects(container, { navigate } = {}) {
     }[p.code_state] || 'Claim link state unknown.';
     linkBox.append(node('p', codeLine));
     const actions = node('div', undefined, 'admin-hp-actions');
-    const made = node('div', undefined, 'admin-hp-made');
-    made.setAttribute('aria-live', 'polite');
     const create = async () => {
       const { data, error } = await rpc('admin_create_hackathon_claim_code', { p_project: p.id });
       const row = Array.isArray(data) ? data[0] : data;
       if (error || !row?.code) { say(`The claim link could not be made: ${error?.message || 'try again'}.`); return; }
-      await load(false);
-      // load() rebuilt the list: show the new link in the rebuilt item.
-      const fresh = list.querySelector(`[data-project-id="${CSS.escape(p.id)}"] .admin-hp-made`);
-      if (!fresh) return;
+      // Show the link first; the list refresh comes after and cannot hide it.
       const url = claimLink(row.code);
       const field = node('input');
       field.type = 'text'; field.readOnly = true; field.value = url;
@@ -140,11 +139,18 @@ export async function renderHackathonProjects(container, { navigate } = {}) {
       field.className = 'admin-hp-url';
       const copyButton = button('Copy link');
       copyButton.onclick = () => copy(url, copyButton);
-      fresh.replaceChildren(
-        node('p', `New claim link for ${p.title}, valid until ${day(row.expires_at)}. Copy it now: it is shown only once. Code: ${row.code}`),
-        field, copyButton);
+      const close = button('Done, I copied it');
+      close.onclick = () => { made.replaceChildren(); list.querySelector('.admin-hp-project button')?.focus(); };
+      const actionsRow = node('div', undefined, 'admin-hp-actions');
+      actionsRow.append(copyButton, close);
+      made.dataset.projectId = p.id;
+      made.replaceChildren(
+        node('h3', `New claim link: ${p.title}`),
+        node('p', `Valid until ${day(row.expires_at)}. Copy it now: it is shown only once. Code: ${row.code}`),
+        field, actionsRow);
       field.focus(); field.select();
       say(`Claim link made for ${p.title}.`);
+      await load(false);
     };
     if (p.code_state === 'active') {
       confirming(actions, 'Make a new link', 'Confirm: the current link stops working', create);
@@ -159,7 +165,7 @@ export async function renderHackathonProjects(container, { navigate } = {}) {
       confirming(actions, 'Unpublish', 'Confirm: hide it from Discover', () =>
         act(rpc('admin_unpublish_hackathon_project', { p_project: p.id }), `${p.title} unpublished.`));
     }
-    linkBox.append(actions, made);
+    linkBox.append(actions);
     item.append(linkBox);
 
     // Claimers.
