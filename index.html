@@ -65,7 +65,7 @@
 <link rel="stylesheet" href="assets/css/admin-panel.css?v=guided-campaigns-20261121-hackathon" />
 
 <!-- Login styles (must be last to override others) -->
-<link rel="stylesheet" href="assets/css/login/login.css?v=front-door-20261208" />
+<link rel="stylesheet" href="assets/css/login/login.css?v=front-door-20261208b" />
 
 <link
   rel="stylesheet"
@@ -83,22 +83,23 @@
   <div id="login-section" class="active-tab-pane ie-login-screen">
   <div class="ie-login-shell">
     <div class="ie-login-panel">
-      <!-- The same name and question as Home. A device where a Nearify member
-           last signed in shows Nearify (html.ie-door-nearify, set in <head>). -->
+      <!-- The name the last member on this device saw at Home: Nearify for a
+           Nearify member, else Innovation Engine (html.ie-door-nearify, set in <head>). -->
       <p class="ie-login-brand ie-door-brand-ie">CharlestonHacks · Innovation Engine</p>
-      <p class="ie-login-brand ie-door-brand-nearify"><span class="ie-door-nearify-name">Nearify</span><span>Stewarded by CharlestonHacks, a nonprofit. Powered by Innovation Engine.</span></p>
+      <p class="ie-login-brand ie-door-brand-nearify">Nearify · CharlestonHacks</p>
 
       <h1 class="ie-login-title">What would you like to change, create, or make possible?</h1>
-      <p class="ie-login-supporting">Say it in your own words. We’ll help you find a real way to start.</p>
 
-      <!-- Type the idea first; it is kept in this tab through sign-in and opens
-           Discover afterwards (assets/js/front-door.js). -->
+      <!-- One step at a time (assets/js/front-door.js): the idea first; it is
+           kept in this tab through sign-in and opens Discover afterwards. The
+           sign-in buttons appear after Discover, or from "Already a member?". -->
       <form class="ie-door-idea" id="ie-door-idea" novalidate>
         <label class="sr-only" for="ie-door-idea-input">Your idea</label>
         <input id="ie-door-idea-input" name="idea" type="text" maxlength="500" autocomplete="off" placeholder="Start a community garden…">
         <button type="submit">Discover</button>
       </form>
       <p class="ie-door-idea-note" id="ie-door-idea-note" role="status" aria-live="polite"></p>
+      <button type="button" class="ie-door-member" id="ie-door-member" aria-controls="ie-door-signin" aria-expanded="false">Already a member? <span>Sign in</span></button>
 
       <section class="ie-login-preview" id="ie-login-preview" aria-label="A community need and ways people can contribute" hidden>
         <p class="ie-login-preview-label">Inside Innovation Engine</p>
@@ -113,8 +114,8 @@
         </a>
       </section>
 
-      <div class="ie-login-module">
-        <p class="ie-login-module-label">Sign in or join to find people and opportunities in Charleston.</p>
+      <div class="ie-login-module" id="ie-door-signin" hidden>
+        <p class="ie-login-module-label" id="ie-door-signin-label">Sign in or join.</p>
 
         <div class="ie-oauth-buttons">
           <button id="github-login" class="ie-oauth-btn ie-oauth-btn--github" type="button">
@@ -146,20 +147,14 @@
           </button>
         </div>
 
-        <div id="login-hint" class="ie-login-hint"></div>
       </div>
-
-      <div class="ie-login-footer">
-        <div class="ie-login-footer-item">
-          <i class="fas fa-shield-alt"></i>
-          <span>Your profile stays under your control</span>
-        </div>
-      </div>
+      <!-- Outside the sign-in group so auth.js's messages always show. -->
+      <div id="login-hint" class="ie-login-hint" role="status" aria-live="polite"></div>
     </div>
   </div>
 </div>
   <script type="module" src="assets/js/login-preview.js?v=live-preview-20261201"></script>
-  <script src="assets/js/front-door.js?v=20261208b" defer></script>
+  <script src="assets/js/front-door.js?v=20261208c" defer></script>
   <script type="module" src="assets/js/community-need-publishing.js?v=20261201"></script>
   <div
     class="unified-main"
@@ -824,7 +819,7 @@
   <script type="module" src="assets/js/node-panel.js?v=a11y-20261112-notes"></script>
   <script src="assets/js/mobile-task-assistance.js?v=a11y-20261112-innovation-engine-plan-20261201-one-question" defer></script>
   <link rel="stylesheet" href="assets/css/hackathon-claim.css?v=20261208">
-  <script src="assets/js/hackathon-claim.js?v=20261208b" defer></script>
+  <script src="assets/js/hackathon-claim.js?v=20261208c" defer></script>
   <script src="assets/js/node-panel-fixes.js?v=email-lock-20261029" defer></script>
   <script src="assets/js/dashboard-actions.js?v=screen-system-20261121-hackathon" defer></script>
 

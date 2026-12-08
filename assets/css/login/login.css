@@ -665,3 +665,46 @@ html.ie-door-nearify .ie-door-brand-nearify {
   .ie-door-idea input { flex-basis: 100%; padding: 0 .6rem; }
   .ie-door-idea button { width: 100%; }
 }
+
+/* =========================
+   ONE STEP AT A TIME (2026-12-08): no card, no framed panel, one name line;
+   the sign-in buttons appear after Discover or from "Already a member?".
+========================= */
+.ie-login-screen {
+  padding:
+    max(1.25rem, env(safe-area-inset-top, 0px))
+    max(1.25rem, env(safe-area-inset-right, 0px))
+    max(1.25rem, env(safe-area-inset-bottom, 0px))
+    max(1.25rem, env(safe-area-inset-left, 0px));
+}
+.ie-login-shell { max-width: 46rem; padding: 0; }
+.ie-login-panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+  animation: none;
+}
+html.ie-door-nearify .ie-door-brand-nearify {
+  display: block; color: #80d6a3; font-size: 12px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase;
+}
+.ie-login-title { margin: 0 0 1.5rem; }
+.ie-door-member {
+  display: inline-flex; align-items: center; gap: .35rem; min-height: 44px; margin-top: .75rem; padding: 0;
+  border: 0; background: transparent; color: #b7b7b7; font: inherit; font-size: 16px; cursor: pointer;
+}
+.ie-door-member span { color: #80d6a3; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.ie-door-member:focus-visible { outline: 3px solid #80d6a3; outline-offset: 3px; border-radius: 6px; }
+.ie-door-member[hidden] { display: none; }
+.ie-login-module {
+  margin-top: 1.25rem; padding: 0; border: 0; border-radius: 0; background: transparent;
+}
+.ie-login-module[hidden] { display: none; }
+.ie-login-module-label { margin: 0 0 .75rem; color: #fafafa; font-size: 17px; font-weight: 600; }
+.ie-login-hint:empty { display: none; }
+.ie-login-hint { margin-top: .75rem; color: #b7b7b7; }
+.ie-login-footer { display: none; }
+@media (max-width: 520px) {
+  .ie-login-title { font-size: clamp(34px, 10vw, 44px); }
+}

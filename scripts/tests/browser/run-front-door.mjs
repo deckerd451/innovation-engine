@@ -1,11 +1,14 @@
 // The front door and Home polish (2026-12-08), in the real app (headless
 // Chrome, fake backend), at phone and desktop widths:
-//   1. The sign-in screen asks Home's question, in Home's look, under the
-//      name the last member on this device saw (Innovation Engine, or Nearify
-//      for a Nearify member); no redundant hint; axe finds nothing.
+//   1. The sign-in screen, one step at a time: one name line (Innovation
+//      Engine, or Nearify for a Nearify member's device), Home's question and
+//      the idea box; no supporting line, card, framed panel or footer; the
+//      sign-in buttons are hidden until asked for ("Already a member?") or
+//      until Discover; axe finds nothing either way.
 //   2. A visitor can type their idea before signing in: an empty box asks for
-//      words; an idea is kept in this tab only and focus moves to sign-in.
-//      Once signed in, it opens Discover with that idea, once.
+//      words; an idea is kept in this tab only and the sign-in buttons appear
+//      with focus. Once signed in, it opens Discover with that idea, once;
+//      signing out returns the screen to its first step.
 //   3. Home: the headline's letters don't touch (-0.035em), Discover's arrow
 //      is a plain →, no divider under the card, and on desktop the card sits
 //      in the middle of the free space.
@@ -71,16 +74,33 @@ try {
     // auth.js sets the hint when it shows this screen; it no longer repeats the buttons.
     check(!/Continue with GitHub or Google to get started/.test(await run(`fetch('/auth.js').then(r => r.text())`)), `${layout}: no hint repeating the buttons`);
     check(door.input && door.label === 'Your idea', `${layout}: the idea box is there, labelled`);
+    const first = await run(`(() => { const vis = el => !!el && !!el.getClientRects().length;
+      return { signin: vis(document.getElementById('ie-door-signin')), member: vis(document.getElementById('ie-door-member')), supporting: !!document.querySelector('#login-section .ie-login-supporting'),
+        footer: vis(document.querySelector('#login-section .ie-login-footer')), panelBorder: getComputedStyle(document.querySelector('.ie-login-panel')).borderTopWidth,
+        fits: document.getElementById('login-section').scrollHeight <= innerHeight + 1 }; })()`);
+    check(!first.signin && first.member && !first.supporting && !first.footer && first.panelBorder === '0px', `${layout}: first step: question, idea box and "Already a member?" only`, JSON.stringify(first));
+    check(first.fits, `${layout}: the first step fits the screen without scrolling`);
     await run(axe + ';true');
     const violations = await run(`axe.run(document.getElementById('login-section'), {runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}}).then(r => r.violations.map(v => v.id + ':' + v.nodes.length))`);
     check(!violations.length, `${layout}: axe finds nothing on the sign-in screen (${violations})`);
-    check(await run(`[...document.querySelectorAll('#login-section button')].every(b => b.getBoundingClientRect().height >= 44)`), `${layout}: sign-in buttons are at least 44px tall`);
+    check(await run(`[...document.querySelectorAll('#login-section button')].filter(b => b.getClientRects().length).every(b => b.getBoundingClientRect().height >= 44)`), `${layout}: visible buttons are at least 44px tall`);
+    await shot(`${layout}-sign-in-first-step`);
+    // "Already a member? Sign in" shows the buttons and moves focus to them.
+    await run(`document.getElementById('ie-door-member').click(); true`);
+    const member = await run(`({ signin: !!document.getElementById('ie-door-signin').getClientRects().length, label: document.getElementById('ie-door-signin-label').textContent, focus: document.activeElement.id,
+      expanded: document.getElementById('ie-door-member').getAttribute('aria-expanded'), memberShown: !!document.getElementById('ie-door-member').getClientRects().length })`);
+    check(member.signin && member.label === 'Sign in or join.' && member.focus === 'github-login' && member.expanded === 'true' && !member.memberShown,
+      `${layout}: "Already a member?" shows the sign-in buttons, focused`, JSON.stringify(member));
+    check(await run(`[...document.querySelectorAll('#ie-door-signin button')].every(b => b.getBoundingClientRect().height >= 44)`), `${layout}: sign-in buttons are at least 44px tall`);
+    const violations2 = await run(`axe.run(document.getElementById('login-section'), {runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}}).then(r => r.violations.map(v => v.id + ':' + v.nodes.length))`);
+    check(!violations2.length, `${layout}: axe finds nothing with the sign-in buttons shown (${violations2})`);
+    await run(`(() => { document.getElementById('ie-door-signin').hidden = true; const m = document.getElementById('ie-door-member'); m.hidden = false; m.setAttribute('aria-expanded', 'false'); return true; })()`);
     check(await run(`document.getElementById('login-section').scrollWidth <= innerWidth + 1`), `${layout}: nothing overflows sideways`);
     await shot(`${layout}-sign-in`);
     // A Nearify member's device shows Nearify.
     // (As before sign-in: no member yet, so nothing overrides the remembered name.)
     await run(`window.__member = window.currentUserProfile; window.currentUserProfile = null; document.documentElement.classList.add('ie-door-nearify'); true`);
-    check(await run(`!!document.querySelector('.ie-door-brand-nearify').getClientRects().length && !document.querySelector('.ie-door-brand-ie').getClientRects().length && /Nearify/.test(document.querySelector('.ie-door-brand-nearify').textContent)`),
+    check(await run(`!!document.querySelector('.ie-door-brand-nearify').getClientRects().length && !document.querySelector('.ie-door-brand-ie').getClientRects().length && document.querySelector('.ie-door-brand-nearify').textContent.trim() === 'Nearify · CharlestonHacks'`),
       `${layout}: on a Nearify member's device the sign-in screen says Nearify`);
     await shot(`${layout}-sign-in-nearify`);
     await run(`document.documentElement.classList.remove('ie-door-nearify'); window.currentUserProfile = window.__member; true`);
@@ -90,9 +110,12 @@ try {
     check(await run(`/Type what/.test(document.getElementById('ie-door-idea-note').textContent) && document.activeElement.id === 'ie-door-idea-input' && !sessionStorage.getItem('ie-front-door-idea')`),
       `${layout}: an empty idea asks for words and keeps focus`);
     await run(`(() => { const i = document.getElementById('ie-door-idea-input'); i.value = '  Plant shade trees along the bus stops on Rivers Avenue  '; i.form.requestSubmit(); return true; })()`);
-    const kept = await run(`({ stored: JSON.parse(sessionStorage.getItem('ie-front-door-idea') || 'null'), local: Object.keys(localStorage).filter(k => /idea/.test(k)), note: document.getElementById('ie-door-idea-note').textContent, focus: document.activeElement.id })`);
-    check(kept.stored?.text === 'Plant shade trees along the bus stops on Rivers Avenue' && !kept.local.length && /Sign in or join below/.test(kept.note) && kept.focus === 'github-login',
-      `${layout}: the idea is kept in this tab only and focus moves to sign-in`, JSON.stringify(kept));
+    const kept = await run(`({ stored: JSON.parse(sessionStorage.getItem('ie-front-door-idea') || 'null'), local: Object.keys(localStorage).filter(k => /idea/.test(k)), note: document.getElementById('ie-door-idea-note').textContent, focus: document.activeElement.id,
+      signin: !!document.getElementById('ie-door-signin').getClientRects().length, label: document.getElementById('ie-door-signin-label').textContent })`);
+    check(kept.stored?.text === 'Plant shade trees along the bus stops on Rivers Avenue' && !kept.local.length && /Kept\. Sign in/.test(kept.note) && kept.focus === 'github-login'
+      && kept.signin && kept.label === 'Sign in or join to see who can help with it.',
+      `${layout}: the idea is kept in this tab only; the sign-in buttons appear, focused`, JSON.stringify(kept));
+    await shot(`${layout}-sign-in-after-discover`);
     // Signed in (the harness's member): the idea opens Discover, once.
     await run(hideDoor);
     await run(`window.AppNav.go('you'); window.FrontDoor.open(); true`);
@@ -117,8 +140,9 @@ try {
     // Signing out clears an idea left on the sign-in screen.
     await run(`(() => { document.getElementById('ie-door-idea-input').value = 'A private idea'; document.getElementById('ie-door-idea-note').textContent = 'Kept.';
       sessionStorage.setItem('ie-front-door-idea', JSON.stringify({ text: 'A private idea', at: Date.now() })); window.dispatchEvent(new Event('user-logged-out')); return true; })()`);
-    check(await run(`document.getElementById('ie-door-idea-input').value === '' && !document.getElementById('ie-door-idea-note').textContent && !sessionStorage.getItem('ie-front-door-idea')`),
-      `${layout}: signing out clears the idea from the sign-in screen and this tab`);
+    check(await run(`document.getElementById('ie-door-idea-input').value === '' && !document.getElementById('ie-door-idea-note').textContent && !sessionStorage.getItem('ie-front-door-idea')
+      && document.getElementById('ie-door-signin').hidden && !document.getElementById('ie-door-member').hidden`),
+      `${layout}: signing out clears the idea and returns the screen to its first step`);
     const ours = app.errors.filter(e => /front-door/.test(e));
     check(!ours.length, `${layout}: no page errors from the front door (${ours.join(' | ')})`);
   }
