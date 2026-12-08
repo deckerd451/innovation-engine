@@ -350,9 +350,10 @@
   let externalLoading = false;
   let externalGeneration = 0;
 
-  // Reviewed Charleston pathways are shown to every signed-in member (owner
-  // decision, 2026-11-30); expiry and review rules are unchanged.
-  const pathwaysOn = () => !!profile()?.id;
+  // Reviewed Charleston pathways were shown to every signed-in member (owner
+  // decision, 2026-11-30); retired 2026-12-07 unless HPEExternalPathways is
+  // switched back on. Expiry and review rules are unchanged.
+  const pathwaysOn = () => window.HPEExternalPathways === true && !!profile()?.id;
 
   async function refreshExternalInventory() {
     if (!pathwaysOn() || !state.memberId || externalLoading ||

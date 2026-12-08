@@ -11,6 +11,8 @@ const run = app.evaluate;
 // browser sees the published file as if each pathway was reviewed a day ago.
 // The published content itself is unchanged.
 await app.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+  // Retired by default; this suite checks the pathways when switched back on.
+  window.HPEExternalPathways = true;
   const realFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     const response = await realFetch(input, init);
