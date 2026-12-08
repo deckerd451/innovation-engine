@@ -462,7 +462,9 @@ export async function getOrganization(idOrSlug) {
           can_edit_profile,
           community (
             id,
-            name
+            name,
+            image_url,
+            photo_visible
           )
         ),
         organization_followers (count)

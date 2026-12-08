@@ -107,11 +107,13 @@ try {
   const ORG = '00000000-0000-4000-8000-0000000000b1', MEMBER = '00000000-0000-4000-8000-0000000000c1';
   const orgSeed = `(() => {
     const member = { id: 'm1', organization_id: '${ORG}', community_id: '${MEMBER}', role: 'member', status: 'active', title: 'Organizer <b>lead</b>', bio: 'Bio <img src=x onerror="window.__pwned=5">',
-      community: { id: '${MEMBER}', name: 'Ana <i>Builder</i>' } };
+      community: { id: '${MEMBER}', name: 'Ana <i>Builder</i>', image_url: 'https://example.com/ana.png', photo_visible: false } };
+    const shown = { id: 'm2', organization_id: '${ORG}', community_id: '00000000-0000-4000-8000-0000000000c2', role: 'member', status: 'active',
+      community: { id: '00000000-0000-4000-8000-0000000000c2', name: 'Bo Shown', image_url: 'https://example.com/bo.png', photo_visible: true } };
     const org = { id: '${ORG}', name: 'Harbor <img src=x onerror="window.__pwned=3"> Works', slug: 'harbor-works', description: 'We <b>build</b> things', logo_url: 'https://via.placeholder.com/150',
       banner_url: 'javascript:alert(1)', website: 'javascript:window.__pwned=4', linkedin_url: 'https://www.linkedin.com/company/harbor', industry: ['Civic <u>tech</u>'], size: 'small', location: 'Charleston',
-      verified: true, status: 'active', follower_count: 3, opportunity_count: 0, organization_members: [member], organization_followers: [{ count: 3 }] };
-    const install = (db) => { db.organizations = [org]; db.organization_members = [member]; db.organization_followers = []; db.opportunities = []; };
+      verified: true, status: 'active', follower_count: 3, opportunity_count: 0, organization_members: [member, shown], organization_followers: [{ count: 3 }] };
+    const install = (db) => { db.organizations = [org]; db.organization_members = [member, shown]; db.organization_followers = []; db.opportunities = []; };
     if (window.supabase?.__db) install(window.supabase.__db);
     else { let c; Object.defineProperty(window, 'supabase', { configurable: true, get: () => c, set: v => { c = v; if (v?.__db) install(v.__db); } }); }
   })();`;
@@ -135,6 +137,9 @@ try {
       return { name: c.querySelector('.member-name').textContent, markup: !!c.querySelector('.member-name i, .member-title b, .member-bio img'), avatar: c.querySelector('.member-avatar')?.textContent.trim(),
         href: c.querySelector('a.btn')?.getAttribute('href'), label: c.querySelector('a.btn')?.textContent.replace(/\s+/g, ' ').trim() }; })()`);
     check(team.name === 'Ana <i>Builder</i>' && !team.markup && team.avatar === 'AI' && !(await run('window.__pwned')), 'organization page: team members are text, with initials', JSON.stringify(team));
+    const photos = await run(`[...document.querySelectorAll('.member-card img')].map(i => i.getAttribute('src'))`);
+    check(JSON.stringify(photos) === JSON.stringify(['https://example.com/bo.png']), 'organization page: a member\u2019s photo shows only when they allow it', JSON.stringify(photos));
+    check(/image_url,\s*photo_visible/.test(fs.readFileSync(new URL('../../../assets/js/organizations/organization-manager.js', import.meta.url), 'utf8').split('export async function getOrganization(idOrSlug)')[1]?.split('\nexport ')[0] || ''), 'organization page: the organization query asks for the photo fields');
     check(team.href === `index.html#member=${MEMBER}` && /View profile of Ana/.test(team.label), '"View profile" opens the member inside the app', JSON.stringify(team));
   }
 
