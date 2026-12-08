@@ -555,3 +555,46 @@ PN=( "${PSQL[@]}" -d ie_public_needs )
 "${PN[@]}" -f "$ROOT/scripts/tests/public-community-needs-db.sql" >/dev/null
 "${PN[@]}" -f "$ROOT/supabase/sql/rollback/20261201_public_community_needs_rollback.sql" >/dev/null
 echo "   ok (owner-only drafts, explicit publication, public-field allowlist, expiry, withdrawal and rollback)"
+
+echo "CharlestonHacks projects: team claims, opt-in names and messaging (20261208)"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_hackathon_projects" >/dev/null
+HP=( "${PSQL[@]}" -d ie_hackathon_projects )
+"${HP[@]}" -f "$ROOT/scripts/tests/fixtures/hackathon-projects-bootstrap.sql" >/dev/null
+"${HP[@]}" -f "$ROOT/supabase/sql/migrations/20261208_hackathon_projects.sql" >/dev/null
+"${HP[@]}" -f "$ROOT/scripts/tests/hackathon-projects-db.sql" >/dev/null
+# Parallel requests: one member's 20 simultaneous claims record exactly 10
+# attempts, and the last two claimers withdrawing at once unpublishes.
+hp_as() { "${HP[@]}" -At -c "BEGIN" -c "SET LOCAL ROLE authenticated" -c "SET LOCAL request.jwt.claim.sub = '$1'" -c "$2" -c "COMMIT"; }
+"${HP[@]}" -c "DELETE FROM public.hackathon_claim_attempts" >/dev/null
+mkdir -p "$WORK/hp"
+hp_pids=()
+for i in $(seq 1 20); do
+  # Each holds its transaction open briefly, so unlocked attempts would overlap.
+  hp_as 10000000-0000-4000-8000-000000000004 "SELECT outcome FROM public.claim_hackathon_project('PARALLEL$i'), pg_sleep(0.3)" >"$WORK/hp/claim$i" 2>&1 &
+  hp_pids+=("$!")
+done
+for pid in "${hp_pids[@]}"; do wait "$pid"; done
+[ "$(cat "$WORK"/hp/claim* | grep -c '^invalid$')" = "10" ] && [ "$(cat "$WORK"/hp/claim* | grep -c '^rate_limited$')" = "10" ] \
+  || { echo "   FAIL: parallel claims passed the limit"; cat "$WORK"/hp/claim* | sort | uniq -c; exit 1; }
+[ "$("${HP[@]}" -At -c "SELECT count(*) FROM public.hackathon_claim_attempts")" = "10" ] || { echo "   FAIL: parallel attempts recorded"; exit 1; }
+hp_project="$("${HP[@]}" -At -c "SELECT id FROM public.hackathon_projects WHERE NOT context_only ORDER BY title LIMIT 1 OFFSET 2")"
+"${HP[@]}" -c "INSERT INTO public.hackathon_project_claims (project_id, member_id) VALUES
+  ('$hp_project', 'a0000000-0000-4000-8000-000000000002'), ('$hp_project', 'a0000000-0000-4000-8000-000000000003');
+  UPDATE public.hackathon_projects SET published_at = now() WHERE id = '$hp_project'" >/dev/null
+for round in 1 2 3 4 5; do
+  "${HP[@]}" -c "INSERT INTO public.hackathon_project_claims (project_id, member_id) VALUES
+    ('$hp_project', 'a0000000-0000-4000-8000-000000000002'), ('$hp_project', 'a0000000-0000-4000-8000-000000000003') ON CONFLICT DO NOTHING;
+    UPDATE public.hackathon_projects SET published_at = now() WHERE id = '$hp_project'" >/dev/null
+  hp_as 10000000-0000-4000-8000-000000000002 "SELECT public.withdraw_hackathon_project_claim('$hp_project')" >/dev/null &
+  a=$!
+  hp_as 10000000-0000-4000-8000-000000000003 "SELECT public.withdraw_hackathon_project_claim('$hp_project')" >/dev/null &
+  b=$!
+  wait "$a"; wait "$b"
+  [ "$("${HP[@]}" -At -c "SELECT published_at IS NULL FROM public.hackathon_projects WHERE id = '$hp_project'")" = "t" ] \
+    || { echo "   FAIL: simultaneous last withdrawals left the project published (round $round)"; exit 1; }
+done
+"${HP[@]}" -f "$ROOT/supabase/sql/rollback/20261208_hackathon_projects_rollback.sql" >/dev/null
+[ "$("${HP[@]}" -At -c "SELECT count(*) FROM pg_class WHERE relname LIKE 'hackathon%'")" = "0" ] \
+  || { echo "   FAIL: rollback left hackathon tables"; exit 1; }
+"${HP[@]}" -f "$ROOT/supabase/sql/migrations/20261208_hackathon_projects.sql" >/dev/null
+echo "   ok (seed unpublished, no direct reads, admin-only codes stored as hashes, claim, rate limit also under parallel requests, opt-in names and messaging, hidden teammates, withdrawal also when simultaneous, revoke, expiry, rollback and reapply)"
