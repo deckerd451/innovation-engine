@@ -41,6 +41,15 @@
     });
   }
 
+  // The sign-in screen's box and note are cleared once the idea is used, and
+  // on sign-out, so the next person at this screen never sees it.
+  function clearDoor() {
+    const input = document.getElementById('ie-door-idea-input');
+    const note = document.getElementById('ie-door-idea-note');
+    if (input) input.value = '';
+    if (note) note.textContent = '';
+  }
+
   // Signed in: put the idea into Home's question and open Discover.
   let opening = false;
   async function open() {
@@ -56,6 +65,7 @@
       }
       if (!input?.form || !root.currentUserProfile?.id) return;
       forget();
+      clearDoor();
       input.value = text;
       input.form.requestSubmit();
     } finally {
@@ -78,6 +88,7 @@
   }
 
   root.addEventListener('profile-loaded', () => { rememberBrand(); open(); });
+  root.addEventListener('user-logged-out', () => { forget(); clearDoor(); });
   const start = () => { bind(); open(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   root.FrontDoor = { open, pending };

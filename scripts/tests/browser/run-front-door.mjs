@@ -99,6 +99,8 @@ try {
     await wait(`document.querySelector('.dsc-overlay')`, 'Discover opened');
     const opened = await run(`({ text: document.querySelector('.dsc-overlay')?.innerText || '', left: sessionStorage.getItem('ie-front-door-idea'), dest: document.body.dataset.destination })`);
     check(/Plant shade trees along the bus stops on Rivers Avenue/.test(opened.text) && !opened.left, `${layout}: signed in, the idea opens Discover and is forgotten`, JSON.stringify({ left: opened.left, dest: opened.dest }));
+    check(await run(`document.getElementById('ie-door-idea-input').value === '' && document.getElementById('ie-door-idea-note').textContent === ''`),
+      `${layout}: once used, the idea is cleared from the sign-in screen too`);
     await run(`document.querySelector('[data-dsc-close]')?.click(); true`);
     await app.sleep(300);
     await run(`window.FrontDoor.open(); true`);
@@ -112,6 +114,11 @@ try {
     check((await run(`localStorage.getItem('ie-front-door-brand')`)) === 'nearify' && await run(`document.documentElement.classList.contains('ie-door-nearify')`),
       `${layout}: a Nearify member is remembered as Nearify`);
     await run(`document.documentElement.classList.remove('xp-nearify-branding'); localStorage.removeItem('ie-front-door-brand'); true`);
+    // Signing out clears an idea left on the sign-in screen.
+    await run(`(() => { document.getElementById('ie-door-idea-input').value = 'A private idea'; document.getElementById('ie-door-idea-note').textContent = 'Kept.';
+      sessionStorage.setItem('ie-front-door-idea', JSON.stringify({ text: 'A private idea', at: Date.now() })); window.dispatchEvent(new Event('user-logged-out')); return true; })()`);
+    check(await run(`document.getElementById('ie-door-idea-input').value === '' && !document.getElementById('ie-door-idea-note').textContent && !sessionStorage.getItem('ie-front-door-idea')`),
+      `${layout}: signing out clears the idea from the sign-in screen and this tab`);
     const ours = app.errors.filter(e => /front-door/.test(e));
     check(!ours.length, `${layout}: no page errors from the front door (${ours.join(' | ')})`);
   }
