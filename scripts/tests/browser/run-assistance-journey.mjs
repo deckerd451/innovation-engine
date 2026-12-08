@@ -106,8 +106,13 @@ async function openSpeakerTask() {
     await waitFor(`document.querySelector('${MINE}')?.getClientRects().length`, 'You: Your work', 15000);
     await sleep(400);
   }
-  await tap('#profile-modal [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]', 'Harborhack in Your work');
-  await waitFor(`document.querySelector('#pd-tabs [data-tab="work"]')`, 'project');
+  // Your work repaints as the day's data arrives; a tap that lands on a row
+  // just being replaced does nothing, as for a person, who taps again.
+  for (let attempt = 1; ; attempt++) {
+    await tap('#profile-modal [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]', 'Harborhack in Your work');
+    try { await waitFor(`document.querySelector('#pd-tabs [data-tab="work"]')`, 'project', attempt < 3 ? 4000 : 15000); break; }
+    catch (error) { if (attempt >= 3) throw error; await sleep(500); }
+  }
   await sleep(600);
   await tap('#pd-tabs [data-tab="work"]', 'Work');
   await waitFor(`document.querySelector('.pt-task[data-task-id="dddddddd-dddd-4ddd-8ddd-dddddddddddd"] .pt-row')`, 'tasks');
