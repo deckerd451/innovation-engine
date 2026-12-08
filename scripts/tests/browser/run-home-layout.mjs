@@ -1,17 +1,15 @@
-// Home layout (Phase 2): one column in reading order, at every width, for
-// returning and new members, populated and empty.
-//   1. Section order. Returning: Needs your attention, the opening question,
-//      Continue your projects, Your activity, Your next step, Ways to get
-//      involved, the curiosity prompt. New members keep discovery first, with
-//      Your activity after Continue your projects. No section is pushed to the
-//      end (Your activity was, because the ordering list left it out).
-//   2. DOM order equals visual order; sections are stacked in one column of
-//      equal width; no gap over 48 px between sections (the two-column grid
-//      left about 390 px on desktop).
-//   3. Empty sections stay hidden; every shown section is named by its heading.
-//   4. #444 is unchanged: a proposed outcome is a row in Needs your attention
-//      that opens the collaboration with Confirm focused.
-// Screenshots (first screen and scrolled) go to outDir.
+// Home is one question, at every width, for returning and new members,
+// populated and empty:
+//   1. Home shows the question alone: the heading, one input and Discover,
+//      all on the first screen. No photograph, credit line, ways in, example
+//      or search links, settings or other sections.
+//   2. Waiting on you is at the top of Inbox (only when something is
+//      waiting) and counted in the Inbox badge.
+//   3. Your work is in You: your activity when there are records, your
+//      projects when there are projects; empty parts stay hidden.
+//   4. #444 is unchanged: a proposed outcome is a Waiting on you row that
+//      opens the collaboration (now in You) with Confirm focused.
+// Screenshots of Home, Inbox and You go to outDir.
 //
 //   node scripts/tests/browser/run-home-layout.mjs [outDir]
 import fs from 'node:fs';
@@ -73,107 +71,83 @@ const seed = kind => `(async () => {
   return true;
 })()`;
 
-const measure = `(() => {
-  const grid = document.querySelector('.home-grid');
-  const shown = [...grid.children].filter(el => el.dataset.home && !el.hidden && getComputedStyle(el).display !== 'none'); // the presentation's own sections (no data-home) keep their own spacing
+// A selector as a JavaScript string literal for the page, with the
+// characters that could end the literal or a script escaped.
+const UNSAFE = { '<': '\\u003C', '>': '\\u003E', '/': '\\u002F', '\u2028': '\\u2028', '\u2029': '\\u2029' };
+const literal = text => JSON.stringify(String(text)).replace(/[<>/\u2028\u2029]/g, ch => UNSAFE[ch]);
+const visible = sel => `(() => { const el = document.querySelector(${literal(sel)}); return !!el && !el.closest('[hidden]') && el.getClientRects().length > 0; })()`;
+const home = `(() => {
+  const root = document.querySelector(innerWidth >= 1024 ? '#cd-home' : '#mobile-you-content');
+  const shown = [...root.querySelectorAll('.home-grid > [data-home]')].filter(el => !el.hidden && el.getClientRects().length).map(el => el.dataset.home);
+  const goal = root.querySelector('[data-home=goal]');
+  const r = el => el?.getBoundingClientRect();
+  const button = goal?.querySelector('form button');
   return {
-    mode: document.querySelector('.home-view').dataset.homeMode,
-    // The presentation's own sections (no data-home, e.g. its ways in) between Home's sections.
-    extras: [...grid.children].filter(el => !el.dataset.home && !el.hidden && getComputedStyle(el).display !== 'none').map(el => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }),
-    dom: [...grid.children].filter(el => el.dataset.home).map(el => el.dataset.home), // the presentation's own additions carry no data-home
-    parts: [...grid.querySelectorAll('[data-home=more] > .home-part')].filter(el => !el.hidden).map(el => el.dataset.home),
-    sections: shown.map(el => { const r = el.getBoundingClientRect(); const label = document.getElementById(el.getAttribute('aria-labelledby') || '');
-      return { home: el.dataset.home, top: r.top, bottom: r.bottom, left: Math.round(r.left), width: Math.round(r.width), labelled: !!label && !!label.textContent.trim() && el.contains(label) }; }),
+    // Your work and Waiting on you wait off-stage (hidden) until You or Inbox opens.
+    shown, extras: [...root.querySelectorAll('.xp-hero-art, .xp-ways, [data-idea-example], [data-idea-search], [data-participation-settings], .home-collaboration')].filter(el => !el.closest('.home-offstage')).length,
+    inputs: [...root.querySelectorAll('input, textarea, select')].filter(el => el.getClientRects().length).map(el => el.id),
+    buttons: [...goal.querySelectorAll('form button')].map(b => b.textContent.trim()),
+    firstScreen: !!button && r(button).bottom <= innerHeight && r(goal.querySelector('#home-idea-title')).top >= 0,
   };
 })()`;
-// Harness-only notices from the fake client, hidden for screenshots only.
-const clearToasts = `(() => { if (!document.getElementById('test-hide-toasts')) { const st = document.createElement('style'); st.id = 'test-hide-toasts'; st.textContent = '.toast,.toast-notification,.unified-network-notification,.synapse-notification{display:none!important}'; document.head.appendChild(st); } return true; })()`;
-const scroller = `(() => { let el = document.querySelector('.home-view'); while (el && el !== document.body) { const cs = getComputedStyle(el); if (/(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight) return el; el = el.parentElement; } return document.scrollingElement; })()`;
-
-// Launchpad: one order for everyone. Existing work sits inside "more".
-const ORDER = {
-  participating: ['goal', 'attention', 'steps', 'signals', 'more'],
-  discover: ['goal', 'attention', 'steps', 'signals', 'more'],
-};
-// ready: the page expression that says the expected sections are shown;
-// parts: what is shown inside "Already working on something?".
-const EXPECT = {
-  returning: { mode: 'participating', shown: ['goal', 'signals', 'more'], parts: ['mine', 'happening'],
-    ready: "m.mode === 'participating' && ['goal', 'signals', 'more'].every(h => s.includes(h)) && ['mine', 'happening'].every(h => m.parts.includes(h))" },
-  'returning-attention': { mode: 'participating', shown: ['goal', 'attention', 'signals', 'more'], parts: ['mine', 'happening'],
-    ready: "m.mode === 'participating' && ['goal', 'attention', 'signals', 'more'].every(h => s.includes(h)) && ['mine', 'happening'].every(h => m.parts.includes(h))" },
-  'returning-empty': { mode: 'participating', shown: ['goal', 'more'], parts: ['mine', 'happening'],
-    ready: "m.mode === 'participating' && ['goal', 'more'].every(h => s.includes(h)) && ['mine', 'happening'].every(h => m.parts.includes(h))" },
-  new: { mode: 'discover', shown: ['goal', 'more'], parts: ['happening'],
-    ready: "m.mode === 'discover' && ['goal', 'more'].every(h => s.includes(h)) && m.parts.includes('happening')" },
-};
 
 const app = await appHarness();
 const report = [];
+const shot = async name => { const s = await app.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(out, name + '.png'), Buffer.from(s.data, 'base64')); };
 try {
-  for (const [width, height, layout] of [[1440, 900, 'desktop'], [1024, 768, 'desktop-narrow'], [768, 1024, 'tablet'], [390, 844, 'phone']]) {
+  for (const [width, height] of [[1440, 900], [1024, 768], [768, 1024], [390, 844]]) {
     for (const kind of ['returning', 'returning-attention', 'returning-empty', 'new']) {
       const tag = `${kind} @ ${width}`;
       await app.load(width, height);
       await app.evaluate(seed(kind));
-      const want = EXPECT[kind];
-      await app.wait(`(() => { const m = ${measure}; const s = m.sections.map(x => x.home); return ${want.ready}; })()`, `${tag}: expected sections shown`, 20000);
-      if (want.mode !== (await app.evaluate(measure)).mode) fail(`${tag}: mode`);
-      await app.sleep(800);
-      const m = await app.evaluate(measure);
-      const shown = m.sections.map(s => s.home);
-
-      // 1. Order: the full DOM order is the mode's list; shown sections follow it.
-      if (JSON.stringify(m.dom) !== JSON.stringify(ORDER[m.mode])) fail(`${tag}: DOM order ${m.dom.join(',')}`);
-      for (const h of want.shown) if (!shown.includes(h)) fail(`${tag}: ${h} not shown (${shown.join(',')})`);
-      for (const h of want.parts) if (!m.parts.includes(h)) fail(`${tag}: ${h} not shown inside Already working on something? (${m.parts.join(',')})`);
-      if (kind === 'returning-empty' && shown.includes('signals')) fail(`${tag}: empty Your activity is shown`);
-      if (kind === 'new' && (shown.includes('signals') || m.parts.includes('mine') || shown.includes('attention'))) fail(`${tag}: a new member sees an empty section`);
-      if (m.sections[0].home !== 'goal') fail(`${tag}: Discover is not first`);
-      if (kind === 'returning-attention' && shown.includes('picked')) { /* allowed only if no inbound row */ }
-      // 2. Visual order equals DOM order; one column; small gaps.
-      for (let i = 1; i < m.sections.length; i++) {
-        const a = m.sections[i - 1], b = m.sections[i];
-        if (b.top < a.bottom - 1) fail(`${tag}: ${b.home} is beside or above ${a.home} (not one column)`);
-        // Measured to the nearest edge, so a presentation section in between counts as content.
-        const inBetween = m.extras.filter(x => x.top >= a.bottom - 1 && x.bottom <= b.top + 1);
-        const edges = [a.bottom, ...inBetween.flatMap(x => [x.top, x.bottom]), b.top].sort((p, q) => p - q);
-        const gap = Math.max(...edges.slice(1).map((e, k) => (k % 2 === 0 ? e - edges[k] : 0)));
-        if (gap > (inBetween.length ? 80 : 48)) fail(`${tag}: ${Math.round(gap)} px gap between ${a.home} and ${b.home}`); // the presentation sets its ways in apart (56px margin)
+      await app.sleep(1200);
+      // 1. Home is the question alone.
+      const h = await app.evaluate(home);
+      if (h.shown.join() !== 'goal') fail(`${tag}: Home shows ${h.shown.join(', ')}`);
+      if (h.extras) fail(`${tag}: ${h.extras} extra element(s) on Home`);
+      if (h.inputs.join() !== 'home-idea-input') fail(`${tag}: Home inputs ${h.inputs.join(', ')}`);
+      if (JSON.stringify(h.buttons) !== '["Discover"]') fail(`${tag}: form buttons ${h.buttons}`);
+      if (!h.firstScreen) fail(`${tag}: the question and Discover are not on the first screen`);
+      await shot(`${kind}-${width}-home`);
+      // 2. Inbox badge and Waiting on you.
+      const waiting = kind === 'returning-attention';
+      await app.wait(`(document.getElementById('app-nav-inbox-badge')?.hidden === ${!waiting})`, `${tag}: Inbox badge ${waiting ? 'shown' : 'hidden'}`, 8000);
+      await app.evaluate(`window.AppNav.go('inbox'); true`);
+      await app.sleep(600);
+      const inboxShows = await app.evaluate(visible('#messages-modal .home-waiting [data-home=attention]'));
+      if (inboxShows !== waiting) fail(`${tag}: Waiting on you in Inbox is ${inboxShows ? 'shown' : 'hidden'}`);
+      if (waiting) {
+        const text = await app.evaluate(`document.querySelector('#messages-modal [data-home=attention]').innerText`);
+        if (!/^Waiting on you/.test(text)) fail(`${tag}: Waiting on you heading ${text.slice(0, 60)}`);
+        await shot(`${kind}-${width}-inbox`);
       }
-      // With the Experience Presentation the hero (the goal section) widens
-      // for its photograph by design; the other sections keep a reading measure.
-      const xpHero = await app.evaluate(`!!document.querySelector('.home-grid > [data-home="goal"].xp-hero')`);
-      const aligned = m.sections.filter(s => !(xpHero && s.home === 'goal'));
-      const lefts = new Set(m.sections.map(s => s.left)), widths = new Set(aligned.map(s => s.width));
-      if (lefts.size !== 1 || widths.size !== 1) fail(`${tag}: sections differ in left/width ${[...lefts]}/${[...widths]}`);
-      // 3. Every shown section is named by its own heading.
-      for (const s of m.sections) if (!s.labelled) fail(`${tag}: ${s.home} has no heading naming it`);
-
-      // 4. #444 unchanged.
-      if (kind === 'returning-attention') {
-        const row = `document.querySelector('[data-home=attention] [data-attention-collaboration]')`;
+      // 3. Your work in You.
+      await app.evaluate(`window.AppNav.go('you'); true`);
+      await app.wait(`document.querySelector('#profile-modal .home-work')`, `${tag}: Your work in You`, 8000);
+      await app.sleep(600);
+      const work = await app.evaluate(`JSON.stringify({ signals: ${visible('#profile-modal [data-home=signals]')}, mine: ${visible('#profile-modal [data-home=mine]')}, title: ${visible('#profile-modal #home-work-title')} })`).then(JSON.parse);
+      if (!work.title) fail(`${tag}: Your work has no visible title`);
+      if (work.signals !== (kind === 'returning' || kind === 'returning-attention')) fail(`${tag}: Your activity ${work.signals ? 'shown' : 'hidden'}`);
+      if (work.mine !== (kind !== 'new')) fail(`${tag}: Your projects ${work.mine ? 'shown' : 'hidden'}`);
+      await app.evaluate(`document.querySelector('#profile-modal .home-work').scrollIntoView({ block: 'start' }); true`);
+      await app.sleep(200);
+      await shot(`${kind}-${width}-you`);
+      // 4. #444 unchanged: from Inbox, Confirm focused in You.
+      if (waiting) {
+        await app.evaluate(`window.AppNav.go('inbox'); true`);
+        await app.sleep(400);
+        const row = `document.querySelector('#messages-modal [data-home=attention] [data-attention-collaboration]')`;
         const text = await app.evaluate(`${row}?.closest('.home-row')?.innerText || ''`);
         if (!/proposed an outcome of "Explore a small community garden"\. Confirm it if you agree\./.test(text) || !text.includes('Review the outcome')) fail(`${tag}: #444 row ${text}`);
-        if (m.sections[1]?.home !== 'attention') fail(`${tag}: attention does not follow Discover`);
         await app.evaluate(`${row}.click(); true`);
-        await app.wait(`document.activeElement?.textContent === 'Confirm outcome and agree to reuse together'`, `${tag}: #444 opens with Confirm focused`);
+        await app.wait(`document.body.dataset.destination === 'you' && document.activeElement?.textContent === 'Confirm outcome and agree to reuse together'`, `${tag}: #444 opens in You with Confirm focused`);
       }
-
-      // Screenshots: first screen and the rest of the page.
-      await app.evaluate(`window.__sc = ${scroller}; window.__sc.scrollTo(0, 0); ${clearToasts}`);
-      await app.sleep(200);
-      const total = await app.evaluate('window.__sc.scrollHeight');
-      for (let y = 0, i = 0; y < total && i < 4; y += height - 80, i++) {
-        await app.evaluate(`window.__sc.scrollTo(0, ${y}); ${clearToasts}`); await app.sleep(150);
-        const shot = await app.send('Page.captureScreenshot', { format: 'png' });
-        fs.writeFileSync(path.join(out, `${kind}-${width}-${i}.png`), Buffer.from(shot.data, 'base64'));
-      }
-      const maxGap = Math.max(0, ...m.sections.slice(1).map((s, i) => Math.round(s.top - m.sections[i].bottom)));
-      report.push(`${tag}: ${m.mode}; ${shown.join(' > ')}; width ${[...widths][0]} px; largest gap ${maxGap} px; page ${total} px`);
+      await app.evaluate(`window.AppNav.go('home'); true`);
+      await app.sleep(300);
+      report.push(`${tag}: Home is the question alone; Inbox ${waiting ? 'shows Waiting on you' : 'has nothing waiting'}; Your work: ${[work.signals && 'activity', work.mine && 'projects'].filter(Boolean).join(', ') || 'settings only'}`);
     }
   }
-  const ours = app.errors.filter(e => /home-view\.js|start-daily-digest\.js|hpoe-collaboration\.js/.test(e));
+  const ours = app.errors.filter(e => /home-view\.js|start-daily-digest\.js|hpoe-collaboration\.js|app-nav\.js|profile\.js/.test(e));
   if (ours.length) fail('page errors: ' + ours.join(' | '));
   console.log(report.map(r => '  ok  ' + r).join('\n'));
   console.log(`Home layout (browser): ${report.length} layouts passed; screenshots in ${out}`);

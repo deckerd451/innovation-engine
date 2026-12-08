@@ -7,7 +7,7 @@
 // page is opened again the same day. The community preview always leaves out
 // the member's own projects. The member's matches (picks) stay in the data:
 // Home shows each match once, as the next step or in Ways to get involved,
-// whichever is on screen (scripts/tests/browser/run-home-match-visibility.mjs).
+// whichever is on screen. (Home is now one question; these stay in the data.)
 // Synthetic brief only.
 
 const assert = require('node:assert/strict');

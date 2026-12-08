@@ -129,10 +129,10 @@ const statusOf = container => panelOf(container).all().find(el => el.attributes.
   const otherType = vm.runInNewContext('this.render', sandbox)({ headline: 'x', action: { type: 'something_else', collaborationId: 'acc' } });
   assert.ok(!otherType.all().some(el => el.className === 'ie-brief-action'), 'only hpoe_open actions render');
 
-  // --- 2. Open on Home, focused, even when Home mounts the panel later -------
+  // --- 2. Open in You (Your work), focused, even when the panel mounts later --
   delete global.__hpoePendingOpen;
   assert.equal(engine.openCollaboration('acc'), true);
-  assert.deepEqual(navigations, ['home'], 'Home is shown');
+  assert.deepEqual(navigations, ['you'], 'You, where Your work holds the panel, is shown');
   const container = new El('div');
   const client = fakeClient();
   engine.mount(container, client, ACCOUNT, () => ({ user_id: ACCOUNT }));

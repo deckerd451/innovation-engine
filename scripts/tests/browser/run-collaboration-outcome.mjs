@@ -1,12 +1,15 @@
 // The collaboration outcome workflow in the real app (headless Chrome, fake
-// backend), from Home, as both participants:
-//   1. With the first action confirmed by both, Home shows "Record what came
-//      out of it"; it opens that collaboration's outcome form on Home with the
-//      description focused, and proposing sends hpoe_change_reusable_outcome.
+// backend), as both participants. Home is one question: the member's own
+// steps are in You (Your work → Your activity), and what others wait on is
+// in Inbox (Waiting on you).
+//   1. With the first action confirmed by both, Your activity shows "Record
+//      what came out of it"; it opens that collaboration's outcome form in You
+//      with the description focused, and proposing sends
+//      hpoe_change_reusable_outcome.
 //   2. The proposer then sees it as proposed, never confirmed, with no action.
-//   3. The other participant sees "Review the outcome" in Needs your
-//      attention (someone is waiting on them); it opens the same form with
-//      Confirm focused; the proposer never has a Confirm.
+//   3. The other participant sees "Review the outcome" in Waiting on you
+//      (Inbox); it opens the same form in You with Confirm focused; the
+//      proposer never has a Confirm.
 //   4. Once confirmed, each sees "Report that you reused it", which focuses
 //      the existing Report reuse button.
 // The backend is a fake whose outcome rules mirror hpoe_change_reusable_outcome
@@ -57,10 +60,13 @@ const setup = `(async () => {
   window.HPOEReusableOutcomes = true;
   return true;
 })()`;
-// Rebuild Home and the brief for the current viewer (a new page visit).
+// Rebuild Home and the brief for the current viewer (a new page visit),
+// then open You, where Your activity is.
 const visit = `(async () => {
+  window.AppNav.go('home');
   window.HomeView.clear(); window.HomeView.show();
   await window.StartDailyDigest.renderNetworkReflection(window.currentUserProfile);
+  window.AppNav.go('you');
   return true;
 })()`;
 const homeAction = label => `[...document.querySelectorAll('.home-signals .ie-brief-action')].find(b => b.textContent === ${label === 'record' ? "'Record what came out of it'" : label === 'review' ? "'Review the outcome'" : "'Report that you reused it'"})`;
@@ -75,13 +81,13 @@ try {
     await app.load(width, height);
     await app.evaluate(setup);
     await app.evaluate(visit);
-    await app.wait(homeAction('record'), `${layout}: "Record what came out of it" on Home`);
+    await app.wait(homeAction('record'), `${layout}: "Record what came out of it" in Your activity`);
     if (!(await app.evaluate(sourceLabel)).includes('First action confirmed by both · no outcome yet')) fail(`${layout}: label before an outcome`);
 
     // 1. Record (as the member).
     await app.evaluate(`${homeAction('record')}.click(); true`);
     await app.wait(`document.activeElement?.tagName === 'INPUT' && document.activeElement.closest('.home-collaboration details[open]')`, `${layout}: description focused in the opened form`);
-    if ((await app.evaluate(`document.body.dataset.destination`)) !== 'home') fail(`${layout}: not on Home`);
+    if ((await app.evaluate(`document.body.dataset.destination`)) !== 'you') fail(`${layout}: not in You`);
     if (!await app.evaluate(`[...document.querySelectorAll('.home-collaboration [data-hpoe-collaboration]')].some(h => h.dataset.hpoeCollaboration === 'col-1')`)) fail(`${layout}: wrong collaboration`);
     let shot = await app.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(out, `record-${layout}.png`), Buffer.from(shot.data, 'base64'));
@@ -89,7 +95,7 @@ try {
     await app.wait(`window.__collab.outcome`, `${layout}: proposal sent`);
     const proposeCall = await app.evaluate(`JSON.stringify(window.__collab.calls.at(-1))`);
     if (proposeCall !== JSON.stringify({ viewer: 'me', p_collaboration: 'col-1', p_action: 'propose', p_kind: 'asset', p_description: 'Shared planting checklist' })) fail(`${layout}: propose call ${proposeCall}`);
-    results.push(`${layout}: member records an outcome from Home (form opened, description focused, proposed)`);
+    results.push(`${layout}: member records an outcome from Your activity in You (form opened, description focused, proposed)`);
 
     // 2. The proposer's next visit: proposed, not confirmed, no action.
     await app.evaluate(visit);
@@ -104,11 +110,12 @@ try {
     results.push(`${layout}: proposer sees "Outcome proposed · not confirmed by both", no action, no Confirm`);
 
     // 3. The other participant's next visit: Review the outcome -> Confirm.
-    // Someone is waiting on them, so the step is in Needs your attention
+    // Someone is waiting on them, so the step is in Waiting on you, in Inbox
     // (and not repeated in Your activity).
     await app.evaluate(`window.__collab.viewer = 'sam'; true`);
     await app.evaluate(visit);
-    await app.wait(attentionReview, `${layout}: collaborator sees "Review the outcome" in Needs your attention`);
+    await app.evaluate(`window.AppNav.go('inbox'); true`);
+    await app.wait(`${attentionReview} && ${attentionReview}.closest('#messages-modal')`, `${layout}: collaborator sees "Review the outcome" in Waiting on you (Inbox)`);
     if (await app.evaluate(`Boolean(${homeAction('review')})`)) fail(`${layout}: the review is repeated in Your activity`);
     await app.evaluate(`${attentionReview}.click(); true`);
     await app.wait(`document.activeElement?.textContent === 'Confirm outcome and agree to reuse together'`, `${layout}: Confirm focused`);
@@ -116,7 +123,7 @@ try {
     fs.writeFileSync(path.join(out, `review-${layout}.png`), Buffer.from(shot.data, 'base64'));
     await app.evaluate(`document.activeElement.click(); true`);
     await app.wait(`window.__collab.outcome?.confirmed === true`, `${layout}: confirmed`);
-    results.push(`${layout}: collaborator reviews from Home (Confirm focused) and confirms`);
+    results.push(`${layout}: collaborator reviews from Inbox (opens in You, Confirm focused) and confirms`);
 
     // 4. Reuse, each participant separately.
     for (const viewer of ['sam', 'me']) {
@@ -134,7 +141,7 @@ try {
     if (await app.evaluate(`document.querySelectorAll('.home-signals .ie-brief-action').length`)) fail(`${layout}: an action remains when done`);
     shot = await app.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(out, `done-${layout}.png`), Buffer.from(shot.data, 'base64'));
-    results.push(`${layout}: both report reuse from Home; then "Outcome confirmed and reused by both of you", no action`);
+    results.push(`${layout}: both report reuse from Your activity; then "Outcome confirmed and reused by both of you", no action`);
     if (await app.evaluate(`window.__collab.calls.some(c => c.p_action === 'confirm' && c.viewer === 'me')`)) fail(`${layout}: the proposer's confirmation was sent`);
     await app.evaluate(`window.AppNav.go('home'); try { sessionStorage.removeItem('app-destination'); } catch (_) {} true`);
   }

@@ -102,8 +102,8 @@ jobs:
         include:
           - group: home
             suites: >-
-              run-home-community run-home-idea run-home-invitations run-home-layout
-              run-home-match-visibility run-home-signals run-home-collaboration-attention
+              run-home-community run-home-idea run-home-layout
+              run-home-signals run-home-collaboration-attention
           - group: explore
             suites: >-
               run-discover run-explore-people run-nav-network run-people-you-met run-project-entry

@@ -57,7 +57,7 @@ html.xp-v033 .xp-hero-art {
   border-radius: var(--xp-lab-radius-hero); margin: 24px 0 8px; aspect-ratio: 16 / 10;
 }
 @media (min-width: 1024px) {
-  html.xp-v033 .home-view .home-idea.xp-hero { grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr); }
+  html.xp-v033 .home-view .home-idea.xp-hero { grid-template-columns: minmax(0, 1fr); max-width: 56rem; }
   html.xp-v033 .home-view .home-idea.xp-hero > * { grid-column: 1; }
   html.xp-v033 .home-view .home-idea.xp-hero > .xp-hero-art {
     grid-column: 2; grid-row: 1 / span 5; align-self: stretch; margin: 0; aspect-ratio: auto; min-height: 340px;

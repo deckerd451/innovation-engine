@@ -1,6 +1,14 @@
-// Home: participation first for established members, discovery first otherwise.
-// The finder remains mounted while other sections update; all existing permissions,
-// safe profile rendering, suggestion dismissal and project navigation are preserved.
+// Home is one question: what would you like to change, create, or make
+// possible? The box and what it returns are the whole page.
+//
+// What used to sit under it lives where it belongs, still painted from here
+// (same data, same permissions, same handlers):
+//   - Waiting on you (invitations, outcomes to confirm, requests): at the top
+//     of Inbox, counted in the Inbox badge.
+//   - Your work (your steps, your activity, your projects, participation and
+//     collaboration settings): in You.
+// Both are built with Home and kept connected (off-stage until shown), so
+// the collaboration lookup the box uses keeps working.
 (function () {
   'use strict';
   if (window.HomeView) return;
@@ -10,11 +18,14 @@
   const digest = () => window.StartDailyDigest || {};
 
   let host = null;
+  // Built with Home, then moved into Inbox and You when those open.
+  let workEl = null;
+  let waitingEl = null;
   let request = 0;
   // unread: the live count (as the Inbox badge shows it); the report's own
   // count can be minutes old, so it is only used until the first update.
   const state = { memberId: null, accountId: null, mine: null, attention: null, personId: null, unread: null,
-    // Brief items shown under Needs your attention (not repeated below), and
+    // Brief items shown under Waiting on you (not repeated in Your work), and
     // how many attention rows are inbound requests rather than collaboration
     // steps (only those keep their existing effect on the next step).
     attentionItemIds: new Set(), inboundAttention: 0 };
@@ -34,7 +45,7 @@
     const candidate = {memberId, accountId:profile()?.user_id, adultConfirmed:consent?.adultConfirmed, scope:consent?.scope, consentVersion:consent?.consentVersion};
     if (!pilotEligible(window.HPEParticipationPilot,candidate,memberId)) return false;
     pilotEnrollment = candidate;
-    if (host) { calmly(paintSuggestions); refreshExternalInventory(); }
+    if (host) calmly(paintSuggestions);
     return true;
   }
   function withdrawPilot() {
@@ -47,8 +58,9 @@
     if (host) calmly(paintSuggestions);
   }
   const displayName = (p) => String(p?.name || p?.full_name || p?.username || '').trim();
-  const part = (name) => host?.querySelector(`[data-home="${name}"]`) || null;
-  const showing = () => document.body.dataset.destination === 'home' && !!host && document.contains(host);
+  const part = (name) => host?.querySelector(`[data-home="${name}"]`) ||
+    workEl?.querySelector(`[data-home="${name}"]`) || waitingEl?.querySelector(`[data-home="${name}"]`) || null;
+  const showing = () => ['home', 'you', 'inbox'].includes(document.body.dataset.destination) && !!host && document.contains(host);
 
   // ---------------------------------------------------------------- tasks
 
@@ -137,27 +149,12 @@
   // Move existing nodes so draft text, results and handlers survive the change.
   function arrangeHome() {
     if (!host) return;
-    if (typingInHome()) { calmly(arrangeHome); return; }
     const participating = state.mine && state.mine !== 'error' &&
       (state.mine.projects.length > 0 || state.mine.connections.length > 0);
     const view = host.querySelector('.home-view');
-    view.dataset.homeMode = participating ? 'participating' : 'discover';
-    // Every section is listed, so none is pushed to the end by the moves.
-    // Returning members: what needs them, their work, what came of it, then
-    // recommendations. New members keep discovery first.
-    // Discover first for everyone, then what is waiting on the member, the
-    // steps they chose and their own activity, then one compact section for
-    // existing work.
-    const order = ['goal', 'attention', 'steps', 'signals', 'more'];
-    const more = part('more');
-    if (more) more.querySelector('#home-more-title').textContent = participating ? 'Already working on something?' : 'Or join something already happening';
-    const grid = view.querySelector('.home-grid');
-    order.forEach((name, index) => {
-      const section = part(name);
-      if (section && grid.children[index] !== section) grid.insertBefore(section, grid.children[index] || null);
-    });
-
+    if (view) view.dataset.homeMode = participating ? 'participating' : 'discover';
   }
+
 
   // The collaboration steps another member is waiting on (an invitation
   // received, an outcome proposed for you to confirm), from the brief. They
@@ -172,21 +169,20 @@
 
   function paintAttention() {
     const inbound = (digest().inboundAttention?.(state.attention || {}) || []).filter(row => row.key !== 'unread_messages');
-    const unread = state.unread ?? Number(state.attention?.immediate_actions?.unread_messages?.count || 0);
     const collaboration = collaborationRows();
-    // Replies first, then what a collaborator is waiting on, then requests and offers.
-    const rows = [
-      ...(unread > 0 ? [{ key: 'unread_messages', count: unread, message: n => `${n} unread message${n === 1 ? '' : 's'}`, action: 'Open Inbox', handler: 'openMessaging' }] : []),
-      ...collaboration,
-      ...inbound,
-    ];
+    // Waiting on you sits at the top of Inbox, above the messages, so unread
+    // messages are not repeated here. What a collaborator is waiting on
+    // first, then requests and offers.
+    const rows = [...collaboration, ...inbound];
     state.inboundAttention = rows.length - collaboration.length;
     state.attentionItemIds = new Set(collaboration.map(row => row.collaboration.itemId));
     const attentionRow = row => row.collaboration
       ? `<li class="home-row"><span>${esc(row.message(row.count))}</span><button type="button" class="home-action" data-attention-collaboration="${esc(row.key)}">${esc(row.action)}</button></li>`
       : `<li class="home-row"><span>${esc(row.message(row.count))}</span><button type="button" class="home-action" data-attention="${esc(row.handler)}">${esc(row.action)}</button></li>`;
-    setSection('attention', rows.length ? `<h2 class="home-heading" id="home-attention-title">Needs your attention</h2>
-      <ul class="home-rows">${rows.slice(0, 1).map(attentionRow).join('')}</ul>${rows.length > 1 ? `<details class="home-more-list"><summary>More to respond to (${rows.length - 1})</summary><ul class="home-rows">${rows.slice(1).map(attentionRow).join('')}</ul></details>` : ''}` : '');
+    setSection('attention', rows.length ? `<h2 class="home-heading" id="home-attention-title">Waiting on you</h2>
+      <ul class="home-rows">${rows.slice(0, 3).map(attentionRow).join('')}</ul>${rows.length > 3 ? `<details class="home-more-list"><summary>${rows.length - 3} more</summary><ul class="home-rows">${rows.slice(3).map(attentionRow).join('')}</ul></details>` : ''}` : '');
+    // The Inbox badge counts these with unread messages.
+    window.AppNav?.setWaiting?.(rows.length);
     part('attention')?.querySelectorAll('[data-attention]').forEach(button => button.addEventListener('click', (event) => {
       const handler = event.currentTarget.dataset.attention;
       if (handler === 'openMessaging') window.AppNav?.go?.('inbox');
@@ -783,7 +779,7 @@
     } finally {
       if (current()) {
         pilotStorageBusy = false;
-        const slot = part('goal')?.querySelector('[data-pilot-control]');
+        const slot = workEl?.querySelector('[data-pilot-control]');
         const restoreFocus = slot?.contains(document.activeElement) ||
           document.activeElement === document.body && action !== 'load';
         if (slot) delete slot.dataset.mode;
@@ -866,7 +862,7 @@
   }
 
   function paintPilotControl() {
-    const slot = part('goal')?.querySelector('[data-pilot-control]');
+    const slot = workEl?.querySelector('[data-pilot-control]');
     if (!slot) return;
     const enabled = window.HPEParticipationPilot === true && !!profile()?.id;
     slot.hidden = !enabled;
@@ -926,44 +922,28 @@
       <p class="home-entry-description">Say it in your own words. We’ll help you find a real way to start.</p>
       <form class="home-idea-form" aria-labelledby="home-idea-title">
         <label class="home-sr" for="home-idea-input">What would you like to change, create, or make possible?</label>
-        <input id="home-idea-input" name="idea" maxlength="280" autocomplete="off" enterkeyhint="go" placeholder="Anything you’d like to change, create or start…">
+        <input id="home-idea-input" name="idea" maxlength="280" autocomplete="off" enterkeyhint="go" placeholder="Start a community garden…">
         <button type="submit">Discover</button>
       </form>
-      <p class="home-idea-example">Try <button type="button" class="home-link" data-idea-example="I'm looking for help with community building">Community building</button> <span aria-hidden="true">·</span> <button type="button" class="home-link" data-idea-search>Search by name instead</button></p>
-      <div class="home-idea-results" aria-live="polite"></div>
-      <div class="home-entry-settings">
-        <details data-participation-settings hidden><summary>Participation settings</summary><div data-pilot-control hidden></div></details>
-      </div>`;
-    const example = el.querySelector('[data-idea-example]');
-    const setExample = canCollaborate => {
-      example.textContent = canCollaborate ? 'Community garden' : 'Community building';
-      example.dataset.ideaExample = canCollaborate ? 'Explore a community garden' : "I'm looking for help with community building";
-    };
-    const collaboration = window.HPOECollaborationPilot === true && profile()?.user_id && window.supabase
-      ? window.HPOECollaboration?.mount(el.querySelector('.home-entry-settings'), window.supabase, profile().user_id, profile, setExample, idea => {
+      <div class="home-idea-results" aria-live="polite"></div>`;
+    // Participation and collaboration settings are in You (Your work); the
+    // collaboration panel still answers the box's lookup from there.
+    const settings = workEl?.querySelector('.home-entry-settings');
+    const collaboration = window.HPOECollaborationPilot === true && profile()?.user_id && window.supabase && settings
+      ? window.HPOECollaboration?.mount(settings, window.supabase, profile().user_id, profile, () => {}, idea => {
+        window.AppNav?.go?.('home');
         el.querySelector('#home-idea-input').value = idea;
         el.querySelector('form').requestSubmit();
       })
       : null;
-    // The example fills the field to edit or send; it never searches by itself.
-    example.addEventListener('click', (event) => {
-      const input = el.querySelector('#home-idea-input');
-      input.value = event.currentTarget.dataset.ideaExample;
-      input.focus();
-    });
     let searchRequest = 0;
     el.querySelector('#home-idea-input').addEventListener('input', () => {
       searchRequest += 1;
       el.querySelector('.home-idea-results').innerHTML = '';
     });
-    // Discover is the main path. "Search for …"/"find …", and the explicit
-    // search link, keep the existing search (and the collaboration lookup).
+    // Discover is the main path. "Search for …"/"find …", or a name or a
+    // keyword or two, keep the existing search (and the collaboration lookup).
     let searchMode = false;
-    el.querySelector('[data-idea-search]').addEventListener('click', () => {
-      const input = el.querySelector('#home-idea-input');
-      if (input.value.trim()) { searchMode = true; el.querySelector('form').requestSubmit(); }
-      else { input.placeholder = 'A name, skill or keyword…'; input.focus(); searchMode = true; }
-    });
     el.querySelector('form').addEventListener('submit', async (event) => {
       event.preventDefault();
       const input = event.currentTarget.querySelector('input');
@@ -995,7 +975,8 @@
         let result;
         try { result = await findForIdea(suggestedQuery || learning || explicitSearch?.[1] || idea, focus); }
         catch (error) { console.warn('[Home] idea search unavailable:', error?.message || error); result = 'error'; }
-        if (current()) paintIdeaResults(suggestedQuery || idea, result, !!learning);
+        // "Find …" shows what was searched for, without the word find.
+        if (current()) paintIdeaResults(suggestedQuery || explicitSearch?.[1] || idea, result, !!learning);
       };
       if (!learning && !explicitSearch && collaboration) {
         try {
@@ -1122,20 +1103,42 @@
       ${desktop ? '' : `<header class="home-header"><div class="home-avatar" aria-hidden="true">${avatar ? `<img src="${esc(avatar)}" alt="">` : esc((name || 'M').slice(0, 1).toUpperCase())}</div><h1 id="mobile-you-title"><span class="home-hello">Welcome,</span><span class="home-name">${esc(name || 'community member')}</span></h1></header>`}
       <div class="home-grid">
         <section class="home-section home-idea" data-home="goal" aria-labelledby="home-idea-title"></section>
-        <section class="home-section home-attention" data-home="attention" aria-labelledby="home-attention-title" hidden></section>
-        <section class="home-section home-steps" data-home="steps" aria-labelledby="home-steps-title" hidden></section>
-        <section class="home-section home-signals" data-home="signals" aria-labelledby="home-signals-title" hidden>
-          <h2 class="home-heading" id="home-signals-title">Your activity</h2>
-          <p class="home-signals-note">From your own records, each labelled self-reported, shared by others or confirmed. Only you see this.</p>
-          <div data-home-signals></div>
-        </section>
-        <section class="home-section home-more" data-home="more" aria-labelledby="home-more-title" hidden>
-          <h2 class="home-heading home-more-title" id="home-more-title">Already working on something?</h2>
-          <div class="home-part home-mine" data-home="mine" hidden></div>
-          <div class="home-part home-happening" data-home="happening" hidden></div>
-        </section>
       </div>
+      <div class="home-offstage" hidden></div>
     </div>`;
+    // Waiting on you (shown in Inbox) and Your work (shown in You). They stay
+    // connected off-stage until those screens open.
+    const offstage = target.querySelector('.home-offstage');
+    waitingEl = document.createElement('div');
+    waitingEl.className = 'home-view home-moved home-waiting';
+    waitingEl.innerHTML = `<section class="home-section home-attention" data-home="attention" aria-labelledby="home-attention-title" hidden></section>`;
+    workEl = document.createElement('div');
+    workEl.className = 'home-view home-moved home-work';
+    workEl.innerHTML = `<h2 class="home-work-title" id="home-work-title">Your work</h2>
+      <section class="home-section home-steps" data-home="steps" aria-labelledby="home-steps-title" hidden></section>
+      <section class="home-section home-signals" data-home="signals" aria-labelledby="home-signals-title" hidden>
+        <h3 class="home-heading" id="home-signals-title">Your activity</h3>
+        <p class="home-signals-note">From your own records, each labelled self-reported, shared by others or confirmed. Only you see this.</p>
+        <div data-home-signals></div>
+      </section>
+      <section class="home-section home-mine" data-home="mine" aria-labelledby="home-mine-title" hidden></section>
+      <div class="home-entry-settings">
+        <details data-participation-settings hidden><summary>Participation settings</summary><div data-pilot-control hidden></div></details>
+      </div>`;
+    offstage.append(waitingEl, workEl);
+  }
+
+  // Inbox and You call these when they open; the parts move, keeping their
+  // state and handlers.
+  function attachWaiting(slot) {
+    if (!slot) return;
+    if (!host) show();
+    if (waitingEl && waitingEl.parentElement !== slot) slot.append(waitingEl);
+  }
+  function attachWork(slot) {
+    if (!slot) return;
+    if (!host) show();
+    if (workEl && workEl.parentElement !== slot) slot.append(workEl);
   }
 
   async function refreshMine() {
@@ -1182,6 +1185,11 @@
     externalDismissed.clear();
     externalMember = null;
     if (host) host.innerHTML = '';
+    waitingEl?.remove();
+    workEl?.remove();
+    waitingEl = null;
+    workEl = null;
+    window.AppNav?.setWaiting?.(0);
     host = null;
     state.memberId = null;
     state.accountId = null;
@@ -1204,10 +1212,16 @@
     if (state.memberId && (String(state.memberId) !== String(p.id) || state.accountId !== p.user_id)) clear();
     if (host !== target || !target.querySelector('.home-view')) {
       if (host && host !== target) host.innerHTML = '';
+      const inbox = waitingEl?.parentElement, you = workEl?.parentElement;
+      waitingEl?.remove();
+      workEl?.remove();
       host = target;
       state.personId = null;
       build(target, desktop);
       mountGoal();
+      // Rebuilt for another width while Inbox or You held the old parts.
+      if (inbox && !inbox.classList.contains('home-offstage')) inbox.append(waitingEl);
+      if (you && !you.classList.contains('home-offstage')) you.append(workEl);
     }
     state.memberId = p.id;
     state.accountId = p.user_id;
@@ -1224,7 +1238,8 @@
     paintSuggestions();
     refreshMine();
     refreshAttention();
-    refreshExternalInventory();
+    // The external pathway list fed Home's "ways to get involved", which is
+    // no longer on Home (Discover reads the same file itself).
   }
 
   // "Write your own objective" (focused assistance) opens goal help here.
@@ -1234,10 +1249,23 @@
 
   // chooseNextTask: the rule a project's own overview uses for its next step
   // (node-panel.js); Home itself no longer picks a task.
-  window.HomeView = { show, clear, focusGoal, chooseNextTask, enrollPilot, withdrawPilot };
+  window.HomeView = { show, clear, focusGoal, chooseNextTask, enrollPilot, withdrawPilot, attachWaiting, attachWork };
+  // Inbox shows Waiting on you above the messages.
+  window.addEventListener('app-destination-changed', (event) => {
+    if (event.detail?.destination !== 'inbox') return;
+    const content = document.querySelector('#messages-modal .modal-content');
+    if (!content) return;
+    let slot = content.querySelector(':scope > .inbox-waiting');
+    if (!slot) {
+      slot = document.createElement('div');
+      slot.className = 'inbox-waiting';
+      content.insertBefore(slot, document.getElementById('messages-container'));
+    }
+    attachWaiting(slot);
+  });
   window.HomeViewTesting = { paintSignals: () => paintSignals(), taskScore, chooseNextTask, loadMine, wantsCuriosityPrompt, matchIdea, focusIdeaResults, preferParticipation, learningQuery, externalPick, pilotEligible, waysToGetInvolved, whyItFits };
 
-  // The brief carries the collaboration steps in Needs your attention too.
+  // The brief carries the collaboration steps in Waiting on you too.
   window.addEventListener('daily-brief-updated', () => { if (host) { calmly(paintSuggestions); calmly(paintAttention); } });
   window.addEventListener('total-unread-messages-updated', (event) => {
     state.unread = Math.max(0, parseInt(event.detail?.count, 10) || 0);

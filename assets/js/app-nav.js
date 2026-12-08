@@ -224,15 +224,28 @@
     return 'home';
   }
 
-  function setUnread(count) {
+  // The Inbox badge counts unread messages and what is waiting on the
+  // member (Waiting on you, painted at the top of Inbox by home-view.js).
+  let unreadCount = 0;
+  let waitingCount = 0;
+  function paintBadge() {
     const badge = document.getElementById('app-nav-inbox-badge');
     const inbox = document.querySelector('#app-nav [data-destination="inbox"]');
-    const n = Math.max(0, parseInt(count, 10) || 0);
+    const n = unreadCount + waitingCount;
     if (badge) {
       badge.hidden = n === 0;
       badge.textContent = n > 99 ? '99+' : String(n);
     }
-    inbox?.setAttribute('aria-label', n ? `Inbox, ${n} unread` : 'Inbox');
+    const parts = [unreadCount ? `${unreadCount} unread` : '', waitingCount ? `${waitingCount} waiting on you` : ''].filter(Boolean);
+    inbox?.setAttribute('aria-label', parts.length ? `Inbox, ${parts.join(', ')}` : 'Inbox');
+  }
+  function setUnread(count) {
+    unreadCount = Math.max(0, parseInt(count, 10) || 0);
+    paintBadge();
+  }
+  function setWaiting(count) {
+    waitingCount = Math.max(0, parseInt(count, 10) || 0);
+    paintBadge();
   }
 
   function wire() {
@@ -333,6 +346,7 @@
     current: () => current,
     destinations: DESTINATIONS.slice(),
     setUnread,
+    setWaiting,
   };
 
   wire();

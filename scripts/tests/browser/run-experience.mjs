@@ -632,12 +632,14 @@ try {
     check((await overflow()).page <= 0, `${name}: Home has no sideways overflow`);
     if (name === 'phone') await phoneShot(`xp-${name}-home`); else await shot(`xp-${name}-home`);
 
-    // Focus clearance on Home: a control scrolled under the bottom bar is
-    // brought clear when it receives focus (phones only).
+    // Focus clearance: a control scrolled under the bottom bar is brought
+    // clear when it receives focus (phones only). Home is one question and
+    // does not scroll, so this is checked in You, which does (Your work).
+    await callInPage(async function () { window.AppNav.go('you'); await new Promise(r => setTimeout(r, 600)); return true; });
     if (name !== 'desktop') {
-      const focusClear = await callInPage(async function (sel) {
+      const focusClear = await callInPage(async function () {
         const nav = document.getElementById('app-nav').getBoundingClientRect();
-        const targets = [...document.querySelectorAll(sel + ' .home-view button, ' + sel + ' .home-view a[href]')].filter(el => el.getBoundingClientRect().height > 0);
+        const targets = [...document.querySelectorAll('#profile-modal .ch-profile-top button, #profile-modal .ch-profile-top a[href]')].filter(el => el.getBoundingClientRect().height > 0);
         const el = targets[Math.floor(targets.length / 2)];
         // Put it just under the bottom bar.
         const scroller = (function find(node) { for (let n = node.parentElement; n && n !== document.body; n = n.parentElement) { const s = getComputedStyle(n); if (/(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1) return n; } return document.scrollingElement; })(el);
@@ -648,12 +650,12 @@ try {
         await new Promise(r => setTimeout(r, 900));
         const after = el.getBoundingClientRect();
         return { before, after: after.bottom, limit: nav.top, label: el.textContent.trim().slice(0, 40) };
-      }, rootSel());
+      });
       check(focusClear.before > focusClear.limit && focusClear.after <= focusClear.limit, `${name}: a focused control under the bottom bar is brought clear`, JSON.stringify(focusClear));
     }
 
-    // Your steps: the action row wraps as whole buttons and never pushes a
-    // card past its section (it did at 390–699px).
+    // Your steps (Your work, in You): the action row wraps as whole buttons
+    // and never pushes a card past its section (it did at 390–699px).
     const steps = await callInPage(async function () {
       const id = String(window.__fixtureProfile.id);
       const now = new Date().toISOString();

@@ -351,7 +351,9 @@ body.reflection-resizing #network-reflection { transition:none; }
   body[data-destination="network"] #command-dashboard .udc-resource-tab:not([data-resource="people"]) { display:none!important; }
   /* Home is one wide page (home-view.css lays it out); the Next steps rail
      belongs to Explore and Network. */
+  /* Home is one question, and You holds Your activity: no duplicate panel. */
   body[data-destination="home"] #network-reflection { display:none!important; }
+  body[data-destination="you"] #network-reflection { display:none!important; }
   body.buildspace-view-today[data-destination="home"] #command-dashboard { width:100%!important; }
   body.buildspace-view-today[data-destination="home"] #command-dashboard .cd-scroll-area { width:min(1080px,100%); }
 

@@ -336,3 +336,13 @@
 .home-more .home-more-title{font-size:.98rem;color:#c9d3e1;font-weight:700;margin-bottom:.5rem}
 .home-more .home-part+.home-part{margin-top:.75rem}
 .home-more .home-subheading{margin:.2rem 0 .3rem;font-size:.86rem;color:#a3adc0;font-weight:700}
+
+/* Home is one question; Waiting on you shows in Inbox and Your work in You
+   (home-view.js moves them there). */
+.home-offstage{display:none}
+.home-view.home-moved{display:grid;gap:.75rem;margin:0 0 1rem}
+.home-work-title{margin:.25rem 0 0;color:#fff;font-size:1.05rem;font-weight:800}
+.home-work .home-heading{font-size:.98rem}
+.inbox-waiting{padding:1rem 1rem 0}
+.inbox-waiting:empty,.inbox-waiting:not(:has(.home-attention:not([hidden]))){display:none}
+.home-waiting:has(> .home-attention[hidden]){display:none}

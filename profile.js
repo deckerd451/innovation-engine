@@ -553,6 +553,16 @@
       top.querySelector('.ch-profile-header').after(edit);
       top.append(actions);
     }
+    // Your work (steps, activity, projects, participation and collaboration
+    // settings): built and painted by home-view.js, moved here so Home can
+    // stay one question.
+    if (top && window.HomeView?.attachWork) {
+      const work = document.createElement('div');
+      work.className = 'ch-your-work';
+      const network = top.querySelector('.ch-your-network');
+      if (network) network.after(work); else top.append(work);
+      window.HomeView.attachWork(work);
+    }
 
 
     $("btn-open-profile-editor")?.addEventListener("click", () => window.openProfileEditor?.(), { once: true });
