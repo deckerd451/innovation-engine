@@ -31,6 +31,12 @@
     })();
   </script>
   <script>
+    // The sign-in screen shows the name the last member on this device saw at
+    // Home (experience-v033.js remembers it), so a Nearify member is not
+    // greeted by another name.
+    try { if (localStorage.getItem('ie-front-door-brand') === 'nearify') document.documentElement.classList.add('ie-door-nearify'); } catch (_) {}
+  </script>
+  <script>
     // A CharlestonHacks project claim link (#claim=CODE): keep the code in
     // this tab only (it survives sign-in here) and take it out of the address
     // bar and history at once. assets/js/hackathon-claim.js uses it.
@@ -53,13 +59,13 @@
 <link rel="stylesheet" href="dashboard.css?v=shared-nav-20261016" />
 <link rel="stylesheet" href="assets/css/quiet-mode.css" />
 <link rel="stylesheet" href="assets/css/mobile-safe-area.css?v=email-lock-20261029" />
-  <link rel="stylesheet" href="assets/css/command-dashboard.css?v=a11y-20261112-one-question" />
+  <link rel="stylesheet" href="assets/css/command-dashboard.css?v=a11y-20261112-one-question-20261208" />
 <link rel="stylesheet" href="assets/css/ui-enhancements.css" />
 <link rel="stylesheet" href="assets/css/synapse-filter.css" />
 <link rel="stylesheet" href="assets/css/admin-panel.css?v=guided-campaigns-20261121-hackathon" />
 
 <!-- Login styles (must be last to override others) -->
-<link rel="stylesheet" href="assets/css/login/login.css?v=mobile-alignment-20261201" />
+<link rel="stylesheet" href="assets/css/login/login.css?v=front-door-20261208" />
 
 <link
   rel="stylesheet"
@@ -77,18 +83,22 @@
   <div id="login-section" class="active-tab-pane ie-login-screen">
   <div class="ie-login-shell">
     <div class="ie-login-panel">
-      <div class="ie-login-brand" aria-label="CharlestonHacks">
-        <img
-          src="images/bubbleh.png"
-          alt=""
-          loading="eager"
-          class="ie-login-logo"
-        />
-        <span>CharlestonHacks</span>
-      </div>
+      <!-- The same name and question as Home. A device where a Nearify member
+           last signed in shows Nearify (html.ie-door-nearify, set in <head>). -->
+      <p class="ie-login-brand ie-door-brand-ie">CharlestonHacks · Innovation Engine</p>
+      <p class="ie-login-brand ie-door-brand-nearify"><span class="ie-door-nearify-name">Nearify</span><span>Stewarded by CharlestonHacks, a nonprofit. Powered by Innovation Engine.</span></p>
 
-      <h1 class="ie-login-title">Innovation Engine</h1>
-      <p class="ie-login-supporting">What do you want to make possible?</p>
+      <h1 class="ie-login-title">What would you like to change, create, or make possible?</h1>
+      <p class="ie-login-supporting">Say it in your own words. We’ll help you find a real way to start.</p>
+
+      <!-- Type the idea first; it is kept in this tab through sign-in and opens
+           Discover afterwards (assets/js/front-door.js). -->
+      <form class="ie-door-idea" id="ie-door-idea" novalidate>
+        <label class="sr-only" for="ie-door-idea-input">Your idea</label>
+        <input id="ie-door-idea-input" name="idea" type="text" maxlength="500" autocomplete="off" placeholder="Start a community garden…">
+        <button type="submit">Discover</button>
+      </form>
+      <p class="ie-door-idea-note" id="ie-door-idea-note" role="status" aria-live="polite"></p>
 
       <section class="ie-login-preview" id="ie-login-preview" aria-label="A community need and ways people can contribute" hidden>
         <p class="ie-login-preview-label">Inside Innovation Engine</p>
@@ -104,7 +114,7 @@
       </section>
 
       <div class="ie-login-module">
-        <p class="ie-login-module-label">Find people and opportunities. Make things happen in Charleston.</p>
+        <p class="ie-login-module-label">Sign in or join to find people and opportunities in Charleston.</p>
 
         <div class="ie-oauth-buttons">
           <button id="github-login" class="ie-oauth-btn ie-oauth-btn--github" type="button">
@@ -149,6 +159,7 @@
   </div>
 </div>
   <script type="module" src="assets/js/login-preview.js?v=live-preview-20261201"></script>
+  <script src="assets/js/front-door.js?v=20261208" defer></script>
   <script type="module" src="assets/js/community-need-publishing.js?v=20261201"></script>
   <div
     class="unified-main"
@@ -756,7 +767,7 @@
 
   <script src="assets/js/messaging.js?v=screen-system-20261121-usability-20261208" defer></script>
 
-  <script type="module" src="auth.js?v=email-lock-20261029-innovation-engine"></script>
+  <script type="module" src="auth.js?v=email-lock-20261029-innovation-engine-20261208"></script>
   <script type="module" src="assets/js/nearify-link.js?v=permissions-20261207"></script>
   <script type="module" src="assets/js/nearify-events-panel.js?v=met-once-20261027"></script>
   <script type="module" src="profile.js?v=screen-system-20261121-one-question-20261208"></script>
@@ -1266,9 +1277,9 @@
        Turn on for listed members (community ids) after release authorization.
        Roll back: set members to [] (or delete this line). -->
   <script>window.ExperiencePresentationV033 = { allMembers: true, members: ["11484362-de0b-4774-8482-0f8d9581c8fc"] };</script>
-  <link rel="stylesheet" href="assets/css/experience-v033.css?v=20261203-lighter">
+  <link rel="stylesheet" href="assets/css/experience-v033.css?v=20261208-front-door">
   <link rel="stylesheet" href="assets/css/experience-v033-app.css?v=20261207-notes">
-  <link rel="stylesheet" href="assets/css/experience-v034-editorial.css?v=20261207-one-question">
+  <link rel="stylesheet" href="assets/css/experience-v034-editorial.css?v=20261208-front-door">
   <script src="assets/js/editorial-photos.js?v=20261203-editorial" defer></script>
   <script>window.NearifyBranding = { members: ["11484362-de0b-4774-8482-0f8d9581c8fc"] };</script>
   <script src="assets/js/experience-v033.js?v=20261207-one-question" defer></script>

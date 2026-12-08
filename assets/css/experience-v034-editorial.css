@@ -49,7 +49,7 @@ html.xp-v033 .xp-eyebrow {
   margin: 0 0 4px; color: var(--xp-accent); font-size: 12px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase;
 }
 html.xp-v033 .home-view .xp-hero #home-idea-title {
-  font-size: clamp(38px, 4.6vw, 66px) !important; line-height: 1.03 !important; letter-spacing: -.055em !important;
+  font-size: clamp(38px, 4.6vw, 66px) !important; line-height: 1.05 !important; letter-spacing: -.035em !important;
   margin: 12px 0 18px !important; max-width: 14ch;
 }
 html.xp-v033 .home-view .xp-hero .home-entry-description { font-size: 18px; max-width: 34ch; margin-bottom: 8px; }

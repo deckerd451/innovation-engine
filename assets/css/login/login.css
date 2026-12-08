@@ -570,3 +570,98 @@
     margin-block: 0;
   }
 }
+
+/* =========================
+   FRONT DOOR (2026-12-08): the sign-in screen in Home's look (black canvas,
+   cream headline, green accent, system type) with Home's question and its
+   idea box. Later rules on purpose: they override the older look above.
+========================= */
+.ie-login-screen {
+  background: #080808;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #fafafa;
+}
+.ie-login-shell { max-width: 56rem; }
+.ie-login-panel {
+  padding: clamp(1.4rem, 4vw, 2.75rem);
+  border-radius: 28px;
+  border: 1px solid #303a32;
+  background: #0f0f0f;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.ie-login-panel::before { content: none; }
+.ie-login-brand {
+  display: block;
+  margin: 0 0 .9rem;
+  color: #80d6a3;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+.ie-door-brand-nearify { display: none; }
+html.ie-door-nearify .ie-door-brand-ie { display: none; }
+html.ie-door-nearify .ie-door-brand-nearify {
+  display: grid; gap: .2rem; color: #b7b7b7; font-size: 14px; font-weight: 500; letter-spacing: 0; text-transform: none;
+}
+.ie-door-nearify-name { color: #fafafa; font-size: 1.6rem; font-weight: 750; letter-spacing: -.02em; }
+.ie-login-title {
+  margin: 0 0 .9rem;
+  max-width: 18ch;
+  color: #fbf6ea;
+  font-size: clamp(36px, 5vw, 64px);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -.035em;
+  text-transform: none;
+}
+.ie-login-supporting {
+  margin: 0 0 1.1rem;
+  max-width: 34ch;
+  color: #b7b7b7;
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+.ie-door-idea {
+  display: flex; align-items: center; gap: .5rem;
+  margin: 0; padding: .4rem .4rem .4rem 1.1rem;
+  border: 1px solid #6e6e6e; border-radius: 999px; background: #1b1b1b;
+}
+.ie-door-idea:focus-within { border-color: #80d6a3; box-shadow: 0 0 0 1px #80d6a3; }
+.ie-door-idea input {
+  flex: 1 1 auto; min-width: 0; min-height: 44px; border: 0; outline: 0; background: transparent;
+  color: #fafafa; font: inherit; font-size: 17px;
+}
+.ie-door-idea input::placeholder { color: #9a9a9a; }
+.ie-door-idea button {
+  flex: 0 0 auto; min-height: 48px; padding: 0 1.4rem; border: 0; border-radius: 999px;
+  background: #80d6a3; color: #092418; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer;
+}
+.ie-door-idea button::after { content: " →"; content: " →" / ""; }
+.ie-door-idea button:focus-visible { outline: 3px solid #fafafa; outline-offset: 2px; }
+.ie-door-idea-note { min-height: 1.4em; margin: .6rem 0 0; color: #c9e9d6; font-size: 15px; }
+.ie-door-idea-note:empty { min-height: 0; margin: 0; }
+.ie-login-module {
+  margin-top: 1.25rem; padding: 1.1rem; border: 1px solid #343434; border-radius: 18px; background: #151515;
+}
+.ie-login-module-label { color: #b7b7b7; }
+.ie-oauth-btn {
+  border: 1px solid #343434;
+  background: #1b1b1b;
+  color: #fafafa;
+  box-shadow: none;
+}
+.ie-oauth-btn:hover { border-color: #80d6a3; background: #1f2421; transform: none; }
+.ie-oauth-btn:focus-visible { outline: 3px solid #80d6a3; outline-offset: 2px; }
+.ie-login-hint:empty { display: none; }
+.ie-login-footer { color: #b7b7b7; }
+.ie-login-footer i { color: #80d6a3; }
+@media (max-width: 520px) {
+  .ie-door-idea { flex-wrap: wrap; border-radius: 22px; padding: .5rem; }
+  .ie-door-idea input { flex-basis: 100%; padding: 0 .6rem; }
+  .ie-door-idea button { width: 100%; }
+}

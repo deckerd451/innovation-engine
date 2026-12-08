@@ -133,7 +133,8 @@ html.xp-v033 .home-idea-form button[type="submit"] {
   font-weight: 700;
   min-height: 48px;
 }
-html.xp-v033 .home-idea-form button[type="submit"]::after { content: " ↗"; content: " ↗" / ""; }
+/* Discover opens inside the app: a plain arrow, not "opens another site". */
+html.xp-v033 .home-idea-form button[type="submit"]::after { content: " →"; content: " →" / ""; }
 html.xp-v033 .home-idea .home-link { color: var(--xp-accent); }
 /* Needs your attention: a quiet heading, no orange. */
 html.xp-v033 .home-attention { border-color: var(--xp-line) !important; background: var(--xp-surface-2) !important; }
