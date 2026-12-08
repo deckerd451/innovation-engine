@@ -320,6 +320,8 @@
     const panel = document.querySelector('#login-section .ie-login-module');
     let note = document.getElementById('hc-login-note');
     if (!on) { note?.remove(); return; }
+    // The sign-in buttons show at once for a claim (front-door.js).
+    root.FrontDoor?.showSignIn?.('claim', { focus: false });
     if (!panel || note) return;
     note = node('p', 'Sign in or join with GitHub or Google to claim your CharlestonHacks project. Nothing is shown until you choose.', 'hc-login-note');
     note.id = 'hc-login-note';

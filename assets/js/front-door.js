@@ -1,4 +1,6 @@
-// The front door: a visitor can type their idea on the sign-in screen before
+// The front door, one step at a time: the sign-in screen asks Home's
+// question; the sign-in buttons appear after Discover is pressed, or from
+// "Already a member? Sign in". A visitor can type their idea before
 // signing in. The idea is kept in this tab only (sessionStorage, so it
 // survives a GitHub or Google sign-in in the same tab and is gone when the tab
 // closes), and once they are signed in it goes into Home's question and opens
@@ -19,14 +21,40 @@
   }
   function forget() { try { sessionStorage.removeItem(KEY); } catch (_) {} }
 
+  const LABELS = {
+    idea: 'Sign in or join to see who can help with it.',
+    member: 'Sign in or join.',
+    claim: 'Sign in or join to claim your project.',
+  };
+  // Shows the sign-in buttons (once asked for) and moves focus to them.
+  function showSignIn(reason = 'member', { focus = true } = {}) {
+    const group = document.getElementById('ie-door-signin');
+    const member = document.getElementById('ie-door-member');
+    if (!group) return;
+    const label = document.getElementById('ie-door-signin-label');
+    if (label) label.textContent = LABELS[reason] || LABELS.member;
+    group.hidden = false;
+    if (member) { member.setAttribute('aria-expanded', 'true'); member.hidden = true; }
+    if (focus) document.getElementById('github-login')?.focus();
+  }
+  function hideSignIn() {
+    const group = document.getElementById('ie-door-signin');
+    const member = document.getElementById('ie-door-member');
+    if (group) group.hidden = true;
+    if (member) { member.hidden = !!root.__CH_PORTAL_AUTH_HANDOFF__; member.setAttribute('aria-expanded', 'false'); }
+  }
+
   function bind() {
     const form = document.getElementById('ie-door-idea');
     const input = document.getElementById('ie-door-idea-input');
     const note = document.getElementById('ie-door-idea-note');
     if (!form || !input || form.dataset.bound) return;
     form.dataset.bound = '1';
+    // Signing in through the Member Portal has no buttons here (auth.js).
+    if (root.__CH_PORTAL_AUTH_HANDOFF__) document.getElementById('ie-door-member')?.setAttribute('hidden', '');
+    document.getElementById('ie-door-member')?.addEventListener('click', () => showSignIn('member'));
     const kept = pending();
-    if (kept && !input.value) input.value = kept;
+    if (kept && !input.value) { input.value = kept; showSignIn('idea', { focus: false }); }
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const text = input.value.trim();
@@ -36,8 +64,8 @@
         return;
       }
       try { sessionStorage.setItem(KEY, JSON.stringify({ text: text.slice(0, 500), at: Date.now() })); } catch (_) { /* storage unavailable */ }
-      note.textContent = 'Kept. Sign in or join below, and we’ll look for people and ways to start on it.';
-      document.getElementById('github-login')?.focus();
+      note.textContent = 'Kept. Sign in, and we’ll look for people and ways to start on it.';
+      showSignIn('idea');
     });
   }
 
@@ -48,6 +76,7 @@
     const note = document.getElementById('ie-door-idea-note');
     if (input) input.value = '';
     if (note) note.textContent = '';
+    hideSignIn();
   }
 
   // Signed in: put the idea into Home's question and open Discover.
@@ -91,5 +120,5 @@
   root.addEventListener('user-logged-out', () => { forget(); clearDoor(); });
   const start = () => { bind(); open(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
-  root.FrontDoor = { open, pending };
+  root.FrontDoor = { open, pending, showSignIn };
 })(typeof window !== 'undefined' ? window : globalThis);

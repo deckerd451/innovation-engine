@@ -177,10 +177,12 @@ try {
     // 1b. Signed out: the sign-in screen says what signing in is for; an old code is dropped.
     check(await run(`(() => { const old = window.currentUserProfile; window.currentUserProfile = null; const l = document.getElementById('login-section'); const was = l.style.display; l.style.display = '';
       sessionStorage.setItem('hackathon-claim', JSON.stringify({ code: 'GOODCODE2345', at: Date.now() })); window.HackathonClaims.claimPending();
-      const note = document.getElementById('hc-login-note')?.textContent || ''; window.currentUserProfile = old; l.style.display = was;
+      const note = document.getElementById('hc-login-note')?.textContent || ''; const buttons = !document.getElementById('ie-door-signin').hidden
+        && document.getElementById('ie-door-signin-label').textContent === 'Sign in or join to claim your project.'; window.currentUserProfile = old; l.style.display = was;
       sessionStorage.setItem('hackathon-claim', JSON.stringify({ code: 'GOODCODE2345', at: Date.now() - 25 * 3600e3 })); window.HackathonClaims.claimPending();
-      const dropped = !sessionStorage.getItem('hackathon-claim'); document.getElementById('hc-login-note')?.remove(); return /claim your CharlestonHacks project/.test(note) && dropped; })()`),
-      `${layout}: signed out, the sign-in screen explains; a day-old code is dropped`);
+      const dropped = !sessionStorage.getItem('hackathon-claim'); document.getElementById('hc-login-note')?.remove(); document.getElementById('ie-door-signin').hidden = true; document.getElementById('ie-door-member').hidden = false;
+      return /claim your CharlestonHacks project/.test(note) && buttons && dropped; })()`),
+      `${layout}: signed out, the sign-in screen explains and shows the sign-in buttons at once; a day-old code is dropped`);
     const ours = app.errors.filter(e => /hackathon-claim/.test(e));
     check(!ours.length, `${layout}: no page errors from the claim flow (${ours.join(' | ')})`);
   }
