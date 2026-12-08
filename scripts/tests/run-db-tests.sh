@@ -555,3 +555,15 @@ PN=( "${PSQL[@]}" -d ie_public_needs )
 "${PN[@]}" -f "$ROOT/scripts/tests/public-community-needs-db.sql" >/dev/null
 "${PN[@]}" -f "$ROOT/supabase/sql/rollback/20261201_public_community_needs_rollback.sql" >/dev/null
 echo "   ok (owner-only drafts, explicit publication, public-field allowlist, expiry, withdrawal and rollback)"
+
+echo "CharlestonHacks projects: team claims, opt-in names and messaging (20261208)"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_hackathon_projects" >/dev/null
+HP=( "${PSQL[@]}" -d ie_hackathon_projects )
+"${HP[@]}" -f "$ROOT/scripts/tests/fixtures/hackathon-projects-bootstrap.sql" >/dev/null
+"${HP[@]}" -f "$ROOT/supabase/sql/migrations/20261208_hackathon_projects.sql" >/dev/null
+"${HP[@]}" -f "$ROOT/scripts/tests/hackathon-projects-db.sql" >/dev/null
+"${HP[@]}" -f "$ROOT/supabase/sql/rollback/20261208_hackathon_projects_rollback.sql" >/dev/null
+[ "$("${HP[@]}" -At -c "SELECT count(*) FROM pg_class WHERE relname LIKE 'hackathon%'")" = "0" ] \
+  || { echo "   FAIL: rollback left hackathon tables"; exit 1; }
+"${HP[@]}" -f "$ROOT/supabase/sql/migrations/20261208_hackathon_projects.sql" >/dev/null
+echo "   ok (seed unpublished, no direct reads, admin-only codes stored as hashes, claim, rate limit, opt-in names and messaging, withdrawal, revoke, expiry, rollback and reapply)"
