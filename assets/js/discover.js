@@ -121,6 +121,8 @@
   // The raw reviewed inventory is cached briefly; which rows are current is
   // worked out again on every read.
   async function loadPathways() {
+    // External pathways are retired unless switched back on (index.html).
+    if (window.HPEExternalPathways !== true) return [];
     if (inventoryCache && Date.now() - inventoryCache.at < 300000) return currentPathways(inventoryCache.raw);
     try {
       const response = await fetch('./data/hpe-published-opportunities.json', { credentials: 'omit', cache: 'no-store' });

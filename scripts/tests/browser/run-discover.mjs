@@ -161,7 +161,9 @@ const fake = fs.readFileSync(path.join(here, 'scripts/tests/fixtures/fake-supaba
 // the checks that want the presentation turn it on themselves.
 // run-experience.mjs covers Discover with the presentation on.
 const pinPresentationOff = `(() => { let value, first = true; Object.defineProperty(window, 'ExperiencePresentationV033', { configurable: true, get: () => value, set: next => { if (first) { first = false; value = { members: [] }; return; } value = next; } }); })();`;
-const boot = `${pinPresentationOff}\n${fixtures}\n${fake}\n(() => {
+// External pathways are retired by default (index.html leaves the switch
+// unset); this suite checks them switched back on.
+const boot = `window.HPEExternalPathways = true;\n${pinPresentationOff}\n${fixtures}\n${fake}\n(() => {
   const scenario = new URLSearchParams(location.search).get('scenario') || 'established';
   const { ID } = window.AssistanceFixtures;
   const seed = window.AssistanceFixtures.seed();

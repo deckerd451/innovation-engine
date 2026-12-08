@@ -1,7 +1,7 @@
 name: HPE opportunity freshness
 on:
-  schedule:
-    - cron: '15 13 * * *'
+  # The daily schedule stopped when the external pathways were retired
+  # (2026-12-07); run it by hand if they are switched back on.
   workflow_dispatch:
   pull_request:
     paths:

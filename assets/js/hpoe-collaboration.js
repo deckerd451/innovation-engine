@@ -78,6 +78,8 @@
 
   let externalInventory = null;
   async function loadExternalResources() {
+    // External pathways are retired unless switched back on (index.html).
+    if (root.HPEExternalPathways !== true) return [];
     if (externalInventory) return externalInventory;
     try {
       const response = await fetch('./data/hpe-published-opportunities.json', { credentials: 'omit', cache: 'no-store' });
