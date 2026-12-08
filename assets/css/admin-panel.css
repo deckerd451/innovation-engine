@@ -894,3 +894,21 @@
 .admin-campaigns #campaign-report-section{scroll-margin-top:1rem}
 
 .admin-campaigns #campaign-preview-result .campaign-recipients{max-height:20rem;overflow:auto;padding-right:.5rem}
+
+/* CharlestonHacks projects (admin-hackathon-projects.js). */
+.admin-hp .admin-hp-back{margin-bottom:.75rem;padding:.5rem .9rem}
+.admin-hp-list{list-style:none;padding:0;margin:0;display:grid;gap:1rem}
+.admin-hp-project{min-width:0;border:1px solid #3b4057;border-radius:12px;padding:1rem;background:rgba(255,255,255,.02)}
+.admin-hp-head h3{margin:0;overflow-wrap:anywhere}
+.admin-hp-meta,.admin-hp-state,.admin-hp-link p,.admin-hp-team p{color:#c4c8d4;line-height:1.5;margin:.35rem 0;overflow-wrap:anywhere}
+.admin-hp-meta a{color:#8de9f4}
+.admin-hp-on{color:#7ef0b0}.admin-hp-off{color:#f1f3fa}
+.admin-hp-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin:.5rem 0}
+.admin-hp-confirm-pair{display:inline-flex;flex-wrap:wrap;gap:.5rem}
+.admin-hub .admin-hp-danger{border-color:#8a4a3a}
+.admin-hub .admin-hp-confirm{background:#3a1a14;border-color:#e0795f}
+.admin-hp-made:not(:empty){display:grid;gap:.5rem;margin:.5rem 0;padding:.75rem;border:1px solid #00b8cc;border-radius:8px}
+.admin-hp-url{width:100%;min-height:44px;font:inherit;color:#eef7ff;background:#0b1220;border:1px solid #347389;border-radius:8px;padding:.5rem .65rem;box-sizing:border-box}
+.admin-hp-team h4{margin:.75rem 0 .25rem}
+.admin-hp-people{list-style:none;padding:0;margin:0;display:grid;gap:.5rem}
+.admin-hp-people li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;border-top:1px solid #2b3145;padding-top:.5rem}

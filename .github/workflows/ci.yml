@@ -111,6 +111,7 @@ jobs:
             suites: >-
               run-settings run-nearify-consent run-profile-photo run-admin-analytics-overlay
               run-mobile-admin run-collaboration-outcome run-assistance-journey run-logout-confirm
+              run-admin-hackathon-projects
           # responsive-parity takes about 25 minutes in one run, so it is
           # split by section (PARITY_SECTIONS) across four jobs.
           - group: parity-sizes

@@ -77,6 +77,7 @@ export async function renderAdminOverview(container, {section = 'overview', navi
     if (community) {
       action(trend, 'Manage projects', 'Review projects, participation and theme assignments.', () => go('projects'));
       action(trend, 'Manage organizations', 'Review organizations and their community presence.', () => go('organizations'));
+      action(trend, 'CharlestonHacks projects', 'Make claim links for hackathon teams, see who claimed what, and unpublish if needed.', () => go('hackathon'));
       action(trend, 'Open network analytics', 'Explore connections, skills, opportunities and engagement reports.', () => go('analytics'));
     } else if (Array.isArray(traffic?.daily) && traffic.daily.length && traffic.daily.every(day => /^\d{4}-\d{2}-\d{2}$/.test(day.day) && count(day.visits) !== null)) {
       trend.append(node('p', 'Rolling 7 days · UTC dates · first and last days are partial.', 'admin-hub-note'));

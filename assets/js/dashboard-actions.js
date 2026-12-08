@@ -1232,7 +1232,7 @@ function loadAdminTabContent(tabName, personId = null, peopleFilters = null) {
   const content = document.getElementById('admin-tab-content');
   if (!content) return;
 
-  const parentSection = ({projects: 'community', organizations: 'community', analytics: 'community', campaigns: 'manage', system: 'privacy'})[tabName] || tabName;
+  const parentSection = ({projects: 'community', organizations: 'community', analytics: 'community', hackathon: 'community', campaigns: 'manage', system: 'privacy'})[tabName] || tabName;
   document.querySelectorAll('#admin-panel .admin-main-tabs .admin-tab').forEach(button => {
     const selected = button.dataset.tab === parentSection;
     button.classList.toggle('active-admin-tab', selected);
@@ -1250,9 +1250,18 @@ function loadAdminTabContent(tabName, personId = null, peopleFilters = null) {
     }).catch(() => { if (content.isConnected && content.dataset.activeTab === 'campaigns') content.textContent = 'Campaigns could not load. Select another section and try again.'; });
     return;
   }
+  if (tabName === 'hackathon') {
+    content.textContent = 'Loading CharlestonHacks projects…';
+    import('./admin-hackathon-projects.js?v=20261208').then(({ renderHackathonProjects }) => {
+      if (content.isConnected && content.dataset.activeTab === 'hackathon') return renderHackathonProjects(content, { navigate: loadAdminTabContent });
+    }).catch(() => {
+      if (content.isConnected && content.dataset.activeTab === 'hackathon') content.textContent = 'CharlestonHacks projects could not load. Select another section and try again.';
+    });
+    return;
+  }
   if (tabName === 'overview' || tabName === 'community') {
     content.textContent = 'Loading admin overview…';
-    import('./admin-overview.js?v=campaigns-20261114').then(({ renderAdminOverview }) => {
+    import('./admin-overview.js?v=campaigns-20261114-hackathon').then(({ renderAdminOverview }) => {
       if (content.isConnected && content.dataset.activeTab === tabName) {
         return renderAdminOverview(content, {section: tabName, navigate: loadAdminTabContent});
       }
