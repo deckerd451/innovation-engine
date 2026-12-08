@@ -468,7 +468,7 @@ The register uses seven classes:
 | Public projects with owner opt-in (decision 7) | **Designed** (step G; migration) | Owner decision Nov 30 |
 | Community intelligence aggregates | **Designed** | 1 `community_intelligence_events` row |
 | The Discover flow of section 14 | **Merged**, for every member (Listen → Reflect → Reframe → Discover → Act); lighter path from Home (#483) | `discover.js`; #449–#467, #483 |
-| External knowledge: past CharlestonHacks projects in Discover (#472) | **Gated** (one pilot member) | `DiscoverExternalKnowledge`; `data/external-knowledge.json` |
+| CharlestonHacks projects in Discover (#472; claims #498–#501) | **Merged**: shown to every signed-in member once a team member claims and publishes; names and messaging opt-in per person | `published_hackathon_projects()` (20261208); `discover.js`, `hackathon-claim.js`, `admin-hackathon-projects.js` |
 | Explore: why-this-person and direct contact; request notes (#481, #482, #486) | **Merged**, for every member; notes migration applied 2026-12-07 | `command-dashboard.js`, `connection-notes.js` |
 
 ---
@@ -578,7 +578,6 @@ Client flags in `index.html`:
 | `HPOECompositionalPilot` | unset |
 | `ExperiencePresentationV033` | `{ allMembers: true }` (since #489, 2026-12-07) |
 | `NearifyBranding` | one pilot member |
-| `DiscoverExternalKnowledge` | one pilot member (#472) |
 | `DiscoverIntelligence` | `true` (Gemini, asked per member) |
 
 ---

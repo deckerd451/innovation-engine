@@ -1,5 +1,16 @@
 # External knowledge: past hackathon projects and upcoming events
 
+> **Superseded for CharlestonHacks projects (2026-12-08).** Discover now reads
+> projects from the database: `published_hackathon_projects()` (migration
+> `20261208_hackathon_projects`), showing only projects a team member claimed
+> with the owner's claim link and chose to publish, with names and messaging
+> opt-in per person. The `DiscoverExternalKnowledge` flag and
+> `data/external-knowledge.json` are removed. Admin → Community →
+> CharlestonHacks projects makes claim links; the claim flow is
+> `assets/js/hackathon-claim.js`. The matching module
+> (`assets/js/external-knowledge.js`) and the offline tools below are
+> unchanged; the sections below describe the earlier pilot.
+
 **Status:** controlled production pilot candidate. Past CharlestonHacks projects appear in Discover **only for the members listed in the `DiscoverExternalKnowledge` flag** (initially one owner account), from a reviewed file that only an owner-signed production authorization can produce. Everything else stays offline: the evaluation, audit and enrichment tools.
 
 ## Pilot
