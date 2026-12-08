@@ -759,28 +759,11 @@ class EnhancedStartUI {
             }
           }
           
-          // Fetch themes (try different column names)
-          let themeParticipants = null;
-          let themesError = null;
-          
-          // Try community_id first
-          const result1 = await window.supabase
+          // Fetch the themes this member takes part in.
+          const { data: themeParticipants, error: themesError } = await window.supabase
             .from('theme_participants')
             .select('theme_id')
             .eq('community_id', userProfile.id);
-          
-          if (result1.error) {
-            // Try participant_id
-            const result2 = await window.supabase
-              .from('theme_participants')
-              .select('theme_id')
-              .eq('participant_id', userProfile.id);
-            
-            themeParticipants = result2.data;
-            themesError = result2.error;
-          } else {
-            themeParticipants = result1.data;
-          }
           
           if (themesError) {
             console.error('Error fetching theme participants:', themesError);

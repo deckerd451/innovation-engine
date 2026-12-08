@@ -3570,7 +3570,8 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
           .select("*, to_user:community!connections_to_user_id_fkey(id, name, image_url, user_id, photo_visible, photo_consent_at)")
           .eq("from_user_id", state.communityProfile.id)
           .eq("status", "accepted")
-          .order("updated_at", { ascending: false })
+          // connections has no updated_at; ordering by it made this query fail.
+          .order("created_at", { ascending: false })
           .limit(10);
 
         if (!acceptError && acceptedConnections) {
@@ -3580,7 +3581,7 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
               type: "success",
               title: "Connection Accepted",
               message: `${conn.to_user?.name || "Someone"} accepted your connection request`,
-              timestamp: conn.updated_at,
+              timestamp: conn.created_at,
               read: true,
               image: window.profilePhotoUrl?.(conn?.to_user),
               data: conn

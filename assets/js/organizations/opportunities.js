@@ -20,8 +20,6 @@
 //  - getOpportunity(id)
 //  - getOpportunities(filters)
 //  - getOpportunitiesByOrganization(organizationId)
-//  - incrementViewCount(id)
-//  - incrementApplicationCount(id)
 //  - getOpportunityInterest(id)
 //  - expressOpportunityInterest(id)
 //  - withdrawOpportunityInterest(id)
@@ -480,66 +478,6 @@ export async function getOpportunitiesByOrganization(organizationId) {
   }
 }
 
-/**
- * Increment view count for an opportunity
- * @param {String} id - Opportunity ID
- * @returns {Promise<Boolean>} Success status
- */
-export async function incrementViewCount(id) {
-  try {
-    const { error } = await supabase.rpc("increment_opportunity_views", {
-      opportunity_id: id,
-    });
-
-    // If RPC doesn't exist, use a regular update
-    if (error && error.code === "42883") {
-      const { error: updateError } = await supabase
-        .from("opportunities")
-        .update({ view_count: supabase.raw("view_count + 1") })
-        .eq("id", id);
-
-      if (updateError) throw updateError;
-    } else if (error) {
-      throw error;
-    }
-
-    return true;
-  } catch (error) {
-    console.error("Error incrementing view count:", error);
-    return false;
-  }
-}
-
-/**
- * Increment application count for an opportunity
- * @param {String} id - Opportunity ID
- * @returns {Promise<Boolean>} Success status
- */
-export async function incrementApplicationCount(id) {
-  try {
-    const { error } = await supabase.rpc("increment_opportunity_applications", {
-      opportunity_id: id,
-    });
-
-    // If RPC doesn't exist, use a regular update
-    if (error && error.code === "42883") {
-      const { error: updateError } = await supabase
-        .from("opportunities")
-        .update({ application_count: supabase.raw("application_count + 1") })
-        .eq("id", id);
-
-      if (updateError) throw updateError;
-    } else if (error) {
-      throw error;
-    }
-
-    return true;
-  } catch (error) {
-    console.error("Error incrementing application count:", error);
-    return false;
-  }
-}
-
 // ========================
 // OPPORTUNITY INTEREST
 // ========================
@@ -708,8 +646,6 @@ if (typeof window !== "undefined") {
     getOpportunity,
     getOpportunities,
     getOpportunitiesByOrganization,
-    incrementViewCount,
-    incrementApplicationCount,
     getOpportunityInterest,
     expressOpportunityInterest,
     withdrawOpportunityInterest,
