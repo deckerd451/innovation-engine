@@ -37,6 +37,19 @@
     try { if (localStorage.getItem('ie-front-door-brand') === 'nearify') document.documentElement.classList.add('ie-door-nearify'); } catch (_) {}
   </script>
   <script>
+    // A link to a member's profile (#member=<id>, e.g. from an organization's
+    // team): kept in this tab through sign-in, taken out of the address bar
+    // at once. assets/js/member-link.js opens it.
+    (function () {
+      try {
+        var m = /^#member=([0-9a-fA-F-]{36})$/.exec(location.hash);
+        if (!m) return;
+        sessionStorage.setItem('ie-member-link', JSON.stringify({ id: m[1].toLowerCase(), at: Date.now() }));
+        history.replaceState(history.state, '', location.pathname + location.search);
+      } catch (_) {}
+    })();
+  </script>
+  <script>
     // A CharlestonHacks project claim link (#claim=CODE): keep the code in
     // this tab only (it survives sign-in here) and take it out of the address
     // bar and history at once. assets/js/hackathon-claim.js uses it.
@@ -720,6 +733,7 @@
 
   <!-- Profile columns the site reads (never email); before every other script that queries profiles -->
   <script src="assets/js/profile-columns.js?v=email-lock-20261029"></script>
+  <script src="assets/js/member-link.js?v=20261208" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js" defer></script>
 
   <script type="module" src="assets/js/logger.js?v=fc09b39b-17701461547"></script>
