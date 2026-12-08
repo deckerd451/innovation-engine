@@ -116,21 +116,23 @@
     document.documentElement.classList.toggle('ie-door-nearify', value === 'nearify');
   }
   let signingOut = false;
-  let settle = null;
+  let signedInSince = 0;
+  // Checked when a member loads and then every 2 s while signed in, so a
+  // late or missed event cannot leave the name unremembered.
   function rememberBrand() {
-    if (!root.currentUserProfile?.id || signingOut) return;
-    if (nearifyShown()) { clearTimeout(settle); remember('nearify'); return; }
-    clearTimeout(settle);
-    settle = setTimeout(() => {
-      if (root.currentUserProfile?.id && !signingOut && !nearifyShown()) remember('ie');
-    }, 3000);
+    const member = root.currentUserProfile?.id;
+    if (!member || signingOut) { signedInSince = 0; return; }
+    if (!signedInSince) signedInSince = Date.now();
+    if (nearifyShown()) { remember('nearify'); return; }
+    if (Date.now() - signedInSince >= 3000) remember('ie');
   }
+  setInterval(rememberBrand, 2000);
   if (typeof MutationObserver === 'function') {
     new MutationObserver(() => { if (nearifyShown()) rememberBrand(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   }
 
   root.addEventListener('profile-loaded', () => { signingOut = false; rememberBrand(); open(); });
-  root.addEventListener('user-logged-out', () => { signingOut = true; clearTimeout(settle); forget(); clearDoor(); });
+  root.addEventListener('user-logged-out', () => { signingOut = true; signedInSince = 0; forget(); clearDoor(); });
   // A member may already be signed in by the time this script runs.
   const start = () => { bind(); rememberBrand(); open(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();

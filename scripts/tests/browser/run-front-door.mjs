@@ -134,7 +134,7 @@ try {
     check(!(await run(`!!document.querySelector('.dsc-overlay')`)), `${layout}: it opens only once`);
 
     // The name seen at Home is remembered for the next sign-in screen.
-    await wait(`localStorage.getItem('ie-front-door-brand') === 'ie'`, 'remembered as Innovation Engine', 6000);
+    await wait(`localStorage.getItem('ie-front-door-brand') === 'ie'`, 'remembered as Innovation Engine', 12000);
     check(true, `${layout}: a member without Nearify branding is remembered as Innovation Engine, after a moment signed in`);
     await run(`document.documentElement.classList.add('xp-nearify-branding'); true`);
     await app.sleep(100);
