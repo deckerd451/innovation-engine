@@ -45,7 +45,9 @@ const init = `(() => {
         if (String(args.p_code).replace(/[^A-Za-z0-9]/g, '').toUpperCase() !== 'GOODCODE2345') return { data: [{ project_id: null, outcome: 'invalid' }], error: null };
         if (!s.claims.includes('me')) s.claims.push('me');
         return { data: [{ project_id: P, outcome: 'claimed' }], error: null };
-      case 'my_hackathon_projects': return { data: mineRow(), error: null };
+      case 'my_hackathon_projects':
+        if (s.mode === 'hold') { const rows = mineRow(); await new Promise(resolve => { s.release = resolve; }); return { data: rows, error: null }; }
+        return { data: mineRow(), error: null };
       case 'set_hackathon_project_choices':
         if (!s.claims.includes('me')) return { data: null, error: { code: '42501', message: 'Only a member who claimed this project can change it.' } };
         if (args.p_publish != null) s.project.published_at = args.p_publish ? 'now' : null;
@@ -162,6 +164,15 @@ try {
     await press('No, not mine');
     await wait(`${title} === 'Claim removed'`, 'cleanup');
     await run(`document.querySelector('dialog.hc-dialog').close(); true`);
+
+    // 2c. Signing out while the project is loading shows nothing afterwards.
+    await run(`window.__hc.mode = 'hold'; sessionStorage.setItem('hackathon-claim', JSON.stringify({ code: 'GOODCODE2345', at: Date.now() })); window.HackathonClaims.claimPending(); true`);
+    await wait(`typeof window.__hc.release === 'function'`, 'held projects request');
+    await run(`(() => { window.__signedInAs = window.currentUserProfile; window.currentUserProfile = null; window.dispatchEvent(new Event('user-logged-out')); window.__hc.release(); return true; })()`);
+    await app.sleep(500);
+    check(await run(`!document.querySelector('dialog.hc-dialog')?.open && !document.querySelector('dialog.hc-dialog')?.textContent.includes('Second Seating')`),
+      `${layout}: a response that arrives after signing out shows nothing`);
+    await run(`window.currentUserProfile = window.__signedInAs; window.__hc.mode = 'ok'; window.__hc.release = null; window.__hc.claims = []; true`);
 
     // 1b. Signed out: the sign-in screen says what signing in is for; an old code is dropped.
     check(await run(`(() => { const old = window.currentUserProfile; window.currentUserProfile = null; const l = document.getElementById('login-section'); const was = l.style.display; l.style.display = '';

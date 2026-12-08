@@ -35,6 +35,12 @@
   const button = (label, className = '') => { const b = node('button', label, className); b.type = 'button'; return b; };
   const rpc = (name, args) => root.supabase?.rpc ? root.supabase.rpc(name, args) : Promise.resolve({ error: { message: 'offline' } });
   const signedIn = () => !!root.currentUserProfile?.id;
+  // Every response is checked against the account that asked for it: after a
+  // sign-out or a different sign-in, a late response is dropped before any
+  // member data is shown.
+  let generation = 0;
+  const session = () => ({ gen: generation, id: root.currentUserProfile?.id || null });
+  const current = asked => !!asked.id && asked.gen === generation && root.currentUserProfile?.id === asked.id;
 
   function pending() {
     try {
@@ -97,8 +103,10 @@
     if (!signedIn()) { showLoginNote(true); return; }
     claiming = true;
     showLoginNote(false);
+    const asked = session();
     try {
       const { data, error } = await rpc('claim_hackathon_project', { p_code: code });
+      if (!current(asked)) return;
       if (error) {
         // Kept for a retry: nothing was recorded.
         const body = sheet('Your project link');
@@ -121,7 +129,7 @@
         body.append(node('p', 'It may have expired or been replaced. Ask CharlestonHacks for a new link for your project.'));
         return;
       }
-      await confirmProject(result.project_id);
+      await confirmProject(result.project_id, asked);
     } finally {
       claiming = false;
     }
@@ -133,9 +141,10 @@
     return data;
   }
 
-  async function confirmProject(projectId) {
+  async function confirmProject(projectId, asked = session()) {
     let project;
     try { project = (await mine()).find(p => p.id === projectId); } catch (_) { project = null; }
+    if (!current(asked)) return;
     if (!project) {
       const body = sheet('Your hackathon project');
       body.append(node('p', 'Your claim was recorded, but the project couldn’t be shown just now. You’ll find it in You, under Your hackathon projects.'));
@@ -152,7 +161,9 @@
     yes.onclick = () => choices(project, { first: true });
     no.onclick = async () => {
       no.disabled = yes.disabled = true;
+      const asked = session();
       const { error } = await rpc('withdraw_hackathon_project_claim', { p_project: project.id });
+      if (!current(asked)) return;
       const done = sheet(error ? 'That didn’t work' : 'Claim removed');
       done.append(node('p', error ? 'Your claim couldn’t be removed just now. You can remove it in You, under Your hackathon projects.' : 'You’re not linked to this project.'));
       refreshYou();
@@ -222,6 +233,7 @@
         return;
       }
       save.disabled = true;
+      const asked = session();
       const args = {
         p_project: project.id,
         p_publish: form.elements.publish.checked,
@@ -231,6 +243,7 @@
       };
       if (!text || text === original) args.p_clear_summary = true; else args.p_team_summary = text;
       const { error: failed } = await rpc('set_hackathon_project_choices', args);
+      if (!current(asked)) return;
       save.disabled = false;
       if (failed) { error.textContent = 'Your choices couldn’t be saved. Try again.'; return; }
       const done = sheet('Saved');
@@ -255,7 +268,9 @@
     no.onclick = () => choices(project);
     yes.onclick = async () => {
       yes.disabled = no.disabled = true;
+      const asked = session();
       const { error } = await rpc('withdraw_hackathon_project_claim', { p_project: project.id });
+      if (!current(asked)) return;
       const done = sheet(error ? 'That didn’t work' : 'Claim withdrawn');
       done.append(node('p', error ? 'Your claim couldn’t be withdrawn just now. Try again.' : `You’re no longer linked to ${project.title}.`));
       refreshYou();
@@ -272,9 +287,11 @@
   let section = null;
   async function paintYou() {
     if (!section?.isConnected) return;
+    const asked = session();
+    if (!asked.id) { section.hidden = true; section.replaceChildren(); return; }
     let projects;
     try { projects = await mine(); } catch (_) { projects = []; }
-    if (!section?.isConnected) return;
+    if (!section?.isConnected || !current(asked)) return;
     section.hidden = !projects.length;
     const list = node('ul', undefined, 'hc-you-list');
     for (const p of projects) {
@@ -310,8 +327,19 @@
     panel.prepend(note);
   }
 
-  root.addEventListener('profile-loaded', () => { claimPending(); paintYou(); });
-  root.addEventListener('user-logged-out', () => { closeSheet(); });
+  // The account at load counts as the current one (no bump for it).
+  let lastAccount = root.currentUserProfile?.id || null;
+  root.addEventListener('profile-loaded', () => {
+    const id = root.currentUserProfile?.id || null;
+    if (id !== lastAccount) { generation += 1; lastAccount = id; }
+    claimPending(); paintYou();
+  });
+  root.addEventListener('user-logged-out', () => {
+    generation += 1; lastAccount = null;
+    claiming = false;
+    closeSheet();
+    if (section) { section.hidden = true; section.replaceChildren(); }
+  });
   const start = () => { if (pending()) claimPending(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 
