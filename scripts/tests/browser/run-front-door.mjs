@@ -109,10 +109,11 @@ try {
     await run(`(() => { sessionStorage.removeItem('ie-front-door-idea'); document.getElementById('ie-door-idea').requestSubmit(); return true; })()`);
     check(await run(`/Type what/.test(document.getElementById('ie-door-idea-note').textContent) && document.activeElement.id === 'ie-door-idea-input' && !sessionStorage.getItem('ie-front-door-idea')`),
       `${layout}: an empty idea asks for words and keeps focus`);
-    await run(`(() => { const i = document.getElementById('ie-door-idea-input'); i.value = '  Plant shade trees along the bus stops on Rivers Avenue  '; i.form.requestSubmit(); return true; })()`);
+    // "Find …" is Home's search command; a front-door idea still goes to Discover.
+    await run(`(() => { const i = document.getElementById('ie-door-idea-input'); i.value = '  Find a co-founder to plant shade trees along Rivers Avenue  '; i.form.requestSubmit(); return true; })()`);
     const kept = await run(`({ stored: JSON.parse(sessionStorage.getItem('ie-front-door-idea') || 'null'), local: Object.keys(localStorage).filter(k => /idea/.test(k)), note: document.getElementById('ie-door-idea-note').textContent, focus: document.activeElement.id,
       signin: !!document.getElementById('ie-door-signin').getClientRects().length, label: document.getElementById('ie-door-signin-label').textContent })`);
-    check(kept.stored?.text === 'Plant shade trees along the bus stops on Rivers Avenue' && !kept.local.length && /Kept\. Sign in/.test(kept.note) && kept.focus === 'github-login'
+    check(kept.stored?.text === 'Find a co-founder to plant shade trees along Rivers Avenue' && !kept.local.length && /Kept\. Sign in/.test(kept.note) && kept.focus === 'github-login'
       && kept.signin && kept.label === 'Sign in or join to see who can help with it.',
       `${layout}: the idea is kept in this tab only; the sign-in buttons appear, focused`, JSON.stringify(kept));
     await shot(`${layout}-sign-in-after-discover`);
@@ -121,7 +122,9 @@ try {
     await run(`window.AppNav.go('you'); window.FrontDoor.open(); true`);
     await wait(`document.querySelector('.dsc-overlay')`, 'Discover opened');
     const opened = await run(`({ text: document.querySelector('.dsc-overlay')?.innerText || '', left: sessionStorage.getItem('ie-front-door-idea'), dest: document.body.dataset.destination })`);
-    check(/Plant shade trees along the bus stops on Rivers Avenue/.test(opened.text) && !opened.left, `${layout}: signed in, the idea opens Discover and is forgotten`, JSON.stringify({ left: opened.left, dest: opened.dest }));
+    check(/Find a co-founder to plant shade trees along Rivers Avenue/.test(opened.text) && !opened.left, `${layout}: signed in, the idea opens Discover (even one starting "Find") and is forgotten`, JSON.stringify({ left: opened.left, dest: opened.dest }));
+    check(!/Matches for|Discover ways to act on/.test(await run(`document.querySelector('.home-view:not(.home-moved) [data-home=goal]')?.innerText || ''`)), `${layout}: not Home's search results`);
+    check((await run(`document.querySelector('#home-idea-input')?.value`)) === 'Find a co-founder to plant shade trees along Rivers Avenue', `${layout}: Home's box shows the idea`);
     check(await run(`document.getElementById('ie-door-idea-input').value === '' && document.getElementById('ie-door-idea-note').textContent === ''`),
       `${layout}: once used, the idea is cleared from the sign-in screen too`);
     await run(`document.querySelector('[data-dsc-close]')?.click(); true`);
@@ -131,12 +134,18 @@ try {
     check(!(await run(`!!document.querySelector('.dsc-overlay')`)), `${layout}: it opens only once`);
 
     // The name seen at Home is remembered for the next sign-in screen.
-    check((await run(`localStorage.getItem('ie-front-door-brand')`)) === 'ie', `${layout}: a member without Nearify branding is remembered as Innovation Engine`);
+    await wait(`localStorage.getItem('ie-front-door-brand') === 'ie'`, 'remembered as Innovation Engine', 12000);
+    check(true, `${layout}: a member without Nearify branding is remembered as Innovation Engine, after a moment signed in`);
     await run(`document.documentElement.classList.add('xp-nearify-branding'); true`);
     await app.sleep(100);
     check((await run(`localStorage.getItem('ie-front-door-brand')`)) === 'nearify' && await run(`document.documentElement.classList.contains('ie-door-nearify')`),
       `${layout}: a Nearify member is remembered as Nearify`);
-    await run(`document.documentElement.classList.remove('xp-nearify-branding'); localStorage.removeItem('ie-front-door-brand'); true`);
+    // Signing out removes the branding first; that is not forgotten as Nearify.
+    await run(`(() => { window.dispatchEvent(new Event('user-logged-out')); document.documentElement.classList.remove('xp-nearify-branding'); return true; })()`);
+    await app.sleep(3500);
+    check((await run(`localStorage.getItem('ie-front-door-brand')`)) === 'nearify' && await run(`document.documentElement.classList.contains('ie-door-nearify')`),
+      `${layout}: signing out keeps the device remembered as Nearify`);
+    await run(`(() => { localStorage.removeItem('ie-front-door-brand'); document.documentElement.classList.remove('ie-door-nearify'); window.dispatchEvent(new CustomEvent('profile-loaded', { detail: { profile: window.currentUserProfile } })); return true; })()`);
     // Signing out clears an idea left on the sign-in screen.
     await run(`(() => { document.getElementById('ie-door-idea-input').value = 'A private idea'; document.getElementById('ie-door-idea-note').textContent = 'Kept.';
       sessionStorage.setItem('ie-front-door-idea', JSON.stringify({ text: 'A private idea', at: Date.now() })); window.dispatchEvent(new Event('user-logged-out')); return true; })()`);
