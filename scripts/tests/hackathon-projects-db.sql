@@ -216,6 +216,22 @@ BEGIN
   ASSERT (SELECT outcome FROM public.claim_hackathon_project(current_setting('test.code'))) = 'claimed', 'Eve claims';
   PERFORM public.set_hackathon_project_choices(current_setting('test.project')::uuid, p_show_name => true);
   ASSERT (SELECT team FROM public.published_hackathon_projects()) = '[{"name": "Ana Team"}]'::jsonb, 'hidden member not listed';
+END $$;
+COMMIT;
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', :'ben', true);
+DO $$
+BEGIN
+  ASSERT (SELECT teammates FROM public.my_hackathon_projects()) = '[{"name": "Ana Team"}]'::jsonb,
+    'a hidden teammate is not named to the team either: ' || (SELECT teammates FROM public.my_hackathon_projects())::text;
+END $$;
+COMMIT;
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', :'eve', true);
+DO $$
+BEGIN
   PERFORM public.withdraw_hackathon_project_claim(current_setting('test.project')::uuid);
   ASSERT (SELECT count(*) FROM public.my_hackathon_projects()) = 0, 'Eve withdrew';
 END $$;

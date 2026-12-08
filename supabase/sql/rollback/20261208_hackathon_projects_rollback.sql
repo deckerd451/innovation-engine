@@ -14,6 +14,7 @@ DROP FUNCTION IF EXISTS public.admin_hackathon_projects();
 DROP FUNCTION IF EXISTS public.admin_unpublish_hackathon_project(uuid);
 DROP FUNCTION IF EXISTS public.admin_remove_hackathon_claim(uuid, uuid);
 DROP FUNCTION IF EXISTS private.hackathon_unpublish_if_unclaimed(uuid);
+DROP FUNCTION IF EXISTS private.hackathon_lock_project(uuid);
 DROP FUNCTION IF EXISTS private.hackathon_code_hash(text);
 DROP FUNCTION IF EXISTS private.hackathon_member();
 DROP TABLE IF EXISTS public.hackathon_claim_attempts;

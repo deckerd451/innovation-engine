@@ -112,6 +112,19 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION private.hackathon_code_hash(text) FROM PUBLIC, anon, authenticated;
 
+-- Changes to a project's claims or publication take its row lock first, so
+-- a publish and the last withdrawal cannot pass each other.
+CREATE FUNCTION private.hackathon_lock_project(p_project uuid)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  PERFORM 1 FROM public.hackathon_projects p WHERE p.id = p_project FOR UPDATE;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.hackathon_lock_project(uuid) FROM PUBLIC, anon, authenticated;
+
 -- A project with no claimers cannot stay published.
 CREATE FUNCTION private.hackathon_unpublish_if_unclaimed(p_project uuid)
 RETURNS void
@@ -139,6 +152,9 @@ BEGIN
   IF v_member IS NULL THEN
     RETURN QUERY SELECT NULL::uuid, 'not_signed_in'::text; RETURN;
   END IF;
+  -- One claim at a time per member, so parallel requests cannot pass the
+  -- limit together.
+  PERFORM pg_advisory_xact_lock(hashtextextended('hackathon-claim:' || v_member::text, 0));
   DELETE FROM public.hackathon_claim_attempts a
    WHERE a.member_id = v_member AND a.attempted_at < now() - interval '1 hour';
   IF (SELECT count(*) FROM public.hackathon_claim_attempts a WHERE a.member_id = v_member) >= 10 THEN
@@ -158,7 +174,8 @@ END;
 $$;
 
 -- The caller's claimed projects, their own choices, and their teammates who
--- also claimed (names only, so a team can see who else has).
+-- also claimed (names only, so a team can see who else has; hidden and
+-- disabled members are never named).
 CREATE FUNCTION public.my_hackathon_projects()
 RETURNS TABLE (id uuid, source_url text, hackathon text, submitted_at timestamptz, title text,
   summary text, team_summary text, built_with text[], status text, published boolean,
@@ -170,7 +187,8 @@ AS $$
          p.built_with, p.status, p.published_at IS NOT NULL, k.show_name, k.allow_messages, k.claimed_at,
          COALESCE((SELECT jsonb_agg(jsonb_build_object('name', COALESCE(c.name, 'A member')) ORDER BY o.claimed_at)
                      FROM public.hackathon_project_claims o JOIN public.community c ON c.id = o.member_id
-                    WHERE o.project_id = p.id AND o.member_id <> k.member_id), '[]'::jsonb)
+                    WHERE o.project_id = p.id AND o.member_id <> k.member_id
+                      AND COALESCE(c.is_disabled, false) = false AND COALESCE(c.is_hidden, false) = false), '[]'::jsonb)
     FROM public.hackathon_project_claims k
     JOIN public.hackathon_projects p ON p.id = k.project_id
    WHERE k.member_id = private.hackathon_member()
@@ -196,6 +214,7 @@ AS $$
 DECLARE
   v_member uuid := private.hackathon_member();
 BEGIN
+  PERFORM private.hackathon_lock_project(p_project);
   IF v_member IS NULL OR NOT EXISTS (
        SELECT 1 FROM public.hackathon_project_claims k WHERE k.project_id = p_project AND k.member_id = v_member) THEN
     RAISE EXCEPTION 'Only a member who claimed this project can change it.' USING ERRCODE = '42501';
@@ -226,6 +245,7 @@ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
+  PERFORM private.hackathon_lock_project(p_project);
   DELETE FROM public.hackathon_project_claims k
    WHERE k.project_id = p_project AND k.member_id = private.hackathon_member();
   PERFORM private.hackathon_unpublish_if_unclaimed(p_project);
@@ -250,6 +270,7 @@ AS $$
                   WHERE k.project_id = p.id AND k.allow_messages AND COALESCE(c.is_disabled, false) = false)
     FROM public.hackathon_projects p
    WHERE p.published_at IS NOT NULL AND private.hackathon_member() IS NOT NULL
+     AND EXISTS (SELECT 1 FROM public.hackathon_project_claims k WHERE k.project_id = p.id)
    ORDER BY p.submitted_at DESC NULLS LAST, p.title;
 $$;
 
@@ -372,6 +393,7 @@ BEGIN
   IF NOT private.is_admin() THEN
     RAISE EXCEPTION 'Admins only.' USING ERRCODE = '42501';
   END IF;
+  PERFORM private.hackathon_lock_project(p_project);
   DELETE FROM public.hackathon_project_claims k WHERE k.project_id = p_project AND k.member_id = p_member;
   PERFORM private.hackathon_unpublish_if_unclaimed(p_project);
 END;
