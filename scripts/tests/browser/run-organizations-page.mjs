@@ -1,0 +1,100 @@
+// The Organizations page (organizations.html), in a real browser (headless
+// Chrome, fake backend), at phone and desktop widths:
+//   1. The app's look: black canvas, cream headline, a way back to the app,
+//      a "Create an organization" button that is not underlined.
+//   2. Search, four filters and the view buttons all fit: on a phone the
+//      filters sit two to a row and each shows its whole label; every control
+//      has a name; nothing overflows sideways.
+//   3. Cards: an organization without a usable logo shows its initials (never
+//      an outside placeholder image); names, descriptions and tags are text,
+//      never markup; links stay inside the site (relative, so they work under
+//      /innovation-engine/).
+//   4. Grid and list views say which is on; axe finds nothing.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { appHarness } from './helpers/app-harness.mjs';
+
+const require = createRequire(import.meta.url);
+const axe = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+const out = process.argv[2] || '/tmp/ie-organizations';
+fs.mkdirSync(out, { recursive: true });
+const app = await appHarness();
+const run = app.evaluate, wait = app.wait;
+let passed = 0;
+const check = (ok, label, detail = '') => { assert.ok(ok, `${label} ${detail}`); console.log('PASS', label); passed++; };
+
+// Organizations as members might create them, one with a crafted name.
+const seed = `(() => {
+  const rows = [
+    { id: '00000000-0000-4000-8000-0000000000a1', name: 'CharlestonHacks Inc.', slug: 'charlestonhacks', description: 'Hackathons and builders in Charleston.', logo_url: null,
+      industry: ['Nonprofit', 'Technology'], size: 'small', location: 'Charleston, SC', follower_count: 12, opportunity_count: 3, verified: true, status: 'active', created_at: '2026-01-01T00:00:00Z' },
+    { id: '00000000-0000-4000-8000-0000000000a2', name: 'Tide <img src=x onerror="window.__pwned=1"> Labs', slug: 'tide labs', description: 'Flood <b>sensors</b>', logo_url: 'javascript:alert(1)',
+      industry: ['Energy <script>window.__pwned=2</script>'], size: 'startup', location: 'Mount Pleasant', follower_count: 2, opportunity_count: 0, verified: false, status: 'active', created_at: '2026-02-01T00:00:00Z' },
+    { id: '00000000-0000-4000-8000-0000000000a3', name: 'Placeholder Co', slug: 'placeholder', description: 'Uses the old fallback.', logo_url: 'https://via.placeholder.com/100',
+      industry: [], size: 'medium', location: '', follower_count: 0, opportunity_count: 1, verified: false, status: 'active', created_at: '2026-03-01T00:00:00Z' },
+  ];
+  const install = () => { if (window.supabase?.__db) { window.supabase.__db.organizations = rows; return true; } return false; };
+  if (!install()) { let c; Object.defineProperty(window, 'supabase', { configurable: true, get: () => c, set: v => { c = v; if (v?.__db) v.__db.organizations = rows; } }); }
+})();`;
+
+try {
+  for (const [width, height, layout] of [[390, 844, 'phone'], [1280, 900, 'desktop']]) {
+    await app.load(width, height);
+    const added = await app.send('Page.addScriptToEvaluateOnNewDocument', { source: seed });
+    const base = (await run('location.href')).replace(/index\.html.*$/, '');
+    await app.send('Page.navigate', { url: base + 'organizations.html' });
+    await wait(`document.querySelectorAll('.organization-card').length === 3`, 'organization cards', 20000);
+    await app.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: added.identifier });
+    await app.sleep(300);
+
+    const look = await run(`(() => { const h = document.querySelector('.page-header h1'); const create = document.querySelector('.org-create a');
+      return { bg: getComputedStyle(document.body).backgroundColor, h1: getComputedStyle(h).webkitTextFillColor || getComputedStyle(h).color, underline: getComputedStyle(create).textDecorationLine,
+        back: document.querySelector('.org-back')?.getAttribute('href'), createHref: create.getAttribute('href') }; })()`);
+    check(/^rgb\((0, 0, 0|8, 8, 8)\)$/.test(look.bg) && look.h1 === 'rgb(251, 246, 234)', `${layout}: the app's look (black canvas, cream headline)`, JSON.stringify(look));
+    check(look.back === 'index.html' && look.createHref === 'organization-admin.html' && look.underline === 'none', `${layout}: a way back to the app; "Create an organization" not underlined, relative link`, JSON.stringify(look));
+
+    const controls = await run(`(() => {
+      const named = el => !!(el.labels?.length && el.labels[0].textContent.trim()) || !!el.getAttribute('aria-label');
+      const selects = [...document.querySelectorAll('.filter-select')];
+      const rows = new Set(selects.map(s => Math.round(s.getBoundingClientRect().top)));
+      // Each select is wide enough for its chosen option's text.
+      const c = document.createElement('canvas').getContext('2d');
+      const fits = selects.map(s => { const st = getComputedStyle(s); c.font = st.fontSize + ' ' + st.fontFamily; const text = s.options[s.selectedIndex].text;
+        return s.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight) - 18 >= c.measureText(text).width; });
+      const search = document.getElementById('org-search-input').getBoundingClientRect(), bar = document.querySelector('.controls-bar').getBoundingClientRect();
+      return { named: [...document.querySelectorAll('.controls-bar input, .controls-bar select, .controls-bar button')].every(named), rows: rows.size, fits,
+        searchInside: search.left >= bar.left && search.right <= bar.right + 0.5, searchLeftGap: Math.round(search.left - bar.left),
+        overflow: document.documentElement.scrollWidth > innerWidth + 1, small: [...document.querySelectorAll('.controls-bar button, .controls-bar select, .controls-bar input')].filter(el => el.getBoundingClientRect().height < 44).map(el => el.id) };
+    })()`);
+    check(controls.named, `${layout}: every control has a name`);
+    check(controls.fits.every(Boolean), `${layout}: each filter shows its whole label`, JSON.stringify(controls.fits));
+    check(layout === 'phone' ? controls.rows === 2 : controls.rows === 1, `${layout}: filters sit ${layout === 'phone' ? 'two to a row' : 'in one row'}`, `${controls.rows} rows`);
+    check(controls.searchInside && controls.searchLeftGap <= 20, `${layout}: the search box is aligned inside the bar`, JSON.stringify(controls));
+    check(!controls.overflow && !controls.small.length, `${layout}: nothing overflows; controls are at least 44px`, JSON.stringify(controls.small));
+
+    const cards = await run(`(() => [...document.querySelectorAll('.organization-card')].map(c => ({
+      name: c.querySelector('.org-card-name').textContent.trim(), initials: c.querySelector('.org-logo-initials')?.textContent || null, img: c.querySelector('img')?.getAttribute('src') || null,
+      markup: !!c.querySelector('.org-card-name img, .org-card-description b, .org-card-tags script'), href: c.querySelector('.org-card-footer a').getAttribute('href') })))()`);
+    check(cards.every(c => !c.img || /^https:/.test(c.img)) && !cards.some(c => /placeholder/.test(c.img || '')) && cards.find(c => c.name === 'CharlestonHacks Inc.').initials === 'CI'
+      && cards.find(c => c.name === 'Placeholder Co').initials === 'PC', `${layout}: no usable logo shows initials, never a placeholder image`, JSON.stringify(cards));
+    check(cards.every(c => !c.markup) && cards.some(c => c.name.includes('<img src=x')) && !(await run('window.__pwned')), `${layout}: names, descriptions and tags are text, never markup`);
+    check(cards.every(c => /^organization-profile\.html\?slug=/.test(c.href)) && cards.find(c => c.name.startsWith('Tide')).href === 'organization-profile.html?slug=tide%20labs',
+      `${layout}: profile links are relative and encoded`, JSON.stringify(cards.map(c => c.href)));
+
+    await run(axe + ';true');
+    let violations = await run(`axe.run(document.body, {runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}}).then(r => r.violations.map(v => v.id + ':' + v.nodes.length))`);
+    check(!violations.length, `${layout}: axe finds nothing in grid view (${violations})`);
+    fs.writeFileSync(`${out}/${layout}-grid.png`, Buffer.from((await app.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+
+    await run(`document.getElementById('list-view-btn').click(); true`);
+    await wait(`document.querySelectorAll('.organization-list-item').length === 3`, 'list view');
+    check(await run(`document.getElementById('list-view-btn').getAttribute('aria-pressed') === 'true' && document.getElementById('grid-view-btn').getAttribute('aria-pressed') === 'false'`),
+      `${layout}: the view buttons say which view is on`);
+    check(await run(`document.documentElement.scrollWidth <= innerWidth + 1 && !document.querySelector('.organization-list-item img[src*=placeholder]')`), `${layout}: list view fits, no placeholder images`);
+    violations = await run(`axe.run(document.body, {runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}}).then(r => r.violations.map(v => v.id + ':' + v.nodes.length))`);
+    check(!violations.length, `${layout}: axe finds nothing in list view (${violations})`);
+    fs.writeFileSync(`${out}/${layout}-list.png`, Buffer.from((await app.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  }
+  console.log(`${passed}/${passed} organizations page checks passed`);
+} finally { await app.close(); }

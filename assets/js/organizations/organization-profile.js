@@ -426,7 +426,7 @@ function renderOpportunityCard(opportunity) {
       ` : ''}
       <div class="opp-footer">
         <span class="opp-posted">${formatDate(opportunity.created_at)}</span>
-        <a href="/opportunity.html?id=${opportunity.id}" class="btn btn-sm btn-primary">View Details</a>
+        <a href="opportunity.html?id=${opportunity.id}" class="btn btn-sm btn-primary">View Details</a>
       </div>
     </div>
   `;
@@ -773,7 +773,7 @@ function showError(message) {
       <div class="error-container">
         <i class="fas fa-exclamation-triangle"></i>
         <h2>${message}</h2>
-        <a href="/organizations.html" class="btn btn-primary">Browse Organizations</a>
+        <a href="organizations.html" class="btn btn-primary">Browse Organizations</a>
       </div>
     `;
   }

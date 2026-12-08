@@ -126,34 +126,53 @@ function renderOrganizations() {
   bindFollowButtons();
 }
 
+// Organizations are created by members, so every field is set as text and
+// a logo is used only when it is an https image URL; otherwise the card
+// shows the organization's initials (the old fallback was an outside
+// placeholder service that now draws "100 x 100").
+const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+function safeLogo(url) {
+  try { const parsed = new URL(String(url || "")); return parsed.protocol === "https:" && !/placeholder\.com$/i.test(parsed.hostname) ? parsed.href : ""; } catch (_) { return ""; }
+}
+function initials(name) {
+  const words = String(name || "").trim().split(/\s+/).filter(w => /[A-Za-z0-9]/.test(w));
+  return ((words[0]?.[0] || "?") + (words.length > 1 ? words[words.length - 1][0] : "")).toUpperCase();
+}
+function logoHTML(org, className) {
+  const url = safeLogo(org.logo_url);
+  return url
+    ? `<img src="${esc(url)}" alt="" class="${className}" loading="lazy" referrerpolicy="no-referrer">`
+    : `<span class="${className} org-logo-initials" aria-hidden="true">${esc(initials(org.name))}</span>`;
+}
+const profileHref = (org) => `organization-profile.html?slug=${encodeURIComponent(org.slug || "")}`;
+const tags = (list, n) => Array.isArray(list) ? list.slice(0, n).map(ind => `<span class="industry-tag-sm">${esc(ind)}</span>`).join('') : '';
+const count = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
+
 function renderOrganizationCard(org) {
   // Member-derived counts are shown to signed-in members only.
   const signedIn = Boolean(getCurrentUserCommunityId());
+  const id = esc(org.id);
   if (viewMode === "grid") {
     return `
-      <div class="organization-card" data-id="${org.id}">
+      <div class="organization-card" data-id="${id}">
         <div class="org-card-header">
-          <img src="${org.logo_url || "https://via.placeholder.com/100"}"
-               alt="${org.name}"
-               class="org-card-logo">
-          ${org.verified ? '<span class="verified-badge-small" title="Verified"><i class="fas fa-check-circle"></i></span>' : ''}
+          ${logoHTML(org, "org-card-logo")}
+          ${org.verified ? '<span class="verified-badge-small" title="Verified"><i class="fas fa-check-circle" aria-hidden="true"></i><span class="sr-only">Verified</span></span>' : ''}
         </div>
         <div class="org-card-body">
-          <h3 class="org-card-name">${org.name}</h3>
-          <p class="org-card-description">${truncate(org.description || "", 100)}</p>
-          <div class="org-card-tags">
-            ${org.industry ? org.industry.slice(0, 2).map(ind => `<span class="industry-tag-sm">${ind}</span>`).join('') : ''}
-          </div>
+          <h3 class="org-card-name">${esc(org.name)}</h3>
+          <p class="org-card-description">${esc(truncate(org.description || "", 100))}</p>
+          <div class="org-card-tags">${tags(org.industry, 2)}</div>
           <div class="org-card-stats">
-            ${signedIn ? `<span><i class="fas fa-users"></i> ${org.follower_count || 0}</span>` : ''}
-            <span><i class="fas fa-briefcase"></i> ${org.opportunity_count || 0}</span>
-            ${org.location ? `<span><i class="fas fa-map-marker-alt"></i> ${truncate(org.location, 20)}</span>` : ''}
+            ${signedIn ? `<span><i class="fas fa-users" aria-hidden="true"></i> ${count(org.follower_count)} followers</span>` : ''}
+            <span><i class="fas fa-briefcase" aria-hidden="true"></i> ${count(org.opportunity_count)} opportunities</span>
+            ${org.location ? `<span><i class="fas fa-map-marker-alt" aria-hidden="true"></i> ${esc(truncate(org.location, 20))}</span>` : ''}
           </div>
         </div>
         <div class="org-card-footer">
-          <a href="/organization-profile.html?slug=${org.slug}" class="btn btn-sm btn-secondary">View Profile</a>
-          <button class="btn btn-sm btn-primary follow-btn" data-org-id="${org.id}">
-            <i class="fas fa-user-plus"></i> Follow
+          <a href="${profileHref(org)}" class="btn btn-sm btn-secondary">View profile</a>
+          <button type="button" class="btn btn-sm btn-primary follow-btn" data-org-id="${id}">
+            <i class="fas fa-user-plus" aria-hidden="true"></i> Follow
           </button>
         </div>
       </div>
@@ -161,40 +180,38 @@ function renderOrganizationCard(org) {
   } else {
     // List view
     return `
-      <div class="organization-list-item" data-id="${org.id}">
-        <img src="${org.logo_url || "https://via.placeholder.com/60"}"
-             alt="${org.name}"
-             class="org-list-logo">
+      <div class="organization-list-item" data-id="${id}">
+        ${logoHTML(org, "org-list-logo")}
         <div class="org-list-info">
           <h3 class="org-list-name">
-            ${org.name}
-            ${org.verified ? '<i class="fas fa-check-circle verified-badge-inline"></i>' : ''}
+            ${esc(org.name)}
+            ${org.verified ? '<i class="fas fa-check-circle verified-badge-inline" aria-hidden="true"></i><span class="sr-only">Verified</span>' : ''}
           </h3>
-          <p class="org-list-description">${truncate(org.description || "", 150)}</p>
+          <p class="org-list-description">${esc(truncate(org.description || "", 150))}</p>
           <div class="org-list-meta">
-            ${org.industry ? org.industry.slice(0, 3).map(ind => `<span class="industry-tag-sm">${ind}</span>`).join('') : ''}
-            ${org.size ? `<span class="size-badge">${formatSize(org.size)}</span>` : ''}
-            ${org.location ? `<span class="location-text"><i class="fas fa-map-marker-alt"></i> ${org.location}</span>` : ''}
+            ${tags(org.industry, 3)}
+            ${org.size ? `<span class="size-badge">${esc(formatSize(org.size))}</span>` : ''}
+            ${org.location ? `<span class="location-text"><i class="fas fa-map-marker-alt" aria-hidden="true"></i> ${esc(org.location)}</span>` : ''}
           </div>
         </div>
         <div class="org-list-stats">
           ${signedIn ? `<div class="stat-item">
-            <strong>${org.follower_count || 0}</strong>
+            <strong>${count(org.follower_count)}</strong>
             <span>Followers</span>
           </div>` : ''}
           <div class="stat-item">
-            <strong>${org.opportunity_count || 0}</strong>
+            <strong>${count(org.opportunity_count)}</strong>
             <span>Opportunities</span>
           </div>
           ${signedIn ? `<div class="stat-item">
-            <strong>${org.member_count || 0}</strong>
+            <strong>${count(org.member_count)}</strong>
             <span>Members</span>
           </div>` : ''}
         </div>
         <div class="org-list-actions">
-          <a href="/organization-profile.html?slug=${org.slug}" class="btn btn-secondary">View Profile</a>
-          <button class="btn btn-primary follow-btn" data-org-id="${org.id}">
-            <i class="fas fa-user-plus"></i> Follow
+          <a href="${profileHref(org)}" class="btn btn-secondary">View profile</a>
+          <button type="button" class="btn btn-primary follow-btn" data-org-id="${id}">
+            <i class="fas fa-user-plus" aria-hidden="true"></i> Follow
           </button>
         </div>
       </div>
@@ -346,8 +363,8 @@ function setViewMode(mode) {
   const gridBtn = document.getElementById("grid-view-btn");
   const listBtn = document.getElementById("list-view-btn");
 
-  if (gridBtn) gridBtn.classList.toggle("active", mode === "grid");
-  if (listBtn) listBtn.classList.toggle("active", mode === "list");
+  if (gridBtn) { gridBtn.classList.toggle("active", mode === "grid"); gridBtn.setAttribute("aria-pressed", String(mode === "grid")); }
+  if (listBtn) { listBtn.classList.toggle("active", mode === "list"); listBtn.setAttribute("aria-pressed", String(mode === "list")); }
 
   // Re-render
   renderOrganizations();
