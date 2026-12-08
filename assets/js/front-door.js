@@ -79,7 +79,10 @@
     hideSignIn();
   }
 
-  // Signed in: put the idea into Home's question and open Discover.
+  // Signed in: show the idea in Home's question and open Discover with it.
+  // Discover is opened directly, not through Home's form: Home reads ideas
+  // that start with "Find …" or "Search for …" as a search, and a front-door
+  // idea is always meant for Discover.
   let opening = false;
   async function open() {
     const text = pending();
@@ -87,16 +90,13 @@
     opening = true;
     try {
       root.AppNav?.go?.('home');
-      let input = null;
-      for (let i = 0; i < 40 && !input; i++) {
-        input = document.querySelector('#home-idea-input');
-        if (!input || !input.getClientRects().length) { input = null; await new Promise(r => setTimeout(r, 100)); }
-      }
-      if (!input?.form || !root.currentUserProfile?.id) return;
+      for (let i = 0; i < 40 && typeof root.Discover?.open !== 'function'; i++) await new Promise(r => setTimeout(r, 100));
+      if (typeof root.Discover?.open !== 'function' || !root.currentUserProfile?.id) return;
       forget();
       clearDoor();
-      input.value = text;
-      input.form.requestSubmit();
+      const input = document.querySelector('#home-idea-input');
+      if (input) input.value = text;
+      root.Discover.open(text);
     } finally {
       opening = false;
     }
@@ -105,19 +105,32 @@
   // The name a signed-in member sees at Home (the presentation's Nearify
   // branding, a class on <html>) is remembered on this device for the next
   // sign-in screen (index.html reads it before the page paints).
+  // Nearify is remembered as soon as Home shows it. "Not Nearify" is
+  // remembered only once a member has been signed in a moment with no
+  // Nearify branding, never while signing out (the branding is removed then,
+  // which says nothing about who the member was).
   const BRAND_KEY = 'ie-front-door-brand';
+  const nearifyShown = () => document.documentElement.classList.contains('xp-nearify-branding');
+  function remember(value) {
+    try { localStorage.setItem(BRAND_KEY, value); } catch (_) { /* storage unavailable */ }
+    document.documentElement.classList.toggle('ie-door-nearify', value === 'nearify');
+  }
+  let signingOut = false;
+  let settle = null;
   function rememberBrand() {
-    if (!root.currentUserProfile?.id) return;
-    const nearify = document.documentElement.classList.contains('xp-nearify-branding');
-    try { localStorage.setItem(BRAND_KEY, nearify ? 'nearify' : 'ie'); } catch (_) { /* storage unavailable */ }
-    document.documentElement.classList.toggle('ie-door-nearify', nearify);
+    if (!root.currentUserProfile?.id || signingOut) return;
+    if (nearifyShown()) { clearTimeout(settle); remember('nearify'); return; }
+    clearTimeout(settle);
+    settle = setTimeout(() => {
+      if (root.currentUserProfile?.id && !signingOut && !nearifyShown()) remember('ie');
+    }, 3000);
   }
   if (typeof MutationObserver === 'function') {
-    new MutationObserver(rememberBrand).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(() => { if (nearifyShown()) rememberBrand(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   }
 
-  root.addEventListener('profile-loaded', () => { rememberBrand(); open(); });
-  root.addEventListener('user-logged-out', () => { forget(); clearDoor(); });
+  root.addEventListener('profile-loaded', () => { signingOut = false; rememberBrand(); open(); });
+  root.addEventListener('user-logged-out', () => { signingOut = true; clearTimeout(settle); forget(); clearDoor(); });
   const start = () => { bind(); open(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   root.FrontDoor = { open, pending, showSignIn };
