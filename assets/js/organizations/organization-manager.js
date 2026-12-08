@@ -463,7 +463,8 @@ export async function getOrganization(idOrSlug) {
           community (
             id,
             name,
-            profile_pic
+            image_url,
+            photo_visible
           )
         ),
         organization_followers (count)
@@ -953,8 +954,8 @@ export async function getOrganizationMembers(organizationId) {
         community (
           id,
           name,
-          profile_pic,
-          title,
+          image_url,
+          photo_visible,
           skills
         )
       `)

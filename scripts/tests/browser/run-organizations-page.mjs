@@ -10,6 +10,13 @@
 //      never markup; links stay inside the site (relative, so they work under
 //      /innovation-engine/).
 //   4. Grid and list views say which is on; axe finds nothing.
+//   5. An organization's own page: names, tags and links are text; only
+//      http(s) links and https images; initials instead of placeholders;
+//      "View profile" for a team member opens them inside the app
+//      (index.html#member=<id>).
+//   6. That link: the id leaves the address bar at once and opens the member
+//      after sign-in; a member who can't be seen (hidden, or unknown) does
+//      not open, and the visitor is told so.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -95,6 +102,57 @@ try {
     violations = await run(`axe.run(document.body, {runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}}).then(r => r.violations.map(v => v.id + ':' + v.nodes.length))`);
     check(!violations.length, `${layout}: axe finds nothing in list view (${violations})`);
     fs.writeFileSync(`${out}/${layout}-list.png`, Buffer.from((await app.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  }
+  // 5. An organization's own page.
+  const ORG = '00000000-0000-4000-8000-0000000000b1', MEMBER = '00000000-0000-4000-8000-0000000000c1';
+  const orgSeed = `(() => {
+    const member = { id: 'm1', organization_id: '${ORG}', community_id: '${MEMBER}', role: 'member', status: 'active', title: 'Organizer <b>lead</b>', bio: 'Bio <img src=x onerror="window.__pwned=5">',
+      community: { id: '${MEMBER}', name: 'Ana <i>Builder</i>', image_url: 'https://example.com/ana.png', photo_visible: false } };
+    const shown = { id: 'm2', organization_id: '${ORG}', community_id: '00000000-0000-4000-8000-0000000000c2', role: 'member', status: 'active',
+      community: { id: '00000000-0000-4000-8000-0000000000c2', name: 'Bo Shown', image_url: 'https://example.com/bo.png', photo_visible: true } };
+    const org = { id: '${ORG}', name: 'Harbor <img src=x onerror="window.__pwned=3"> Works', slug: 'harbor-works', description: 'We <b>build</b> things', logo_url: 'https://via.placeholder.com/150',
+      banner_url: 'javascript:alert(1)', website: 'javascript:window.__pwned=4', linkedin_url: 'https://www.linkedin.com/company/harbor', industry: ['Civic <u>tech</u>'], size: 'small', location: 'Charleston',
+      verified: true, status: 'active', follower_count: 3, opportunity_count: 0, organization_members: [member, shown], organization_followers: [{ count: 3 }] };
+    const install = (db) => { db.organizations = [org]; db.organization_members = [member, shown]; db.organization_followers = []; db.opportunities = []; };
+    if (window.supabase?.__db) install(window.supabase.__db);
+    else { let c; Object.defineProperty(window, 'supabase', { configurable: true, get: () => c, set: v => { c = v; if (v?.__db) install(v.__db); } }); }
+  })();`;
+  {
+    await app.load(390, 844);
+    const added = await app.send('Page.addScriptToEvaluateOnNewDocument', { source: orgSeed });
+    const base = (await run('location.href')).replace(/index\.html.*$/, '');
+    await app.send('Page.navigate', { url: base + 'organization-profile.html?slug=harbor-works' });
+    await wait(`document.querySelector('.org-name')`, 'organization page', 20000);
+    await app.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: added.identifier });
+    const page = await run(`(() => { const c = document.getElementById('organization-profile-container');
+      return { name: c.querySelector('.org-name').textContent.trim(), markup: !!c.querySelector('.org-name img, .org-description b, .industry-tag u'), logo: c.querySelector('.org-logo-large')?.textContent.trim(),
+        img: [...c.querySelectorAll('img')].map(i => i.getAttribute('src')), links: [...c.querySelectorAll('a[target=_blank]')].map(a => a.getAttribute('href')),
+        banner: c.querySelector('.org-header')?.getAttribute('style') || '' }; })()`);
+    check(page.name.includes('<img src=x') && !page.markup && !(await run('window.__pwned')), 'organization page: names, descriptions and tags are text', JSON.stringify(page));
+    check(page.logo === 'HW' && !page.img.some(src => /placeholder/.test(src || '')), 'organization page: initials instead of a placeholder logo');
+    check(page.links.length >= 1 && page.links.every(h => h === 'https://www.linkedin.com/company/harbor') && !/javascript/.test(page.banner), 'organization page: only http(s) links and https images', JSON.stringify(page));
+    await run(`[...document.querySelectorAll('.org-tab')].find(b => b.dataset.tab === 'team').click(); true`);
+    await wait(`document.querySelector('.member-card')`, 'team');
+    const team = await run(`(() => { const c = document.querySelector('.member-card');
+      return { name: c.querySelector('.member-name').textContent, markup: !!c.querySelector('.member-name i, .member-title b, .member-bio img'), avatar: c.querySelector('.member-avatar')?.textContent.trim(),
+        href: c.querySelector('a.btn')?.getAttribute('href'), label: c.querySelector('a.btn')?.textContent.replace(/\s+/g, ' ').trim() }; })()`);
+    check(team.name === 'Ana <i>Builder</i>' && !team.markup && team.avatar === 'AI' && !(await run('window.__pwned')), 'organization page: team members are text, with initials', JSON.stringify(team));
+    const photos = await run(`[...document.querySelectorAll('.member-card img')].map(i => i.getAttribute('src'))`);
+    check(JSON.stringify(photos) === JSON.stringify(['https://example.com/bo.png']), 'organization page: a member\u2019s photo shows only when they allow it', JSON.stringify(photos));
+    check(/image_url,\s*photo_visible/.test(fs.readFileSync(new URL('../../../assets/js/organizations/organization-manager.js', import.meta.url), 'utf8').split('export async function getOrganization(idOrSlug)')[1]?.split('\nexport ')[0] || ''), 'organization page: the organization query asks for the photo fields');
+    check(team.href === `index.html#member=${MEMBER}` && /View profile of Ana/.test(team.label), '"View profile" opens the member inside the app', JSON.stringify(team));
+  }
+
+  // 6. The member link.
+  {
+    const other = await (async () => { await app.load(390, 844); return run(`(() => { const me = window.__fixtureProfile.id; return (window.supabase.__db.community || []).find(c => c.id !== me && !c.is_hidden && !c.is_disabled)?.id; })()`); })();
+    await app.load(390, 844, { hash: `#member=${other}` });
+    check((await run('location.hash')) === '', 'member link: the id leaves the address bar at once');
+    await wait(`document.body.classList.contains('node-panel-open')`, 'member panel', 15000);
+    check(await run(`!sessionStorage.getItem('ie-member-link')`), 'member link: the member opens inside the app, once');
+    await app.load(390, 844, { hash: '#member=99999999-9999-4999-8999-999999999999' });
+    await wait(`/isn’t available/.test(document.body.innerText)`, 'not available', 15000);
+    check(!(await run(`document.body.classList.contains('node-panel-open')`)), 'member link: a member who can’t be seen does not open, and the visitor is told');
   }
   console.log(`${passed}/${passed} organizations page checks passed`);
 } finally { await app.close(); }

@@ -107,30 +107,28 @@ function renderHeader() {
   const org = currentOrganization;
 
   return `
-    <div class="org-header" style="background-image: url('${org.banner_url || "/images/default-org-banner.jpg"}');">
+    <div class="org-header"${safeImage(org.banner_url) ? ` style="background-image: url('${escapeAttr(encodeURI(safeImage(org.banner_url)))}');"` : ""}>
       <div class="org-header-overlay">
         <div class="org-header-content">
-          <img src="${org.logo_url || "https://via.placeholder.com/150"}"
-               alt="${org.name} logo"
-               class="org-logo-large">
+          ${imageOrInitials(org.logo_url, org.name, "org-logo-large")}
           <div class="org-header-info">
             <h1 class="org-name">
-              ${org.name}
-              ${org.verified ? '<i class="fas fa-check-circle verified-badge" title="Verified Organization"></i>' : ''}
+              ${escapeHtml(org.name)}
+              ${org.verified ? '<i class="fas fa-check-circle verified-badge" title="Verified Organization" aria-hidden="true"></i><span class="sr-only">Verified</span>' : ''}
             </h1>
             <div class="org-tags">
-              ${org.industry ? org.industry.map(ind => `<span class="industry-tag">${ind}</span>`).join('') : ''}
-              ${org.size ? `<span class="size-tag">${formatSize(org.size)}</span>` : ''}
-              ${org.location ? `<span class="location-tag"><i class="fas fa-map-marker-alt"></i> ${org.location}</span>` : ''}
+              ${Array.isArray(org.industry) ? org.industry.map(ind => `<span class="industry-tag">${escapeHtml(ind)}</span>`).join('') : ''}
+              ${org.size ? `<span class="size-tag">${escapeHtml(formatSize(org.size))}</span>` : ''}
+              ${org.location ? `<span class="location-tag"><i class="fas fa-map-marker-alt" aria-hidden="true"></i> ${escapeHtml(org.location)}</span>` : ''}
             </div>
             <div class="org-stats">
               ${_communityId ? `<span class="stat">
                 <i class="fas fa-users"></i>
-                <strong>${org.follower_count || 0}</strong> followers
+                <strong>${Number(org.follower_count) || 0}</strong> followers
               </span>` : ''}
               <span class="stat">
                 <i class="fas fa-briefcase"></i>
-                <strong>${org.opportunity_count || 0}</strong> opportunities
+                <strong>${Number(org.opportunity_count) || 0}</strong> opportunities
               </span>
               ${_communityId ? `<span class="stat">
                 <i class="fas fa-user-tie"></i>
@@ -182,20 +180,12 @@ function renderInfo() {
 
   return `
     <div class="org-info-section">
-      <p class="org-description">${org.description || 'No description provided.'}</p>
+      <p class="org-description">${escapeHtml(org.description || 'No description provided.')}</p>
       <div class="org-links">
-        ${org.website ? `<a href="${org.website}" target="_blank" rel="noopener" class="org-link">
-          <i class="fas fa-globe"></i> Website
-        </a>` : ''}
-        ${org.linkedin_url ? `<a href="${org.linkedin_url}" target="_blank" rel="noopener" class="org-link">
-          <i class="fab fa-linkedin"></i> LinkedIn
-        </a>` : ''}
-        ${org.twitter_url ? `<a href="${org.twitter_url}" target="_blank" rel="noopener" class="org-link">
-          <i class="fab fa-twitter"></i> Twitter
-        </a>` : ''}
-        ${org.github_url ? `<a href="${org.github_url}" target="_blank" rel="noopener" class="org-link">
-          <i class="fab fa-github"></i> GitHub
-        </a>` : ''}
+        ${linkTag(org.website, "org-link", '<i class="fas fa-globe" aria-hidden="true"></i> Website')}
+        ${linkTag(org.linkedin_url, "org-link", '<i class="fab fa-linkedin" aria-hidden="true"></i> LinkedIn')}
+        ${linkTag(org.twitter_url, "org-link", '<i class="fab fa-twitter" aria-hidden="true"></i> Twitter')}
+        ${linkTag(org.github_url, "org-link", '<i class="fab fa-github" aria-hidden="true"></i> GitHub')}
       </div>
     </div>
   `;
@@ -205,7 +195,7 @@ function renderTabs() {
   return `
     <div class="org-tabs">
       <button class="org-tab active" data-tab="about">About</button>
-      <button class="org-tab" data-tab="opportunities">Opportunities (${currentOrganization.opportunity_count || 0})</button>
+      <button class="org-tab" data-tab="opportunities">Opportunities (${Number(currentOrganization.opportunity_count) || 0})</button>
       <button class="org-tab" data-tab="team">${_communityId ? `Team (${currentMembers.length})` : 'Team'}</button>
       <button class="org-tab" data-tab="themes">Sponsored Themes</button>
     </div>
@@ -245,18 +235,18 @@ function renderAboutTab() {
   return `
     <div class="org-about-tab">
       <div class="about-section">
-        <h3>About ${org.name}</h3>
-        <p>${org.description || 'No description provided.'}</p>
-        ${org.founded_year ? `<p><strong>Founded:</strong> ${org.founded_year}</p>` : ''}
-        ${org.size ? `<p><strong>Company Size:</strong> ${formatSize(org.size)}</p>` : ''}
-        ${org.location ? `<p><strong>Location:</strong> ${org.location}</p>` : ''}
+        <h3>About ${escapeHtml(org.name)}</h3>
+        <p>${escapeHtml(org.description || 'No description provided.')}</p>
+        ${org.founded_year ? `<p><strong>Founded:</strong> ${escapeHtml(org.founded_year)}</p>` : ''}
+        ${org.size ? `<p><strong>Company Size:</strong> ${escapeHtml(formatSize(org.size))}</p>` : ''}
+        ${org.location ? `<p><strong>Location:</strong> ${escapeHtml(org.location)}</p>` : ''}
       </div>
 
       ${org.industry && org.industry.length > 0 ? `
         <div class="about-section">
           <h3>Industries</h3>
           <div class="industry-tags">
-            ${org.industry.map(ind => `<span class="industry-tag-large">${ind}</span>`).join('')}
+            ${org.industry.map(ind => `<span class="industry-tag-large">${escapeHtml(ind)}</span>`).join('')}
           </div>
         </div>
       ` : ''}
@@ -264,30 +254,10 @@ function renderAboutTab() {
       <div class="about-section">
         <h3>Connect</h3>
         <div class="org-links-large">
-          ${org.website ? `
-            <a href="${org.website}" target="_blank" rel="noopener" class="org-link-card">
-              <i class="fas fa-globe"></i>
-              <span>Visit Website</span>
-            </a>
-          ` : ''}
-          ${org.linkedin_url ? `
-            <a href="${org.linkedin_url}" target="_blank" rel="noopener" class="org-link-card">
-              <i class="fab fa-linkedin"></i>
-              <span>LinkedIn</span>
-            </a>
-          ` : ''}
-          ${org.twitter_url ? `
-            <a href="${org.twitter_url}" target="_blank" rel="noopener" class="org-link-card">
-              <i class="fab fa-twitter"></i>
-              <span>Twitter</span>
-            </a>
-          ` : ''}
-          ${org.github_url ? `
-            <a href="${org.github_url}" target="_blank" rel="noopener" class="org-link-card">
-              <i class="fab fa-github"></i>
-              <span>GitHub</span>
-            </a>
-          ` : ''}
+          ${linkTag(org.website, "org-link-card", '<i class="fas fa-globe" aria-hidden="true"></i><span>Visit Website</span>')}
+          ${linkTag(org.linkedin_url, "org-link-card", '<i class="fab fa-linkedin" aria-hidden="true"></i><span>LinkedIn</span>')}
+          ${linkTag(org.twitter_url, "org-link-card", '<i class="fab fa-twitter" aria-hidden="true"></i><span>Twitter</span>')}
+          ${linkTag(org.github_url, "org-link-card", '<i class="fab fa-github" aria-hidden="true"></i><span>GitHub</span>')}
         </div>
       </div>
     </div>
@@ -314,25 +284,23 @@ function renderTeamTab() {
 }
 
 function renderMemberCard(member) {
-  const community = member.community;
-
+  const community = member.community || {};
+  const skills = Array.isArray(community.skills) ? community.skills : [];
   return `
     <div class="member-card">
-      <img src="${community.profile_pic || 'https://via.placeholder.com/80'}"
-           alt="${community.name}"
-           class="member-avatar">
+      ${imageOrInitials(community.photo_visible === true ? community.image_url : "", community.name, "member-avatar")}
       <div class="member-info">
-        <h4 class="member-name">${community.name}</h4>
-        <p class="member-role">${formatRole(member.role)}</p>
-        ${member.title ? `<p class="member-title">${member.title}</p>` : ''}
-        ${member.bio ? `<p class="member-bio">${member.bio}</p>` : ''}
-        ${community.skills && community.skills.length > 0 ? `
+        <h4 class="member-name">${escapeHtml(community.name || "A member")}</h4>
+        <p class="member-role">${escapeHtml(formatRole(member.role))}</p>
+        ${member.title ? `<p class="member-title">${escapeHtml(member.title)}</p>` : ''}
+        ${member.bio ? `<p class="member-bio">${escapeHtml(member.bio)}</p>` : ''}
+        ${skills.length > 0 ? `
           <div class="member-skills">
-            ${community.skills.slice(0, 3).map(skill => `<span class="skill-tag">${skill}</span>`).join('')}
+            ${skills.slice(0, 3).map(skill => `<span class="skill-tag">${escapeHtml(skill)}</span>`).join('')}
           </div>
         ` : ''}
       </div>
-      <a href="/profile.html?id=${community.id}" class="btn btn-sm btn-secondary">View Profile</a>
+      ${community.id ? `<a href="${memberHref(community.id)}" class="btn btn-sm btn-secondary">View profile<span class="sr-only"> of ${escapeHtml(community.name || "this member")}</span></a>` : ''}
     </div>
   `;
 }
@@ -704,13 +672,38 @@ function inputStyle() {
 
 // Escape a string for use in an HTML attribute value
 function escapeAttr(str) {
-  return String(str).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
+  return String(str ?? "").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/'/g,"&#39;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 }
 
 // Escape a string for use as HTML text content
 function escapeHtml(str) {
-  return String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  return String(str ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
+
+// Organizations and members are created by members, so every link and image
+// is checked: only http(s) links, only https images (and never the outside
+// placeholder service, which now draws "100 x 100").
+function safeLink(url) {
+  try { const u = new URL(String(url || "")); return /^https?:$/.test(u.protocol) ? u.href : ""; } catch (_) { return ""; }
+}
+function safeImage(url) {
+  try { const u = new URL(String(url || "")); return u.protocol === "https:" && !/placeholder\.com$/i.test(u.hostname) ? u.href : ""; } catch (_) { return ""; }
+}
+function initialsOf(name) {
+  // The first letter or digit of the first and last words.
+  const letters = String(name || "").trim().split(/\s+/).map(w => (w.match(/[\p{L}\p{N}]/u) || [])[0]).filter(Boolean);
+  return ((letters[0] || "?") + (letters.length > 1 ? letters[letters.length - 1] : "")).toUpperCase();
+}
+function imageOrInitials(url, name, className) {
+  const src = safeImage(url);
+  return src
+    ? `<img src="${escapeAttr(src)}" alt="" class="${className}" loading="lazy" referrerpolicy="no-referrer">`
+    : `<span class="${className} org-initials" aria-hidden="true">${escapeHtml(initialsOf(name))}</span>`;
+}
+// A member's profile opens inside the app (index.html#member=<id>, see
+// assets/js/member-link.js); hidden members simply don't open.
+const memberHref = (id) => `index.html#member=${encodeURIComponent(String(id || ""))}`;
+const linkTag = (url, cls, inner) => { const href = safeLink(url); return href ? `<a href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer" class="${cls}">${inner}</a>` : ""; };
 
 // ========================
 // UTILITY FUNCTIONS
@@ -772,7 +765,7 @@ function showError(message) {
     container.innerHTML = `
       <div class="error-container">
         <i class="fas fa-exclamation-triangle"></i>
-        <h2>${message}</h2>
+        <h2>${escapeHtml(message)}</h2>
         <a href="organizations.html" class="btn btn-primary">Browse Organizations</a>
       </div>
     `;

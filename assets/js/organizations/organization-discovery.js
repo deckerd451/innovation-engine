@@ -135,8 +135,9 @@ function safeLogo(url) {
   try { const parsed = new URL(String(url || "")); return parsed.protocol === "https:" && !/placeholder\.com$/i.test(parsed.hostname) ? parsed.href : ""; } catch (_) { return ""; }
 }
 function initials(name) {
-  const words = String(name || "").trim().split(/\s+/).filter(w => /[A-Za-z0-9]/.test(w));
-  return ((words[0]?.[0] || "?") + (words.length > 1 ? words[words.length - 1][0] : "")).toUpperCase();
+  // The first letter or digit of the first and last words.
+  const letters = String(name || "").trim().split(/\s+/).map(w => (w.match(/[\p{L}\p{N}]/u) || [])[0]).filter(Boolean);
+  return ((letters[0] || "?") + (letters.length > 1 ? letters[letters.length - 1] : "")).toUpperCase();
 }
 function logoHTML(org, className) {
   const url = safeLogo(org.logo_url);
