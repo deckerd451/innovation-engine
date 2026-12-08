@@ -251,7 +251,8 @@
         oauthLabel.style.display = "none";
       }
     } else {
-      setHint("Continue with GitHub or Google to get started.");
+      // The buttons say what to do; the hint stays free for real messages.
+      setHint("");
     }
     clearAuthError();
     log("🔒 Showing login UI");

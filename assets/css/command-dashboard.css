@@ -347,6 +347,11 @@ body.reflection-resizing #network-reflection { transition:none; }
   /* Search belongs to Explore (and Network); Home leads there with one link. */
   body[data-destination="home"] #command-dashboard #centered-search-container.cd-search { display:none!important; }
   body[data-destination="explore"] #command-dashboard #cd-focus { display:none!important; }
+  /* Home is one card: no divider left under it. */
+  body[data-destination="home"] #command-dashboard #cd-focus { border-bottom:0!important; }
+  /* The question sits in the middle of the free space, not at the top. */
+  body[data-destination="home"] #command-dashboard .cd-scroll-area { display:flex; flex-direction:column; min-height:100%; box-sizing:border-box; }
+  body[data-destination="home"] #command-dashboard #cd-focus { margin-block:auto; }
   body[data-destination="network"] #command-dashboard #cd-focus { display:none!important; }
   body[data-destination="network"] #command-dashboard .udc-resource-tab:not([data-resource="people"]) { display:none!important; }
   /* Home is one wide page (home-view.css lays it out); the Next steps rail
