@@ -562,6 +562,8 @@
       const network = top.querySelector('.ch-your-network');
       if (network) network.after(work); else top.append(work);
       window.HomeView.attachWork(work);
+      // Your hackathon projects (hackathon-claim.js), for members with a claim.
+      window.HackathonClaims?.attach?.(work);
     }
 
 

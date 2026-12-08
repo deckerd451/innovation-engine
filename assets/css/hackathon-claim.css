@@ -1,0 +1,36 @@
+/* Claiming a CharlestonHacks project (assets/js/hackathon-claim.js). */
+.hc-dialog{margin:auto;inset:0;width:min(34rem,calc(100vw - 2rem));max-height:calc(100dvh - 2rem);overflow:auto;box-sizing:border-box;padding:1.25rem 1.25rem 1.5rem;border:1px solid #2f3d52;border-radius:16px;background:#0d131d;color:#f1f3fa;font:inherit;line-height:1.5}
+.hc-dialog::backdrop{background:rgba(0,0,0,.65)}
+.hc-title{margin:0 2.75rem .75rem 0;font-size:1.3rem;line-height:1.3}
+.hc-title:focus{outline:none}
+.hc-close{position:absolute;top:.75rem;right:.75rem;width:44px;height:44px;border-radius:10px;border:1px solid #3b4a60;background:transparent;color:#f1f3fa;font-size:1.4rem;cursor:pointer}
+.hc-body>p,.hc-note{margin:.5rem 0;color:#c9cfdb}
+.hc-note{font-size:.9rem}
+.hc-project{display:grid;gap:.25rem;margin:.5rem 0;padding:.85rem;border:1px solid #2f3d52;border-radius:12px;background:rgba(255,255,255,.03)}
+.hc-project-title{font-size:1.05rem;overflow-wrap:anywhere}
+.hc-project-event{color:#9fb0c6;font-size:.9rem}
+.hc-project-summary{margin:.25rem 0;color:#dde3ee;overflow-wrap:anywhere}
+.hc-project a{color:#8de9f4;justify-self:start;min-height:44px;display:inline-flex;align-items:center}
+.hc-actions{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:1rem}
+.hc-dialog button:not(.hc-close),.hc-you-item{min-height:44px;padding:.6rem 1rem;border-radius:10px;border:1px solid #3b4a60;background:#162132;color:#f1f3fa;font:inherit;cursor:pointer}
+.hc-dialog button.hc-primary{background:#80d6a3;border-color:#80d6a3;color:#092418;font-weight:700}
+.hc-dialog button.hc-danger{border-color:#c46a55;color:#ffd7cc}
+.hc-dialog button:focus-visible,.hc-you-item:focus-visible,.hc-form input:focus-visible,.hc-form textarea:focus-visible{outline:3px solid #00e0ff;outline-offset:2px}
+.hc-form{display:grid;gap:.9rem}
+.hc-check{display:grid;grid-template-columns:auto 1fr;gap:.65rem;align-items:start;cursor:pointer}
+.hc-check input{width:22px;height:22px;margin:.15rem 0 0}
+.hc-check span,.hc-summary{display:grid;gap:.15rem}
+.hc-check small,.hc-summary small{color:#a9b4c6}
+.hc-status{border:1px solid #2f3d52;border-radius:12px;padding:.6rem .85rem;margin:0;display:grid;gap:.1rem}
+.hc-status legend{padding:0 .3rem;font-weight:700}
+.hc-status label{display:flex;align-items:center;gap:.5rem;min-height:40px}
+.hc-status input{width:20px;height:20px;margin:0}
+.hc-summary textarea{width:100%;box-sizing:border-box;margin-top:.3rem;padding:.6rem;border-radius:10px;border:1px solid #3b4a60;background:#0a0f17;color:#f1f3fa;font:inherit;resize:vertical}
+.hc-error:empty{display:none}
+.hc-error{margin:0;color:#ffb4a2}
+.hc-you[hidden]{display:none}
+.hc-you-title{margin:.25rem 0 .5rem;font-size:1rem}
+.hc-you-list{list-style:none;margin:0;padding:0;display:grid;gap:.5rem}
+.hc-you-item{width:100%;text-align:left;display:grid;gap:.15rem}
+.hc-you-item span{color:#a9b4c6;font-size:.9rem}
+.hc-login-note{margin:0 0 .75rem;padding:.65rem .8rem;border:1px solid #80d6a3;border-radius:10px;color:#dff7e8;background:rgba(128,214,163,.08)}
