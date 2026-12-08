@@ -131,7 +131,8 @@
 
   root.addEventListener('profile-loaded', () => { signingOut = false; rememberBrand(); open(); });
   root.addEventListener('user-logged-out', () => { signingOut = true; clearTimeout(settle); forget(); clearDoor(); });
-  const start = () => { bind(); open(); };
+  // A member may already be signed in by the time this script runs.
+  const start = () => { bind(); rememberBrand(); open(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   root.FrontDoor = { open, pending, showSignIn };
 })(typeof window !== 'undefined' ? window : globalThis);
