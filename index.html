@@ -30,6 +30,19 @@
       }
     })();
   </script>
+  <script>
+    // A CharlestonHacks project claim link (#claim=CODE): keep the code in
+    // this tab only (it survives sign-in here) and take it out of the address
+    // bar and history at once. assets/js/hackathon-claim.js uses it.
+    (function () {
+      try {
+        var m = /^#claim=([A-Za-z0-9-]{4,40})$/.exec(location.hash);
+        if (!m) return;
+        sessionStorage.setItem('hackathon-claim', JSON.stringify({ code: m[1], at: Date.now() }));
+        history.replaceState(history.state, '', location.pathname + location.search);
+      } catch (_) {}
+    })();
+  </script>
 
  <link rel="stylesheet" href="assets/css/base.css?v=email-lock-20261029" />
 <link rel="stylesheet" href="assets/css/design-system.css?v=projects-layer-20261201" />
@@ -746,7 +759,7 @@
   <script type="module" src="auth.js?v=email-lock-20261029-innovation-engine"></script>
   <script type="module" src="assets/js/nearify-link.js?v=permissions-20261207"></script>
   <script type="module" src="assets/js/nearify-events-panel.js?v=met-once-20261027"></script>
-  <script type="module" src="profile.js?v=screen-system-20261121-one-question-20261207"></script>
+  <script type="module" src="profile.js?v=screen-system-20261121-one-question-20261208"></script>
 
   <script src="assets/js/comprehensive-fixes.js?v=server-notifications-20261013" defer></script>
   <script src="assets/js/critical-ux-fixes.js?v=fc09b39b-17701461543" defer></script>
@@ -801,6 +814,8 @@
   <script src="assets/js/connection-notes.js?v=20261203"></script>
   <script type="module" src="assets/js/node-panel.js?v=a11y-20261112-notes"></script>
   <script src="assets/js/mobile-task-assistance.js?v=a11y-20261112-innovation-engine-plan-20261201-one-question" defer></script>
+  <link rel="stylesheet" href="assets/css/hackathon-claim.css?v=20261208">
+  <script src="assets/js/hackathon-claim.js?v=20261208" defer></script>
   <script src="assets/js/node-panel-fixes.js?v=email-lock-20261029" defer></script>
   <script src="assets/js/dashboard-actions.js?v=screen-system-20261121-hackathon" defer></script>
 
