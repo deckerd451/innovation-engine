@@ -827,9 +827,10 @@
     if (externalCache && externalCache.me === me && Date.now() - externalCache.at < 300000) return externalCache.records;
     let records = [];
     try {
-      // Optional data: never allowed to hold up Discover for long.
+      // Optional data: never allowed to hold up Discover for long. (The query
+      // builder is thenable; Promise.resolve makes it a real Promise.)
       const answer = await Promise.race([
-        window.supabase.rpc('published_hackathon_projects', {}),
+        Promise.resolve(window.supabase.rpc('published_hackathon_projects', {})),
         new Promise(resolve => setTimeout(() => resolve({ timedOut: true }), EXTERNAL_TIMEOUT_MS)),
       ]);
       if (answer?.timedOut || answer?.error || !Array.isArray(answer?.data)) return [];
@@ -938,8 +939,13 @@
     close();
     window.AppNav?.go?.('inbox');
     setTimeout(async () => {
-      try { await window.MessagingModule?.startConversationWith?.(contact.member_id); } catch (_) { return; }
-      const input = document.querySelector('#messages-modal .message-input, .message-input');
+      let opened = null;
+      try { opened = await window.MessagingModule?.startConversationWith?.(contact.member_id); } catch (_) { return; }
+      // Only into the conversation that just opened with this person: never
+      // into another conversation's box if opening this one failed.
+      const active = window.MessagingModule?.getState?.()?.activeConversation?.id;
+      if (!opened || active !== opened) return;
+      const input = document.querySelector('#messages-modal #chat-panel .message-input');
       if (input && !input.value.trim()) {
         input.value = `Hi ${contact.name ? contact.name.split(/\s+/)[0] : 'there'}, I found ${item.title} in Discover. I'm working on: “${String(idea).slice(0, 200)}”. Would you be open to talking about it?`;
         input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -960,7 +966,9 @@
       ask?.addEventListener('click', async () => {
         ask.disabled = true;
         const idea = session.reflection.text;
-        const { data, error } = await window.supabase.rpc('hackathon_team_contacts', { p_project: item.projectId }).catch(() => ({ error: true }));
+        // The client's query builder is thenable, not a full Promise: await it.
+        let data = null, error = null;
+        try { ({ data, error } = await window.supabase.rpc('hackathon_team_contacts', { p_project: item.projectId })); } catch (failure) { error = failure || true; }
         ask.disabled = false;
         const contacts = Array.isArray(data) ? data.filter(c => c && c.member_id) : [];
         if (error || !contacts.length) { result.textContent = 'No one on this team can be messaged right now. Try the Devpost page.'; return; }

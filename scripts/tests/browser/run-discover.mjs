@@ -79,13 +79,15 @@ const projectsFake = `(() => {
   if (window.__hp) return true;
   window.__hp = { rows: [], delayMs: 0, error: null, calls: 0, contacts: [], contactCalls: [] };
   const rpc = window.supabase.rpc.bind(window.supabase);
-  window.supabase.rpc = async (name, args) => {
-    if (name === 'published_hackathon_projects') {
+  // Like the real client's query builder: thenable, with no catch().
+  const thenable = (work) => ({ then: (ok, fail) => work().then(ok, fail) });
+  window.supabase.rpc = (name, args) => {
+    if (name === 'published_hackathon_projects') return thenable(async () => {
       window.__hp.calls++;
       if (window.__hp.delayMs) await new Promise(r => setTimeout(r, window.__hp.delayMs));
       return window.__hp.error ? { data: null, error: window.__hp.error } : { data: JSON.parse(JSON.stringify(window.__hp.rows)), error: null };
-    }
-    if (name === 'hackathon_team_contacts') { window.__hp.contactCalls.push(args); return { data: window.__hp.contacts, error: null }; }
+    });
+    if (name === 'hackathon_team_contacts') return thenable(async () => { window.__hp.contactCalls.push(args); return { data: window.__hp.contacts, error: null }; });
     return rpc(name, args);
   };
   return true;
@@ -663,7 +665,10 @@ try {
     const me = await evaluate('String(window.__fixtureProfile.id)');
     const pilotQuery = 'Build flood sensors for my street';
     const good = externalRows();
-    const setRows = (rows, over = {}) => evaluate(`(() => { Object.assign(window.__hp, { rows: ${JSON.stringify(rows)}, delayMs: 0, error: null, calls: 0 }, ${JSON.stringify(over)}); window.DiscoverExternalPilot.refresh(); return true; })()`);
+    // Data goes into the page as one escaped string literal, parsed there.
+    const UNSAFE = { '<': '\\u003C', '>': '\\u003E', '/': '\\u002F', '\u2028': '\\u2028', '\u2029': '\\u2029' };
+    const literal = text => JSON.stringify(String(text)).replace(/[<>/\u2028\u2029]/g, ch => UNSAFE[ch]);
+    const setRows = (rows, over = {}) => evaluate(`(() => { Object.assign(window.__hp, { rows: JSON.parse(${literal(JSON.stringify(rows))}), delayMs: 0, error: null, calls: 0 }, JSON.parse(${literal(JSON.stringify(over))})); window.DiscoverExternalPilot.refresh(); return true; })()`);
     // Nothing published yet: nothing shown, no errors.
     await setRows([]);
     await evaluate('window.__errors = []; true');
@@ -722,8 +727,13 @@ try {
     await waitFor(`document.querySelectorAll('.dsc-overlay [data-dsc-ask-one]').length === 2`, 'contact choice', 5000);
     const choice = await callInPage(function () { const b = [...document.querySelectorAll('.dsc-overlay [data-dsc-ask-one]')]; return { labels: b.map(x => x.textContent), focused: document.activeElement === b[0], markup: !!document.querySelector('.dsc-overlay [data-dsc-ask-choices] b') }; });
     check(choice.labels.join('|') === 'Ask Ben Team|Ask Cy <b>Team</b>' && choice.focused && !choice.markup, `${name}: several contacts: a choice, names as text, first focused`, JSON.stringify(choice));
-    await evaluate(`(() => { window.__startedWith = null; window.MessagingModule = window.MessagingModule || {}; window.__realStart = window.MessagingModule.startConversationWith; window.MessagingModule.startConversationWith = async (id) => { window.__startedWith = id;
-      const box = document.createElement('textarea'); box.className = 'message-input'; box.id = 'zz-test-message'; (document.querySelector('#messages-modal .modal-content') || document.body).append(box); }; return true; })()`);
+    await evaluate(`(() => { window.__startedWith = null; window.MessagingModule = window.MessagingModule || {}; window.__realStart = window.MessagingModule.startConversationWith; window.__realState = window.MessagingModule.getState;
+      window.MessagingModule.startConversationWith = async (id) => { window.__startedWith = id;
+        if (window.__failOpen) return null;
+        const panel = document.querySelector('#messages-modal #chat-panel') || (() => { const p = document.createElement('div'); p.id = 'chat-panel'; document.querySelector('#messages-modal .modal-content').append(p); return p; })();
+        const box = document.createElement('textarea'); box.className = 'message-input'; box.id = 'zz-test-message'; panel.append(box);
+        window.MessagingModule.getState = () => ({ activeConversation: { id: 'conv-' + id } });
+        return 'conv-' + id; }; return true; })()`);
     await callInPage(function () { document.querySelector('.dsc-overlay [data-dsc-ask-one="0"]').click(); return true; });
     await waitFor(`window.__startedWith === 'cccccccc-cccc-4ccc-8ccc-cccccccccccc' && document.body.dataset.destination === 'inbox'`, 'conversation opened', 5000);
     await waitFor(`document.getElementById('zz-test-message')?.value`, 'first message', 5000);
@@ -731,7 +741,18 @@ try {
     check(/^Hi Ben, I found TideWatch in Discover\. I'm working on: “Build flood sensors for my street”\./.test(draft.value) && draft.focused,
       `${name}: Ask opens Inbox with the chosen team member and an editable first message, not sent`, JSON.stringify(draft));
     await evaluate(`document.getElementById('zz-test-message')?.remove(); true`);
-    await evaluate(`(() => { if (window.__realStart) window.MessagingModule.startConversationWith = window.__realStart; window.AppNav.go('home'); return true; })()`);
+    // Opening that conversation fails: nothing goes into another conversation's box.
+    await evaluate(`(() => { window.AppNav.go('home'); window.__failOpen = true; window.MessagingModule.getState = () => ({ activeConversation: { id: 'conv-other' } });
+      const p = document.querySelector('#messages-modal #chat-panel'); const other = document.createElement('textarea'); other.className = 'message-input'; other.id = 'zz-other'; p.append(other); return true; })()`);
+    o = await discover(pilotQuery); o = await toWays();
+    await callInPage(function () { [...document.querySelectorAll('.dsc-overlay [data-dsc-past]')].find(li => li.querySelector('strong').textContent === 'TideWatch').querySelector('[data-dsc-ask-team]').click(); return true; });
+    await waitFor(`document.querySelectorAll('.dsc-overlay [data-dsc-ask-one]').length === 2`, 'contact choice again', 5000);
+    await callInPage(function () { document.querySelector('.dsc-overlay [data-dsc-ask-one="1"]').click(); return true; });
+    await waitFor(`window.__startedWith === 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'`, 'failed open', 5000);
+    await sleep(800);
+    check((await evaluate(`document.getElementById('zz-other').value`)) === '', `${name}: when the conversation fails to open, no draft goes into another conversation`);
+    await evaluate(`(() => { document.getElementById('zz-other')?.remove(); window.__failOpen = false; return true; })()`);
+    await evaluate(`(() => { if (window.__realStart) window.MessagingModule.startConversationWith = window.__realStart; if (window.__realState) window.MessagingModule.getState = window.__realState; window.AppNav.go('home'); return true; })()`);
     // A crafted response: text escaped, only canonical Devpost links, malformed rows dropped.
     const tide = good.find(r => r.title === 'TideWatch');
     const evil = (over) => ({ ...tide, id: 'eeeeeeee-0000-4000-8000-' + Math.random().toString(16).slice(2, 14).padEnd(12, '0'), ...over });
