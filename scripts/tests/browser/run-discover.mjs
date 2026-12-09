@@ -674,6 +674,17 @@ try {
     await evaluate('window.__errors = []; true');
     o = await discover(pilotQuery); o = await toWays();
     check(!(await pastSection()) && (await evaluate('window.__hp.calls')) === 1 && (await evaluate('window.__errors.length')) === 0, `${name}: nothing published: nothing shown, no errors`);
+    const galleries = () => callInPage(function () {
+      return [...document.querySelectorAll('.dsc-overlay section[aria-labelledby="dsc-galleries-title"] a')].map(a => [
+        a.textContent, a.href, a.target, a.rel,
+      ]);
+    });
+    const galleryLinks = [
+      ['Innovation Engine 2025 · 5 projects', 'https://innovation-engine.devpost.com/project-gallery', '_blank', 'noopener noreferrer'],
+      ['HarborHack 2026 · 10 projects', 'https://harborhack-2026.devpost.com/project-gallery', '_blank', 'noopener noreferrer'],
+    ];
+    check(JSON.stringify(await galleries()) === JSON.stringify(galleryLinks),
+      `${name}: both Devpost galleries are available with no published projects`);
     await click('[data-dsc-close]');
     // A failed read: nothing shown, no errors.
     await setRows(good, { error: { message: 'permission denied' } });
@@ -695,6 +706,8 @@ try {
     const invokesBefore = 0;
     o = await discover(pilotQuery); o = await toWays();
     const past = await pastSection();
+    check(JSON.stringify(await galleries()) === JSON.stringify(galleryLinks),
+      `${name}: both Devpost galleries remain available beside published matches`);
     check(!!past && past.titles.includes('TideWatch') && /From CharlestonHacks projects/.test(past.text) && /Built at /.test(past.text) && /shared by their teams/.test(past.text)
       && past.links.some(([href, target, rel]) => href === 'https://devpost.com/software/tidewatch' && target === '_blank' && /noopener/.test(rel)),
       `${name}: a published project: labelled with its event, attributed, with its Devpost link`, JSON.stringify(past));
@@ -866,8 +879,8 @@ try {
     await evaluate(`document.querySelector('.dsc-panel').scrollTop = 0; true`);
     check(ci.title === 'What could happen' && ci.primary === 'Start it as a project' && ci.idea === newcomerText && ci.steps.length >= 3 && !ci.steps.some(s => /Olivia|Lena|Paul/.test(s)),
       `${name}: newcomers: Start it as a project leads, with their idea intact and editable and first steps that name no one`, JSON.stringify([ci.primary, ci.idea, ci.steps]));
-    check(JSON.stringify(ci.headings) === JSON.stringify(['Start it as a project', 'Who could help', 'What’s missing so far', 'More ways in']) && ci.order.every((y, i) => y >= 0 && (i === 0 || y > ci.order[i - 1])) && ci.panels === 1,
-      `${name}: newcomers: all four sections on one screen, in order`, JSON.stringify([ci.headings, ci.order]));
+    check(JSON.stringify(ci.headings) === JSON.stringify(['Start it as a project', 'Who could help', 'What’s missing so far', 'More ways in', 'Hackathon galleries']) && ci.order.every((y, i) => y >= 0 && (i === 0 || y > ci.order[i - 1])) && ci.panels === 1,
+      `${name}: newcomers: the core sections lead and the galleries follow on the same screen`, JSON.stringify([ci.headings, ci.order]));
     check(JSON.stringify(ci.ways) === JSON.stringify(['Find related projects', 'Explore relevant organizations', 'Invite someone found', 'Break it into smaller challenges', 'Explore an alternative approach']),
       `${name}: newcomers: more ways in lists each real path`, JSON.stringify(ci.ways));
     const olivia = ci.team.find(t => /Olivia O\./.test(t)) || '';

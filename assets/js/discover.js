@@ -915,6 +915,14 @@
     },
     clear() { writePilot([]); },
   });
+  function hackathonGalleriesHTML() {
+    return `<section class="dsc-section" aria-labelledby="dsc-galleries-title">
+      <h2 class="dsc-h2" id="dsc-galleries-title">Hackathon galleries</h2>
+      <p class="dsc-note">Browse the event submissions on Devpost. Links open in a new tab.</p>
+      <a class="dsc-secondary" href="https://innovation-engine.devpost.com/project-gallery" target="_blank" rel="noopener noreferrer">Innovation Engine 2025 · 5 projects</a>
+      <a class="dsc-secondary" href="https://harborhack-2026.devpost.com/project-gallery" target="_blank" rel="noopener noreferrer">HarborHack 2026 · 10 projects</a>
+    </section>`;
+  }
   function externalHTML(external) {
     if (!external || !external.results.length) return '';
     return `<section class="dsc-section" aria-labelledby="dsc-past-title" data-dsc-external>
@@ -1033,6 +1041,7 @@
           ${item.key === 'start' ? '' : item.ai ? `<em>${realCount(item) ? `${realCount(item)} real ${realCount(item) === 1 ? 'listing fits' : 'listings fit'}` : 'No listings fit yet · start with a plan'}</em>` : `<em>${item.items.length} real ${item.items.length === 1 ? 'possibility' : 'possibilities'}</em>`}</button></li>`).join('')}</ul>
       </section>
       ${found.partial ? '<p class="dsc-note">Projects and people couldn’t be loaded right now, so only reviewed Charleston opportunities are included.</p>' : ''}
+      ${hackathonGalleriesHTML()}
       ${aiNote()}
       <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-edit>Change what I heard</button><button type="button" class="dsc-link" data-dsc-explore>Browse everything in Explore</button></div>`;
     panel.querySelectorAll('[data-dsc-approach]').forEach(button => button.addEventListener('click', () => renderDiscover(list[Number(button.dataset.dscApproach)])));
@@ -1169,6 +1178,7 @@
         </div>
       </section>
       ${session.found?.partial ? '<p class="dsc-note">Projects and people couldn’t be loaded right now, so only reviewed Charleston opportunities are included.</p>' : ''}
+      ${hackathonGalleriesHTML()}
       ${aiNote()}
       <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-edit>Change what I heard</button><button type="button" class="dsc-link" data-dsc-explore>Browse everything in Explore</button></div>`;
 
