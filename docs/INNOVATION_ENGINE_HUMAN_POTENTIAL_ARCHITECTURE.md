@@ -263,7 +263,7 @@ These are requirements on every layer, not features.
 | **Authorization** | The server decides who can read or write; the client only narrows | RLS throughout; security-definer RPCs with grant checks (#433–#435 work); `community_experience_authorizations` for Nearify | #435 (resolve the member by account id) unmerged. **Nearify presence ingestion checks identity but not authorization** (#437 unmerged). `get_nearify_event_recommendations` is not executable by signed-in members, yet iOS calls it. |
 | **Visibility** | Default private; explicit audiences; limited profiles for non-connections | `visibility` on intents (private, Nearify, public); `is_public` on opportunities; limited-profile rules in search; pair-private HPOE | Projects have no public flag. Decision 7: per-project owner setting, private by default (step G, migration). |
 | **Provenance** | Every fact says where it came from | Evidence records; intent `provenance` (authored or imported); published pathway `sourceUrl` and review record; HPOE source outcome references | Nearify evidence v2 provenance is server-only. Legacy `ingest_nearify_interaction` remains in production (not executable by members). |
-| **Expiration** | Time-bound facts expire on their own | Intent `expires_at`; published pathways' 7-day review ceiling; HPOE discovery inputs (designed, not applied); transfer expiry | Published inventory review expires **2026-12-03**. One Nearify presence row is still `is_live` although last seen 2026-11-15. |
+| **Expiration** | Time-bound facts expire on their own | Intent `expires_at`; published pathways' 7-day review ceiling; HPOE discovery inputs (applied, dormant: flag off); transfer expiry | Published inventory review expires **2026-12-03**. One Nearify presence row is still `is_live` although last seen 2026-11-15. |
 | **Correction** | The person can fix what's about them; corrections are recorded, not overwritten | Profile edits; `correct_community_intelligence_event` (append-only correction); HPOE exact-revision approval | No correction path for derived matches (none are stored, which is intended) |
 | **Revocation** | Withdrawal stops future use and, where promised, deletes | HPOE withdrawal cascades shared records; HPE withdrawal cascades research; Nearify `unlink_nearify_account` revokes the authorization | Nearify unlink leaves stored presence (#437 addresses new writes only) |
 
@@ -447,7 +447,7 @@ The register uses seven classes:
 | HPOE collaboration (invite → confirm) | **Verified** for a 3-account audience (operator smoke; 2 real collaborations) | `hpoe_audience` 3; AI backlog P0 closed |
 | HPOE reusable outcomes | **Gated** to the audience; live, unused | `HPOEReusableOutcomes = true`; 0 rows |
 | HPOE outcome transfer and follow-on (#406, #409) | **Gated** (functions applied, client flag unset) | `hpoe_propose_outcome_transfer`, `hpoe_invite_follow_on` present; `HPOEOutcomeTransfer` unset |
-| HPOE structured aspirations and discovery inputs (#413, #417) | **Gated** (#413 client flag unset); **Designed** in production (#417 migration not applied: no `hpoe_discovery_input`) | Flags; table absent |
+| HPOE structured aspirations and discovery inputs (#413, #417) | **Gated** (#413 client flag unset); #417 migration **applied 2026-12-08, dormant** (`HPOESharedDiscovery` unset, so nothing calls it) | Flags; `hpoe_discovery_input` 0 rows; its 4 functions match the repository |
 | HPOE experience foundation and learning consent (#412 migration) | **Designed** in production (not applied) | No `hpoe_learning_consent` |
 | HPOE offline learning (#407, #412, #418) | **Synthetic** | Docs state synthetic-only |
 | HPOE capability generation (#419) | **Synthetic**, **not confirmed**; PR open | Preregistered confirmation NOT CONFIRMED; plan-and-hold remains the baseline |
@@ -519,7 +519,7 @@ The work is prioritized by contribution to the promise, user value, privacy and 
 3. **Signed-out Listen step:** whether a visitor may try the prompt before signing in (nothing stored).
 4. **Published pathway operations:** who renews the reviewed inventory weekly. The current review expires 2026-12-03.
 5. **Nearify direction:** relationship memory versus privacy. Confirm that only explicitly saved or authorized context may inform Discover; schedule #437; decide the ambient redesign's fate; fix or retire the failing recommendations call.
-6. **HPOE audience:** whether and when to widen beyond 3 accounts; whether to apply #412's learning-consent and #417's discovery-input migrations.
+6. **HPOE audience:** whether and when to widen beyond 3 accounts; whether to apply #412's learning-consent migration, and when to turn on `HPOESharedDiscovery` (#417's migration was applied 2026-12-08; see HPOE_PILOT.md).
 7. **Usability sessions:** recruitment, the facilitator, the deletion date, and who sees aggregate results.
 8. **Ledger:** update #432 (it predates #446) or supersede it with this document's register.
 9. **Navigation:** confirm the three experiences stay modes of Home and Explore, with no new top-level destinations.
