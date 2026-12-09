@@ -38,8 +38,9 @@ for (const [title, letter] of [
 assert.match(home, /<span class="home-mine-icon" aria-hidden="true">\$\{esc\(projectInitial\(project\.title\)\)\}<\/span>/);
 
 // Your steps wording.
-assert.match(home, /Steps you picked in Discover, saved on this device\. Only you can see them\./);
-assert.doesNotMatch(home, /kept on this device\. “It happened” is your own report/);
+// Self-report stays labelled as such (evidence labels), in plainer words.
+assert.match(home, /Steps you picked in Discover, saved on this device and seen only by you\. “It happened” is your own report\./);
+assert.doesNotMatch(home, /What you chose in Discover, kept on this device/);
 assert.match(home, /const STEP_ACTIONS = \{ 'Opened the project form': 'Started a project' \};/, 'older steps read as what the member did');
 assert.match(home, /\$\{stepAction\(step\.action\)\} \$\{shortDate\(step\.at\)\}/);
 assert.match(discover, /title: text, action: 'Started a project' \}\);/);
@@ -55,7 +56,7 @@ assert.equal((home.match(/workEl\?\.querySelector\('\[data-pilot-control\]'\)/g)
 assert.equal((home.match(/settingsEl\(\)\?\.querySelector\('\[data-pilot-control\]'\)/g) || []).length, 2);
 assert.match(home, /const settings = settingsEl\(\);/);
 assert.match(home, /entrySettings = workEl\.querySelector\('\.home-entry-settings'\);/);
-assert.match(home, /entrySettings\?\.remove\(\);[\s\S]{0,120}entrySettings = null;/);
+assert.equal((home.match(/entrySettings\?\.remove\(\);/g) || []).length, 2, 'settings leave on sign-out and on a rebuild for another width');
 assert.match(home, /if \(workEl && entrySettings && !entrySettings\.isConnected\) workEl\.append\(entrySettings\);/, 'settings survive You re-rendering');
 
 // You: Account is a section heading holding the settings, apps and actions.

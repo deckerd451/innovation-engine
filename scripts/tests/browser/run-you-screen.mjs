@@ -12,6 +12,8 @@
 //      typed as a sentence gets the letter of its first real word.
 //   6. A step saved with the old wording reads as what the member did.
 //   7. The current tab's highlight sits inside the bar, clear of the edge.
+//   8. Crossing to desktop width and back with You open rebuilds Home once:
+//      there is still exactly one set of settings, under Account.
 import fs from 'node:fs';
 import { appHarness } from './helpers/app-harness.mjs';
 
@@ -100,6 +102,18 @@ try {
   const shot = await app.send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(`${SHOTS}/you-end.png`, Buffer.from(shot.data, 'base64'));
   check(end.actions <= end.nav - 16, 'scrolled to the end, the account buttons sit clear of the tab bar', JSON.stringify(end));
+
+  // Across the desktop breakpoint and back: one set of settings, under Account.
+  for (const width of [1440, 390]) {
+    await app.send('Emulation.setDeviceMetricsOverride', { width, height: width > 1000 ? 900 : 844, deviceScaleFactor: 1, mobile: width < 1024 });
+    // You stays open; Home rebuilds underneath for the new width.
+    await app.sleep(2500);
+    await app.wait(`document.querySelector('#profile-modal .ch-profile-top > .xp-account-label')`, `You at ${width}`, 15000);
+    const s = JSON.parse(await app.evaluate(`JSON.stringify({ all: document.querySelectorAll('.home-entry-settings').length,
+      account: !!document.querySelector('#profile-modal .ch-profile-top > .home-entry-settings'),
+      participation: document.querySelectorAll('[data-participation-settings]:not([hidden])').length })`));
+    check(s.all === 1 && s.account && s.participation === 1, `after resizing to ${width}: one set of settings, under Account`, JSON.stringify(s));
+  }
 
   // The fake backend's realtime guard rejects the notification system's
   // direct channel (unchanged here, and seen in every harness run).

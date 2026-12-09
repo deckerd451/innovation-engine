@@ -1065,7 +1065,7 @@
     const steps = (window.Discover?.readSteps?.(profile()?.id) || []).slice(0, 5);
     if (!steps.length) { setSection('steps', ''); return; }
     setSection('steps', `<h2 class="home-heading" id="home-steps-title">Your steps</h2>
-      <p class="home-signals-note">Steps you picked in Discover, saved on this device. Only you can see them.</p>
+      <p class="home-signals-note">Steps you picked in Discover, saved on this device and seen only by you. “It happened” is your own report.</p>
       <ul class="home-steps-list">${steps.map(step => `<li class="home-step" data-step="${esc(step.id)}">
         <strong>${esc(step.title)}</strong>
         <span class="home-muted">${esc([step.org, `${stepAction(step.action)} ${shortDate(step.at)}`].filter(Boolean).join(' · '))}</span>
@@ -1238,6 +1238,9 @@
       const inbox = waitingEl?.parentElement, you = workEl?.parentElement;
       waitingEl?.remove();
       workEl?.remove();
+      // You may have moved the settings under Account; the rebuild makes new ones.
+      entrySettings?.remove();
+      entrySettings = null;
       host = target;
       state.personId = null;
       build(target, desktop);
