@@ -915,6 +915,14 @@
     },
     clear() { writePilot([]); },
   });
+  function hackathonGalleriesHTML() {
+    return `<section class="dsc-section" aria-labelledby="dsc-galleries-title">
+      <h2 class="dsc-h2" id="dsc-galleries-title">Hackathon galleries</h2>
+      <p class="dsc-note">Browse the event submissions on Devpost. Links open in a new tab.</p>
+      <a class="dsc-secondary" href="https://innovation-engine.devpost.com/project-gallery" target="_blank" rel="noopener noreferrer">Innovation Engine 2025 · 5 projects</a>
+      <a class="dsc-secondary" href="https://harborhack-2026.devpost.com/project-gallery" target="_blank" rel="noopener noreferrer">HarborHack 2026 · 10 projects</a>
+    </section>`;
+  }
   function externalHTML(external) {
     if (!external || !external.results.length) return '';
     return `<section class="dsc-section" aria-labelledby="dsc-past-title" data-dsc-external>
@@ -1020,6 +1028,7 @@
         <ul class="dsc-team">${team.members.map((member, index) => personHTML(member, index)).join('')}</ul></section>` : ''}
       ${existing.length ? `<section class="dsc-section" aria-labelledby="dsc-existing-title"><h2 class="dsc-h2" id="dsc-existing-title">Already happening</h2><div data-dsc-existing>${cardsHTML(existing)}</div></section>` : ''}
       ${externalHTML(session.external)}
+      ${hackathonGalleriesHTML()}
       ${team.organizations.length ? `<section class="dsc-section" aria-labelledby="dsc-orgs-title"><h2 class="dsc-h2" id="dsc-orgs-title">Local organizations</h2>
         <ul class="dsc-orgs">${team.organizations.map((entry, index) => `<li class="dsc-org"><strong>${esc(entry.org.name)}</strong><span class="dsc-why-from">${esc(entry.why)}</span>
           ${entry.people.length ? `<p class="dsc-fine">Members here: ${entry.people.map(p => esc(p.name) + (p.title ? ` (${esc(p.title)})` : '')).join(', ')}</p>` : ''}
@@ -1133,6 +1142,7 @@
           : '<p class="dsc-note">No member you can see lists what this needs yet. What’s missing is below.</p>'}
       </section>
       ${externalHTML(session.external)}
+      ${hackathonGalleriesHTML()}
 
       <section class="dsc-section" aria-labelledby="dsc-gaps-title"><h2 class="dsc-h2" id="dsc-gaps-title">What’s missing so far</h2>
         ${gap.confirmed.length ? `<h3 class="dsc-h3">Checked against Innovation Engine</h3>

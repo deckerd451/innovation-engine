@@ -674,6 +674,17 @@ try {
     await evaluate('window.__errors = []; true');
     o = await discover(pilotQuery); o = await toWays();
     check(!(await pastSection()) && (await evaluate('window.__hp.calls')) === 1 && (await evaluate('window.__errors.length')) === 0, `${name}: nothing published: nothing shown, no errors`);
+    const galleries = () => callInPage(function () {
+      return [...document.querySelectorAll('.dsc-overlay section[aria-labelledby="dsc-galleries-title"] a')].map(a => [
+        a.textContent, a.href, a.target, a.rel,
+      ]);
+    });
+    const galleryLinks = [
+      ['Innovation Engine 2025 · 5 projects', 'https://innovation-engine.devpost.com/project-gallery', '_blank', 'noopener noreferrer'],
+      ['HarborHack 2026 · 10 projects', 'https://harborhack-2026.devpost.com/project-gallery', '_blank', 'noopener noreferrer'],
+    ];
+    check(JSON.stringify(await galleries()) === JSON.stringify(galleryLinks),
+      `${name}: both Devpost galleries are available with no published projects`);
     await click('[data-dsc-close]');
     // A failed read: nothing shown, no errors.
     await setRows(good, { error: { message: 'permission denied' } });
@@ -695,6 +706,8 @@ try {
     const invokesBefore = 0;
     o = await discover(pilotQuery); o = await toWays();
     const past = await pastSection();
+    check(JSON.stringify(await galleries()) === JSON.stringify(galleryLinks),
+      `${name}: both Devpost galleries remain available beside published matches`);
     check(!!past && past.titles.includes('TideWatch') && /From CharlestonHacks projects/.test(past.text) && /Built at /.test(past.text) && /shared by their teams/.test(past.text)
       && past.links.some(([href, target, rel]) => href === 'https://devpost.com/software/tidewatch' && target === '_blank' && /noopener/.test(rel)),
       `${name}: a published project: labelled with its event, attributed, with its Devpost link`, JSON.stringify(past));
