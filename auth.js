@@ -774,6 +774,12 @@
     return true;
   }
 
+  // session-guard.js: the server ended this tab's session (signed out
+  // everywhere, or in another tab). SIGNED_OUT has already shown sign-in.
+  window.addEventListener("ie-session-ended", () => {
+    showAuthError("You were signed out. Please sign in again.");
+  });
+
   function attachAuthSubscriptionOnce() {
     if (authSubAttached) return;
     if (!window.supabase?.auth?.onAuthStateChange) return;
