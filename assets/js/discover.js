@@ -1325,7 +1325,7 @@
       `First steps:\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}`,
       chosen.length ? `Still needed: ${chosen.map(item => item.label).join('; ')}` : '',
     ].filter(Boolean).join('\n\n');
-    recordStep({ aspiration: text, kind: 'start', id: `project:${Date.now()}`, title: text, action: 'Opened the project form' });
+    recordStep({ aspiration: text, kind: 'start', id: `project:${Date.now()}`, title: text, action: 'Started a project' });
     close();
     try {
       await window.openProjectsModal?.();
