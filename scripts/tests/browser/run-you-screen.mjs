@@ -14,6 +14,9 @@
 //   7. The current tab's highlight sits inside the bar, clear of the edge.
 //   8. Crossing to desktop width and back with You open rebuilds Home once:
 //      there is still exactly one set of settings, under Account.
+//   9. After the keyboard closes (typing ends), a page left scrolled by iOS
+//      is put back and its height re-measured; moving between fields while
+//      typing changes nothing.
 import fs from 'node:fs';
 import { appHarness } from './helpers/app-harness.mjs';
 
@@ -114,6 +117,28 @@ try {
       participation: document.querySelectorAll('[data-participation-settings]:not([hidden])').length })`));
     check(s.all === 1 && s.account && s.participation === 1, `after resizing to ${width}: one set of settings, under Account`, JSON.stringify(s));
   }
+
+  // iOS 26 leaves the page scrolled and short after the keyboard closes.
+  // Headless pages have no window focus, so focus events need emulation.
+  await app.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  const kb = JSON.parse(await app.evaluate(`(async () => {
+    const calls = []; const realScroll = window.scrollTo;
+    window.scrollTo = (...args) => calls.push(args);
+    Object.defineProperty(window, 'scrollY', { configurable: true, get: () => 40 });
+    const a = document.createElement('input'), b = document.createElement('input');
+    document.body.append(a, b);
+    a.focus(); b.focus();
+    await new Promise(r => setTimeout(r, 600));
+    const whileTyping = calls.length;
+    document.documentElement.style.setProperty('--vh', '5px');
+    b.blur();
+    await new Promise(r => setTimeout(r, 600));
+    const vh = document.documentElement.style.getPropertyValue('--vh');
+    delete window.scrollY; window.scrollTo = realScroll; a.remove(); b.remove();
+    return JSON.stringify({ whileTyping, after: calls.length, first: calls[0], vh, expected: (innerHeight * 0.01) + 'px' });
+  })()`));
+  check(kb.whileTyping === 0 && kb.after >= 1 && JSON.stringify(kb.first) === '[0,0]' && kb.vh === kb.expected,
+    'after the keyboard closes, the page is put back and re-measured (not while moving between fields)', JSON.stringify(kb));
 
   // The fake backend's realtime guard rejects the notification system's
   // direct channel (unchanged here, and seen in every harness run).

@@ -723,6 +723,23 @@
         settleTimer = setTimeout(syncRotateOverlay, 300);
       }
 
+      // iOS 26 Home Screen apps: closing the keyboard can leave the page
+      // scrolled and the measured height short, which shows as a dark band
+      // under the tab bar. The page never scrolls as a whole here (html and
+      // body are fixed), so put it back and re-measure once typing ends.
+      const typing = () => !!document.activeElement?.matches?.('input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable="true"]');
+      function settleAfterKeyboard() {
+        if (typing()) return;
+        const vv = window.visualViewport;
+        if (window.scrollY || window.scrollX || (vv && (vv.offsetTop || vv.offsetLeft))) window.scrollTo(0, 0);
+        syncRotateOverlay();
+      }
+      document.addEventListener('focusout', () => {
+        // After the keyboard has finished closing (it animates).
+        setTimeout(settleAfterKeyboard, 60);
+        setTimeout(settleAfterKeyboard, 450);
+      }, true);
+
       syncRotateOverlay();
       window.addEventListener('resize', settleRotateOverlay, { passive: true });
       window.addEventListener('orientationchange', settleRotateOverlay, { passive: true });
