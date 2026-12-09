@@ -879,8 +879,8 @@ try {
     await evaluate(`document.querySelector('.dsc-panel').scrollTop = 0; true`);
     check(ci.title === 'What could happen' && ci.primary === 'Start it as a project' && ci.idea === newcomerText && ci.steps.length >= 3 && !ci.steps.some(s => /Olivia|Lena|Paul/.test(s)),
       `${name}: newcomers: Start it as a project leads, with their idea intact and editable and first steps that name no one`, JSON.stringify([ci.primary, ci.idea, ci.steps]));
-    check(JSON.stringify(ci.headings) === JSON.stringify(['Start it as a project', 'Who could help', 'What’s missing so far', 'More ways in']) && ci.order.every((y, i) => y >= 0 && (i === 0 || y > ci.order[i - 1])) && ci.panels === 1,
-      `${name}: newcomers: all four sections on one screen, in order`, JSON.stringify([ci.headings, ci.order]));
+    check(JSON.stringify(ci.headings) === JSON.stringify(['Start it as a project', 'Who could help', 'What’s missing so far', 'More ways in', 'Hackathon galleries']) && ci.order.every((y, i) => y >= 0 && (i === 0 || y > ci.order[i - 1])) && ci.panels === 1,
+      `${name}: newcomers: the core sections lead and the galleries follow on the same screen`, JSON.stringify([ci.headings, ci.order]));
     check(JSON.stringify(ci.ways) === JSON.stringify(['Find related projects', 'Explore relevant organizations', 'Invite someone found', 'Break it into smaller challenges', 'Explore an alternative approach']),
       `${name}: newcomers: more ways in lists each real path`, JSON.stringify(ci.ways));
     const olivia = ci.team.find(t => /Olivia O\./.test(t)) || '';

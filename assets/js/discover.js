@@ -1028,7 +1028,6 @@
         <ul class="dsc-team">${team.members.map((member, index) => personHTML(member, index)).join('')}</ul></section>` : ''}
       ${existing.length ? `<section class="dsc-section" aria-labelledby="dsc-existing-title"><h2 class="dsc-h2" id="dsc-existing-title">Already happening</h2><div data-dsc-existing>${cardsHTML(existing)}</div></section>` : ''}
       ${externalHTML(session.external)}
-      ${hackathonGalleriesHTML()}
       ${team.organizations.length ? `<section class="dsc-section" aria-labelledby="dsc-orgs-title"><h2 class="dsc-h2" id="dsc-orgs-title">Local organizations</h2>
         <ul class="dsc-orgs">${team.organizations.map((entry, index) => `<li class="dsc-org"><strong>${esc(entry.org.name)}</strong><span class="dsc-why-from">${esc(entry.why)}</span>
           ${entry.people.length ? `<p class="dsc-fine">Members here: ${entry.people.map(p => esc(p.name) + (p.title ? ` (${esc(p.title)})` : '')).join(', ')}</p>` : ''}
@@ -1042,6 +1041,7 @@
           ${item.key === 'start' ? '' : item.ai ? `<em>${realCount(item) ? `${realCount(item)} real ${realCount(item) === 1 ? 'listing fits' : 'listings fit'}` : 'No listings fit yet · start with a plan'}</em>` : `<em>${item.items.length} real ${item.items.length === 1 ? 'possibility' : 'possibilities'}</em>`}</button></li>`).join('')}</ul>
       </section>
       ${found.partial ? '<p class="dsc-note">Projects and people couldn’t be loaded right now, so only reviewed Charleston opportunities are included.</p>' : ''}
+      ${hackathonGalleriesHTML()}
       ${aiNote()}
       <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-edit>Change what I heard</button><button type="button" class="dsc-link" data-dsc-explore>Browse everything in Explore</button></div>`;
     panel.querySelectorAll('[data-dsc-approach]').forEach(button => button.addEventListener('click', () => renderDiscover(list[Number(button.dataset.dscApproach)])));
@@ -1142,7 +1142,6 @@
           : '<p class="dsc-note">No member you can see lists what this needs yet. What’s missing is below.</p>'}
       </section>
       ${externalHTML(session.external)}
-      ${hackathonGalleriesHTML()}
 
       <section class="dsc-section" aria-labelledby="dsc-gaps-title"><h2 class="dsc-h2" id="dsc-gaps-title">What’s missing so far</h2>
         ${gap.confirmed.length ? `<h3 class="dsc-h3">Checked against Innovation Engine</h3>
@@ -1179,6 +1178,7 @@
         </div>
       </section>
       ${session.found?.partial ? '<p class="dsc-note">Projects and people couldn’t be loaded right now, so only reviewed Charleston opportunities are included.</p>' : ''}
+      ${hackathonGalleriesHTML()}
       ${aiNote()}
       <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-edit>Change what I heard</button><button type="button" class="dsc-link" data-dsc-explore>Browse everything in Explore</button></div>`;
 
