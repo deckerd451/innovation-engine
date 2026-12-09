@@ -55,8 +55,7 @@
       getOpportunityInterest,
       expressOpportunityInterest,
       withdrawOpportunityInterest,
-      getInterestedPeople,
-      incrementViewCount
+      getInterestedPeople
     } from './assets/js/organizations/opportunities.js';
 
     const content = document.getElementById('opportunity-content');
@@ -89,6 +88,9 @@
       try {
         const identity = await initOpportunityManager(window.supabase);
         profileId = identity.currentUserCommunityId;
+        // Opportunities are for members: signed-out visitors can't read them,
+        // so ask them to sign in rather than reporting a failure.
+        if (!identity.currentUserId) return renderSignIn();
         opportunity = await getOpportunity(opportunityId);
         if (!opportunity || opportunity.status !== 'open' || opportunity.is_public !== true) {
           return renderError('This opportunity is not available.');
@@ -102,7 +104,6 @@
           return renderError('This opportunity is not available.');
         }
         renderOpportunity();
-        incrementViewCount(opportunityId);
         if (isPoster) await renderInterestedPeople();
       } catch (error) {
         console.error('Failed to load opportunity:', error);
@@ -118,7 +119,7 @@
         <div class="opp-heading">
           <div>
             <h1>${escapeHtml(opportunity.title)}</h1>
-            ${org.name ? `<a class="org-link" href="/organization-profile.html?slug=${encodeURIComponent(org.slug || '')}">${escapeHtml(org.name)}</a>` : '<span class="hint">Community opportunity</span>'}
+            ${org.name ? `<a class="org-link" href="organization-profile.html?slug=${encodeURIComponent(org.slug || '')}">${escapeHtml(org.name)}</a>` : '<span class="hint">Community opportunity</span>'}
           </div>
           <span class="badge">${escapeHtml(opportunity.type || 'opportunity')}</span>
         </div>
@@ -137,7 +138,7 @@
 
     function renderInterestAction(isPoster) {
       if (isPoster) return '<h2>People interested</h2><p class="hint">Only you can see the people who expressed interest.</p><div id="interested-people" class="people"><p class="status">Loading…</p></div>';
-      if (!profileId) return '<h2>Interested?</h2><p class="hint">Sign in to share your interest privately with the poster.</p><a class="btn btn-primary" href="/index.html">Sign in</a>';
+      if (!profileId) return '<h2>Interested?</h2><p class="hint">Sign in to share your interest privately with the poster.</p><a class="btn btn-primary" href="index.html">Sign in</a>';
       return `
         <h2>${interest ? 'Interest shared' : 'Interested?'}</h2>
         <p class="hint">${interest ? 'The poster can now see your profile and contact you.' : 'Share your profile with the poster so they can contact you.'}</p>
@@ -195,6 +196,12 @@
         console.error('Failed to load interested people:', error);
         target.innerHTML = '<p class="status error">Could not load interested people.</p>';
       }
+    }
+
+    function renderSignIn() {
+      content.innerHTML = `<div class="interest-box"><h1>Sign in to see this opportunity</h1>
+        <p class="hint">Opportunities are shared with CharlestonHacks members.</p>
+        <a class="btn btn-primary" href="index.html">Sign in</a></div>`;
     }
 
     function renderError(message) {

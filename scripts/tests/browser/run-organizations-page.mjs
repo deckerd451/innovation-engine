@@ -17,6 +17,9 @@
 //   6. That link: the id leaves the address bar at once and opens the member
 //      after sign-in; a member who can't be seen (hidden, or unknown) does
 //      not open, and the visitor is told so.
+//   7. An opportunity page: members see it, with links that work under the
+//      site's folder and no calls to functions that don't exist; a signed-out
+//      visitor is asked to sign in instead of told it failed.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -153,6 +156,38 @@ try {
     await app.load(390, 844, { hash: '#member=99999999-9999-4999-8999-999999999999' });
     await wait(`/isn’t available/.test(document.body.innerText)`, 'not available', 15000);
     check(!(await run(`document.body.classList.contains('node-panel-open')`)), 'member link: a member who can’t be seen does not open, and the visitor is told');
+  }
+  // 7. An opportunity page.
+  const OPP = '00000000-0000-4000-8000-0000000000d1';
+  const oppSeed = (signedIn) => `(() => {
+    const install = (client) => {
+      const db = client.__db;
+      db.opportunities = ${signedIn} ? [{ id: '${OPP}', title: 'Co-Founder', description: 'Build it with us', status: 'open', is_public: true, posted_by: 'someone-else',
+        organizations: { name: 'Harbor Works', slug: 'harbor-works' } }] : [];
+      db.opportunity_interests = [];
+      window.__rpcs = [];
+      const rpc = client.rpc; client.rpc = (name, args) => { window.__rpcs.push(name); return rpc(name, args); };
+      if (!${signedIn}) { client.auth.getSession = async () => ({ data: { session: null }, error: null }); client.auth.getUser = async () => ({ data: { user: null }, error: null }); }
+    };
+    if (window.supabase?.__db) install(window.supabase);
+    else { let c; Object.defineProperty(window, 'supabase', { configurable: true, get: () => c, set: v => { c = v; if (v?.__db) install(v); } }); }
+  })();`;
+  for (const signedIn of [true, false]) {
+    await app.load(390, 844);
+    const added = await app.send('Page.addScriptToEvaluateOnNewDocument', { source: oppSeed(signedIn) });
+    const base = (await run('location.href')).replace(/index\.html.*$/, '');
+    await app.send('Page.navigate', { url: base + 'opportunity.html?id=' + OPP });
+    await wait(`!/Loading/.test(document.getElementById('opportunity-content')?.innerText || 'Loading')`, 'opportunity', 20000);
+    await app.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: added.identifier });
+    const view = await run(`(() => { const c = document.getElementById('opportunity-content');
+      return { text: c.innerText, links: [...c.querySelectorAll('a')].map(a => a.getAttribute('href')), rpcs: window.__rpcs }; })()`);
+    if (signedIn) {
+      check(/Co-Founder/.test(view.text) && view.links.includes('organization-profile.html?slug=harbor-works'), 'opportunity page: members see it, and its links stay inside the site', JSON.stringify(view));
+      check(!view.rpcs.some(name => /increment_opportunity/.test(name)), 'opportunity page: no calls to counters that don\u2019t exist', JSON.stringify(view.rpcs));
+    } else {
+      check(/Sign in to see this opportunity/.test(view.text) && !/could not load/.test(view.text) && JSON.stringify(view.links) === JSON.stringify(['index.html']), 'opportunity page: a signed-out visitor is asked to sign in', JSON.stringify(view));
+    }
+    check(view.links.every(href => !href.startsWith('/')), 'opportunity page: no links from the domain root (they 404 on GitHub Pages)', JSON.stringify(view.links));
   }
   console.log(`${passed}/${passed} organizations page checks passed`);
 } finally { await app.close(); }
