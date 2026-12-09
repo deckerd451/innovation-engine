@@ -10,6 +10,7 @@
 // ======================================================================
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { guardFetch, createSessionCheck } from "./session-guard.js";
 
 // ======================================================================
 // 1. CREATE SUPABASE CLIENT (Singleton pattern to prevent multiple instances)
@@ -51,7 +52,11 @@ if (window.supabase) {
         global: {
           headers: {
             'X-Client-Info': 'charlestonhacks-dashboard'
-          }
+          },
+          // A 401 from the data API can mean the session was ended elsewhere.
+          fetch: guardFetch((...args) => fetch(...args), createSessionCheck(() => supabaseInstance, {
+            onEnded: () => window.dispatchEvent(new CustomEvent("ie-session-ended"))
+          }))
         }
       }
     );

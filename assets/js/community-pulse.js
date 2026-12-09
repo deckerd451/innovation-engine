@@ -94,7 +94,7 @@ export async function renderCommunityPulse(host, client) {
   await load();
 }
 if (document.querySelector('#community-pulse')) {
-  import('./supabaseClient.js?v=fc09b39b-1770146154f916933b2da').then(({supabase}) => renderCommunityPulse(document.querySelector('#community-pulse'), supabase)).catch(() => {
+  import('./supabaseClient.js?v=20261209-session-guard').then(({supabase}) => renderCommunityPulse(document.querySelector('#community-pulse'), supabase)).catch(() => {
     document.querySelector('#community-pulse').textContent = 'Community summary could not load. Reload the page to retry.';
   });
 }

@@ -1,4 +1,4 @@
-import { supabase } from './supabaseClient.js?v=fc09b39b-1770146154f916933b2da';
+import { supabase } from './supabaseClient.js?v=20261209-session-guard';
 import { visitIdentity } from './site-visits-core.mjs';
 
 // Respect browser privacy preferences. Failure must never affect sign-in.
