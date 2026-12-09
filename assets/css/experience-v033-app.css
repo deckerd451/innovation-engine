@@ -381,11 +381,12 @@ html.xp-v033 :is(#cd-network-back, #cd-mobile-view-map, .mobile-back-btn, #netwo
 html.xp-v033 #messages-container #message-input-container:is(.message-input-container, .keyboard-open) { background: var(--xp-canvas) !important; backdrop-filter: none !important; box-shadow: none !important; border-top: 1px solid #1f1f1f !important; }
 html.xp-v033 #message-input-container { border-top-color: #1f1f1f !important; background: var(--xp-canvas) !important; background-image: none !important; }
 html.xp-v033 .modal#profile-modal, html.xp-v033 .modal#messages-modal { background-image: none !important; }
-html.xp-v033 .home-attention [class*="unread"], html.xp-v033 .home-view [class*="unread"] { color: var(--xp-ink) !important; }
+html.xp-v033 .home-attention [class*="unread"], html.xp-v033 :is(.home-view, #profile-modal .home-entry-settings) [class*="unread"] { color: var(--xp-ink) !important; }
 
 /* ================================================================ remaining surfaces */
 
-html.xp-v033 .home-view .home-action {
+/* Settings moved from Your work to Account keep Your work's controls. */
+html.xp-v033 :is(.home-view, #profile-modal .home-entry-settings) .home-action {
   background: transparent !important; background-image: none !important; color: var(--xp-ink) !important;
   border: 1px solid var(--xp-field) !important; border-radius: 999px !important; box-shadow: none !important;
 }
@@ -401,7 +402,10 @@ html.xp-v033 #messages-area :is(.message-timestamp, .msg-date-separator, .msg-da
 /* ================================================================ phones */
 @media (max-width: 760px) {
   /* Full screen on phones: keep clear of the clock and Dynamic Island. */
-  html.xp-v033 :is(#profile-modal) > .modal-content { padding: calc(env(safe-area-inset-top, 0px) + 24px) 16px 24px !important; border-radius: 0 !important; border: 0 !important; }
+  /* Only the status bar is reserved; the page itself scrolls right up to it
+     and down to the tab bar, with its spacing inside the scroll. */
+  html.xp-v033 :is(#profile-modal) > .modal-content { padding: env(safe-area-inset-top, 0px) 16px 0 !important; border-radius: 0 !important; border: 0 !important; }
+  html.xp-v033 #profile-modal .ch-profile-top { padding-top: 16px !important; padding-bottom: 32px !important; }
   html.xp-v033 #node-side-panel { border-left: 0 !important; border-top: 1px solid #1f1f1f !important; border-radius: 22px 22px 0 0 !important; }
   html.xp-v033 #chat-panel .chat-header { padding: calc(env(safe-area-inset-top, 0px) + 12px) 60px 12px 16px !important; }
   html.xp-v033 .messages-area { padding: 16px !important; }
@@ -457,3 +461,52 @@ html.xp-v033 #udc-resource-list:not([data-xp-kind="people"]) .udc-resource-item:
   html.xp-v033 #udc-resource-list[data-xp-kind="people"] .udc-resource-item > .udc-person-note { flex: none; align-self: stretch; }
 }
 html.xp-v033 #udc-resource-list :is(.udc-person-message, .udc-person-connect, .udc-person-note button):focus-visible { outline: 2px solid var(--xp-accent); outline-offset: 3px; }
+
+/* ================================================================ You (Dec 9 review) */
+/* Your Network: one row - icon, words, chevron - not a stacked column. */
+html.xp-v033 #profile-modal #btn-open-your-network.ch-your-network-open { flex-direction: row !important; align-items: center !important; justify-content: flex-start !important; gap: 14px; }
+html.xp-v033 #profile-modal #btn-open-your-network .ch-your-network-icon { flex: none; margin: 0 !important; width: auto; }
+html.xp-v033 #profile-modal #btn-open-your-network .ch-your-network-text { flex: 1 1 auto; min-width: 0; margin: 0 !important; padding: 0 !important; text-align: left; }
+html.xp-v033 #profile-modal #btn-open-your-network > .fa-chevron-right { flex: none; margin: 0 0 0 auto !important; color: var(--xp-muted); }
+
+/* Account: a section heading like "Your work"; Connected apps is one item in it. */
+html.xp-v033 #profile-modal .xp-account-label.home-work-title { margin: 8px 0 4px !important; color: var(--xp-ink) !important; font-size: 1.05rem !important; font-weight: 800 !important; }
+html.xp-v033 #profile-modal .ch-network-experiences-card { padding-top: 12px !important; margin-top: 0 !important; }
+html.xp-v033 #profile-modal #network-experiences-card .ch-network-experiences-label { font-size: 13.5px !important; font-weight: 700 !important; color: #c7cfdd !important; margin: 0 0 6px !important; border: 0 !important; padding: 0 !important; }
+html.xp-v033 #profile-modal .ch-profile-actions { margin-top: 16px !important; }
+html.xp-v033 #profile-modal #network-experiences-card .ch-experience-row { border-top: 0 !important; padding-top: 0 !important; }
+
+/* Participation and collaboration settings: rows under Account, like the rest. */
+html.xp-v033 #profile-modal .ch-profile-top > .home-entry-settings { display: block; margin: 0 !important; padding: 0 !important; border: 0 !important; }
+html.xp-v033 #profile-modal .ch-profile-top > .home-entry-settings > details { border-top: 1px solid #222; }
+html.xp-v033 #profile-modal .ch-profile-top > .home-entry-settings > details[hidden] { display: none; }
+html.xp-v033 #profile-modal .ch-profile-top > .home-entry-settings > details > summary {
+  list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  min-height: 48px; padding: 0 !important; color: var(--xp-ink) !important; font-size: 15px !important; font-weight: 600;
+}
+html.xp-v033 #profile-modal .ch-profile-top > .home-entry-settings > details > summary::-webkit-details-marker { display: none; }
+html.xp-v033 #profile-modal .ch-profile-top > .home-entry-settings > details > summary::after {
+  content: ''; flex: none; width: 8px; height: 8px; margin-right: 4px; border-right: 2px solid var(--xp-muted); border-bottom: 2px solid var(--xp-muted);
+  transform: rotate(-45deg); transition: transform .15s;
+}
+html.xp-v033 #profile-modal .ch-profile-top > .home-entry-settings > details[open] > summary::after { transform: rotate(45deg); }
+html.xp-v033 #profile-modal .ch-profile-top > .home-entry-settings > details[open] { padding-bottom: 12px; }
+
+/* Your steps: the choices look like buttons, in one even row that wraps. */
+html.xp-v033 .home-step .home-pick-actions { gap: 8px !important; margin-top: 10px; }
+html.xp-v033 .home-step .home-dismiss {
+  min-height: 40px; margin: 0 !important; padding: 0 14px !important; border: 1px solid var(--xp-field) !important; border-radius: 999px;
+  color: var(--xp-ink) !important; background: transparent;
+}
+html.xp-v033 .home-step .home-dismiss[data-step-remove] { margin-left: auto !important; border-color: transparent !important; color: var(--xp-muted) !important; padding: 0 6px !important; }
+
+/* "View all N projects": the same chevron as the rows, pointing down. */
+html.xp-v033 .home-more-list .home-more-cta { display: inline-flex; align-items: center; color: var(--xp-muted); }
+html.xp-v033 .home-more-list .home-more-cta svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transform: rotate(90deg); }
+
+/* The current tab's highlight sits inside the bar, clear of the screen edge. */
+@media (max-width: 1023px) {
+  html.xp-v033 #app-nav { padding-left: 6px; padding-right: 6px; }
+  html.xp-v033 #app-nav .app-nav-btn { margin: 6px 2px; border-radius: 14px; }
+}
+

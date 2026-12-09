@@ -20,6 +20,18 @@
   let host = null;
   // Built with Home, then moved into Inbox and You when those open.
   let workEl = null;
+  // Participation and collaboration settings start in Your work; You may
+  // move them to its Account section, so keep the element, not its place.
+  let entrySettings = null;
+  const settingsEl = () => entrySettings || workEl?.querySelector('.home-entry-settings') || null;
+  // A project's avatar letter: the first word that names something, so a
+  // title typed as a sentence ("I want to design…") doesn't show "I".
+  const FILLER = new Set(['i', 'im', "i'm", 'i’m', 'we', 'were', "we're", 'we’re', 'my', 'our', 'a', 'an', 'the', 'to', 'want', 'wants', 'would', 'like', 'need', 'needs', 'lets', "let's", 'let’s', 'please', 'help', 'me', 'us', 'trying', 'try', 'going', 'gonna', 'hope', 'hoping', 'plan', 'planning']);
+  function projectInitial(title) {
+    const words = String(title || '').trim().split(/\s+/).map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}’']+$/gu, '')).filter(Boolean);
+    const word = words.find(w => !FILLER.has(w.toLowerCase())) || words[0] || '?';
+    return (word.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
+  }
   let waitingEl = null;
   let request = 0;
   // unread: the live count (as the Inbox badge shows it); the report's own
@@ -543,13 +555,13 @@
     const row = (attrs, lead, title, meta) => `<li><button type="button" class="home-mine-row" ${attrs}>${lead}<span class="home-mine-text"><strong>${esc(title)}</strong>${meta ? `<span>${esc(meta)}</span>` : ''}</span>${chevron}</button></li>`;
     const shown = mine.projects.slice(0, 2);
     const more = mine.projects.slice(2);
-    const projectRow = project => row(`data-project-id="${esc(project.id)}"`, `<span class="home-mine-icon" aria-hidden="true">${esc(String(project.title || '?').trim().charAt(0).toUpperCase() || '?')}</span>`,
+    const projectRow = project => row(`data-project-id="${esc(project.id)}"`, `<span class="home-mine-icon" aria-hidden="true">${esc(projectInitial(project.title))}</span>`,
       project.title || 'Untitled project', '');
     if (!mine.projects.length) { setSection('mine', ''); return; }
     const projects = shown.map(projectRow).join('');
     setSection('mine', `<h3 class="home-subheading" id="home-mine-title">Your projects (${mine.projects.length})</h3>
       <ul class="home-mine-list">${projects}</ul>
-      ${more.length ? `<details class="home-more-list"><summary><span>View all ${mine.projects.length} projects</span><span class="home-more-cta" aria-hidden="true">⌄</span></summary><ul class="home-mine-list">${more.map(projectRow).join('')}</ul></details>` : ''}`);
+      ${more.length ? `<details class="home-more-list"><summary><span>View all ${mine.projects.length} projects</span><span class="home-more-cta" aria-hidden="true">${chevron}</span></summary><ul class="home-mine-list">${more.map(projectRow).join('')}</ul></details>` : ''}`);
     const el = part('mine');
     el?.querySelector('[data-mine="people"]')?.addEventListener('click', () => window.AppNav?.openNetwork?.());
     el?.querySelector('[data-mine="find-people"]')?.addEventListener('click', () => exploreTab('people'));
@@ -780,7 +792,7 @@
     } finally {
       if (current()) {
         pilotStorageBusy = false;
-        const slot = workEl?.querySelector('[data-pilot-control]');
+        const slot = settingsEl()?.querySelector('[data-pilot-control]');
         const restoreFocus = slot?.contains(document.activeElement) ||
           document.activeElement === document.body && action !== 'load';
         if (slot) delete slot.dataset.mode;
@@ -863,7 +875,7 @@
   }
 
   function paintPilotControl() {
-    const slot = workEl?.querySelector('[data-pilot-control]');
+    const slot = settingsEl()?.querySelector('[data-pilot-control]');
     if (!slot) return;
     const enabled = window.HPEParticipationPilot === true && !!profile()?.id;
     slot.hidden = !enabled;
@@ -929,7 +941,7 @@
       <div class="home-idea-results" aria-live="polite"></div>`;
     // Participation and collaboration settings are in You (Your work); the
     // collaboration panel still answers the box's lookup from there.
-    const settings = workEl?.querySelector('.home-entry-settings');
+    const settings = settingsEl();
     const collaboration = window.HPOECollaborationPilot === true && profile()?.user_id && window.supabase && settings
       ? window.HPOECollaboration?.mount(settings, window.supabase, profile().user_id, profile, () => {}, idea => {
         window.AppNav?.go?.('home');
@@ -1044,16 +1056,19 @@
     if (step.kind === 'project') window.viewProjectDetails?.(step.entityId);
     else if (step.kind === 'opportunity' || step.kind === 'person') window.openNodePanel?.({ id: step.entityId, type: step.kind, name: step.title });
   }
+  // Steps saved before Dec 9 say what the app did; show what the member did.
+  const STEP_ACTIONS = { 'Opened the project form': 'Started a project' };
+  const stepAction = action => STEP_ACTIONS[action] || action;
   function paintSteps() {
     const el = part('steps');
     if (!el) return;
     const steps = (window.Discover?.readSteps?.(profile()?.id) || []).slice(0, 5);
     if (!steps.length) { setSection('steps', ''); return; }
     setSection('steps', `<h2 class="home-heading" id="home-steps-title">Your steps</h2>
-      <p class="home-signals-note">What you chose in Discover, kept on this device. “It happened” is your own report.</p>
+      <p class="home-signals-note">Steps you picked in Discover, saved on this device and seen only by you. “It happened” is your own report.</p>
       <ul class="home-steps-list">${steps.map(step => `<li class="home-step" data-step="${esc(step.id)}">
         <strong>${esc(step.title)}</strong>
-        <span class="home-muted">${esc([step.org, `${step.action} ${shortDate(step.at)}`].filter(Boolean).join(' · '))}</span>
+        <span class="home-muted">${esc([step.org, `${stepAction(step.action)} ${shortDate(step.at)}`].filter(Boolean).join(' · '))}</span>
         <span class="home-step-status">${esc(STEP_STATUS[step.status] || '')}</span>
         <div class="home-pick-actions">${continueLabel(step) && step.status !== 'done' && step.status !== 'didnt' ? `<button type="button" class="home-action home-step-continue" data-step-continue>${esc(continueLabel(step))}</button>` : ''}${step.status === 'done'
           ? '<button type="button" class="home-action" data-step-build>Build on this</button>'
@@ -1127,6 +1142,7 @@
         <details data-participation-settings hidden><summary>Participation settings</summary><div data-pilot-control hidden></div></details>
       </div>`;
     offstage.append(waitingEl, workEl);
+    entrySettings = workEl.querySelector('.home-entry-settings');
   }
 
   // Inbox and You call these when they open; the parts move, keeping their
@@ -1140,6 +1156,9 @@
     if (!slot) return;
     if (!host) show();
     if (workEl && workEl.parentElement !== slot) slot.append(workEl);
+    // You re-renders its profile; settings it had moved under Account go
+    // with the old page, so bring them back to Your work (You moves them again).
+    if (workEl && entrySettings && !entrySettings.isConnected) workEl.append(entrySettings);
   }
 
   async function refreshMine() {
@@ -1188,8 +1207,11 @@
     if (host) host.innerHTML = '';
     waitingEl?.remove();
     workEl?.remove();
+    // The settings may live in You's Account section; they belong to this member.
+    entrySettings?.remove();
     waitingEl = null;
     workEl = null;
+    entrySettings = null;
     window.AppNav?.setWaiting?.(0);
     host = null;
     state.memberId = null;
@@ -1216,6 +1238,9 @@
       const inbox = waitingEl?.parentElement, you = workEl?.parentElement;
       waitingEl?.remove();
       workEl?.remove();
+      // You may have moved the settings under Account; the rebuild makes new ones.
+      entrySettings?.remove();
+      entrySettings = null;
       host = target;
       state.personId = null;
       build(target, desktop);

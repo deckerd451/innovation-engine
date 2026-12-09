@@ -617,13 +617,17 @@
     const apps = pick('.ch-network-experiences-card');
     const actions = pick('.ch-profile-actions');
     let label = pick('.xp-account-label');
-    if (!label && (apps || actions)) { label = created('h2', 'xp-account-label'); label.textContent = 'Account'; top.append(label); }
+    // Account is a section heading like "Your work"; it holds every setting.
+    if (!label && (apps || actions)) { label = created('h2', 'xp-account-label home-work-title'); label.textContent = 'Account'; top.append(label); }
     // Your work (home-view.js) follows the network, so the network stays on
     // the first screen.
     const work = pick('.ch-your-work');
-    const known = [header, edit, rightNow, cards, network, work, label, apps, actions];
+    // Participation and collaboration settings sit with the other settings,
+    // under Account, rather than at the end of Your work.
+    const settings = pick('.home-entry-settings') || work?.querySelector('.home-entry-settings');
+    const known = [header, edit, rightNow, cards, network, work, label, settings, apps, actions];
     const others = [...top.children].filter(el => !known.includes(el));
-    arrange(top, [header, edit, rightNow, cards, ...others, network, work, label, apps, actions]);
+    arrange(top, [header, edit, rightNow, cards, ...others, network, work, label, label && settings, apps, actions]);
   }
 
   // ---------------------------------------------------------------- editorial (0.3.4)
