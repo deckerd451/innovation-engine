@@ -13,7 +13,7 @@ button.onclick = async () => {
   status.textContent = "Updating your preference…";
   try {
     const { supabase } = await import(
-      "./supabaseClient.js?v=fc09b39b-1770146154f916933b2da"
+      "./supabaseClient.js?v=20261209-session-guard"
     );
     const { error } = await supabase.rpc("unsubscribe_campaign_email", {
       p_token: token,
