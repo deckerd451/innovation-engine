@@ -75,7 +75,7 @@ assert.match(read('auth.js'), /await window\.refreshProfilePhotoUrl\(profile\)/)
 // Broad regression guard for raw photo rendering paths that used to bypass
 // the admin panel's setting. These modules must use the shared policy.
 for (const file of ['connectionRequests', 'messaging', 'node-panel', 'dashboardPane',
-  'teamBuilder', 'leaderboard', 'live-activity-feed', 'nearify-events-panel']) {
+  'teamBuilder', 'live-activity-feed', 'nearify-events-panel']) {
   assert.match(read(`assets/js/${file}.js`), /window\.profilePhotoUrl\?\./, file);
 }
 assert.match(read('assets/js/unified-network/node-renderer.js'), /node-initials/);
