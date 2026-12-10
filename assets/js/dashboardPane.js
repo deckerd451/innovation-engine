@@ -3126,6 +3126,12 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
 
   function hideCreateProjectForm() {
     $("project-form") && ($("project-form").style.display = "none");
+    // Cancel or close empties the form, so the next start (from Discover or
+    // New Project) never inherits an earlier draft.
+    ["project-name", "project-description", "project-skills"].forEach((id) => { if ($(id)) $(id).value = ""; });
+    // Created or not, this form is done (Discover listens, to know a start
+    // that was cancelled).
+    document.dispatchEvent(new CustomEvent("project-form-closed"));
   }
 
   async function createProject(event) {
@@ -3134,6 +3140,7 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
     const name = $("project-name")?.value?.trim();
     const description = $("project-description")?.value?.trim();
     const skills = $("project-skills")?.value?.trim() || "";
+    const requiredSkills = [...new Set(skills.split(",").map((s) => s.trim()).filter(Boolean))];
 
     if (!name || !description) return;
 
@@ -3145,6 +3152,7 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
       const projectData = {
         title: name,
         description,
+        required_skills: requiredSkills,
         creator_id: state.communityProfile.id,
         status: "active",
       };
@@ -3157,6 +3165,12 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
         user_id: state.communityProfile.id,
         role: "creator",
       });
+
+      // As the enhanced creator does: Home's project list and Your steps (a
+      // start from Discover) update from this.
+      document.dispatchEvent(new CustomEvent("project-created", {
+        detail: { id: newProject.id, name, description, skills: requiredSkills },
+      }));
 
       if (window.DailyEngagement) {
         await window.DailyEngagement.awardXP(
@@ -3225,13 +3239,14 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
       container.innerHTML = projects
         .map((p, index) => {
           // Support both array (skills) and legacy string (skills_needed) column formats
-          const rawSkills = p.skills || p.skills_needed || [];
+          const rawSkills = (p.required_skills?.length ? p.required_skills : null) || p.skills || p.skills_needed || [];
           const skills = Array.isArray(rawSkills)
             ? rawSkills.filter(Boolean)
             : rawSkills.split(",").map((s) => s.trim()).filter(Boolean);
 
           const created = p.created_at ? new Date(p.created_at).toLocaleDateString() : "";
           const isMember = userProjectIds.has(p.id);
+          const isOwn = !!state.communityProfile?.id && String(p.creator_id) === String(state.communityProfile.id);
 
           return `
             <div style="background:rgba(0,224,255,0.05); border:${
@@ -3239,12 +3254,12 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
             };
               border-radius:12px; padding:1.25rem; margin-bottom:1rem;">
               <div style="display:flex; justify-content:space-between; align-items:start; gap:1rem;">
-                <div style="flex: 1;">
-                  <h3 style="color:#00e0ff; margin:0 0 0.25rem 0; display: flex; align-items: center; gap: 0.5rem;">
-                    <i class="fas fa-lightbulb"></i> ${escapeHtml(p.title || p.name || "")}
+                <div style="flex: 1; min-width: 0;">
+                  <h3 style="color:#00e0ff; margin:0 0 0.25rem 0; overflow-wrap:anywhere;">
+                    <i class="fas fa-lightbulb" aria-hidden="true"></i> ${escapeHtml(p.title || p.name || "")}
                     ${
-                      isMember
-                        ? '<span style="background:rgba(0,255,136,0.2); color:#0f8; padding:0.15rem 0.5rem; border-radius:8px; font-size:0.7rem; font-weight:600;">MEMBER</span>'
+                      isOwn || isMember
+                        ? `<span style="display:inline-block; vertical-align:middle; background:rgba(0,255,136,0.2); color:#0f8; padding:0.15rem 0.5rem; border-radius:8px; font-size:0.7rem; font-weight:600; white-space:nowrap;">${isOwn ? "YOUR PROJECT" : "MEMBER"}</span>`
                         : ""
                     }
                   </h3>

@@ -955,9 +955,60 @@ try {
     await sleep(500);
     const form = await evaluate(`JSON.stringify({ name: document.getElementById('project-name')?.value, description: document.getElementById('project-description')?.value, skills: document.getElementById('project-skills')?.value })`);
     const parsed = JSON.parse(form);
-    check(parsed.description.startsWith(newcomerText + '\n\nWho it would help: Newcomers\n\nFirst steps:\n1. ') && !/Olivia|Lena|Paul/.test(parsed.description) && newcomerText.startsWith(parsed.name.replace(/…$/, '')) && /community organizing/.test(parsed.skills) && (await evaluate('window.supabase.__db.projects.length')) === projectsBefore,
+    check(parsed.description.startsWith(newcomerText + '\n\nWho it would help: Newcomers\n\nFirst steps:\n1. ') && !/Olivia|Lena|Paul/.test(parsed.description) && parsed.name === 'Coordinate a way to help newcomers to Charleston find their…' && /community organizing/.test(parsed.skills) && (await evaluate('window.supabase.__db.projects.length')) === projectsBefore,
       `${name}: newcomers: Start it as a project fills the form with their words and creates nothing`, form);
-    await evaluate(`['project-name','project-description','project-skills'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); window.hideCreateProjectForm?.(); window.closeProjectsModal?.(); true`);
+    // Opening the form records nothing: Your steps only hears about a project that exists.
+    check(!(await evaluate(`window.Discover.readSteps().some(s => s.aspiration === ${JSON.stringify(newcomerText)} && /Started a project/.test(s.action))`)),
+      `${name}: newcomers: opening the project form adds nothing to Your steps`);
+    // Cancel: still nothing, and the form is emptied for next time.
+    await click('#project-form button[onclick*="hideCreateProjectForm"]');
+    await sleep(300);
+    check(!(await evaluate(`window.Discover.readSteps().some(s => /Started a project/.test(s.action) && s.aspiration === ${JSON.stringify(newcomerText)})`))
+      && (await evaluate(`['project-name','project-description','project-skills'].every(id => !document.getElementById(id).value)`)),
+      `${name}: newcomers: Cancel records no step and empties the form`);
+    // Left-over text never wins over the idea being started.
+    await evaluate(`document.getElementById('project-name').value = 'An old draft'; true`);
+    await evaluate(`window.closeProjectsModal?.(); true`);
+    await sleep(300);
+    o = await discover('I want to model quantum chromodynamics lattice gauge fields.');
+    o = await toWays();
+    await evaluate(`document.getElementById('project-name').value = 'An old draft'; document.getElementById('project-description').value = 'Old words'; true`);
+    await click('.dsc-hero [data-dsc-start-project]');
+    await sleep(500);
+    const fresh = JSON.parse(await evaluate(`JSON.stringify({ name: document.getElementById('project-name').value, description: document.getElementById('project-description').value })`));
+    check(fresh.name === 'Model quantum chromodynamics lattice gauge fields' && fresh.description.startsWith('I want to model quantum chromodynamics lattice gauge fields.'),
+      `${name}: Start it as a project names the project from the idea (no "I want to"), over any left-over text`, JSON.stringify(fresh));
+    // Create Project: the project exists, with its skills, and only now is it a step, opening the project.
+    await evaluate(`document.getElementById('project-skills').value = 'Woodworking, Logistics'; true`);
+    await click('#project-form button[type="submit"]');
+    await waitFor(`window.supabase.__db.projects.some(p => p.title === 'Model quantum chromodynamics lattice gauge fields')`, 'project created', 8000);
+    const made = JSON.parse(await evaluate(`JSON.stringify((() => { const p = window.supabase.__db.projects.find(p => p.title === 'Model quantum chromodynamics lattice gauge fields'); const step = window.Discover.readSteps().find(s => s.entityId === p.id); return { skills: p.required_skills, step }; })())`));
+    check(JSON.stringify(made.skills) === '["Woodworking","Logistics"]' && made.step?.kind === 'project' && made.step.action === 'Started a project' && made.step.title === 'Model quantum chromodynamics lattice gauge fields',
+      `${name}: Create Project saves the required skills and records the step, linked to the new project`, JSON.stringify(made));
+    // The card: the title reads as a line, marked as theirs, with its skills.
+    const card = JSON.parse(await evaluate(`JSON.stringify((() => { const h = [...document.querySelectorAll('#projects-list h3')].find(h => h.textContent.includes('Model quantum chromodynamics')); const card = h?.closest('#projects-list > div'); const r = h?.getBoundingClientRect(); return { badge: card?.innerText.includes('YOUR PROJECT'), member: /\bMEMBER\b/.test(card?.innerText || ''), skills: /Woodworking/.test(card?.innerText || ''), width: Math.round(r?.width || 0), cardWidth: Math.round(card?.getBoundingClientRect().width || 0), listScroll: getComputedStyle(document.getElementById('projects-list')).overflowY }; })())`));
+    check(card.badge && !card.member && card.skills && card.width >= card.cardWidth * 0.5 && card.listScroll !== 'auto',
+      `${name}: the new project card is marked Your project, shows its skills, its title has room, and the list doesn't scroll on its own`, JSON.stringify(card));
+    await evaluate(`window.closeProjectsModal?.(); true`);
+    await sleep(300);
+    // Publish a Community Need, from the Projects dialog: it must be the dialog on top, usable.
+    await evaluate(`window.openProjectsModal(); true`);
+    await sleep(500);
+    await click('#community-need-publish-open');
+    await sleep(500);
+    const need = await callInPage(function () {
+      const d = document.getElementById('community-need-manager');
+      const t = document.getElementById('cnm-title');
+      const r = t.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + 10, r.top + r.height / 2);
+      return { shown: !d.hidden, inert: !!d.closest('[inert]'), hit: hit === t, focused: document.activeElement === t };
+    });
+    check(need.shown && !need.inert && need.hit && need.focused, `${name}: Publish a Community Need opens on top of Projects and takes taps and focus`, JSON.stringify(need));
+    await click('#community-need-manager .cnm-close');
+    await sleep(400);
+    check(await evaluate(`document.getElementById('community-need-manager').hidden && !document.getElementById('projects-modal').closest('[inert]') && !document.querySelector('#projects-modal .modal-content').closest('[inert]')`),
+      `${name}: closing it gives the Projects dialog back`);
+    await evaluate(`window.closeProjectsModal?.(); true`);
     await sleep(300);
     // Roles come only from what the idea calls for, in the real flow (areas included).
     const teamOf = () => callInPage(function () { return [...document.querySelectorAll('.dsc-overlay .dsc-person')].map(el => el.innerText.replace(/\s+/g, ' ').trim()); });

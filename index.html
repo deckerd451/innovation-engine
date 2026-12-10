@@ -168,7 +168,7 @@
 </div>
   <script type="module" src="assets/js/login-preview.js?v=live-preview-20261201"></script>
   <script src="assets/js/front-door.js?v=20261208f" defer></script>
-  <script type="module" src="assets/js/community-need-publishing.js?v=20261201"></script>
+  <script type="module" src="assets/js/community-need-publishing.js?v=20261210-focus"></script>
   <div
     class="unified-main"
     id="main-content"
@@ -497,11 +497,11 @@
       <button class="modal-close" onclick="closeProjectsModal()"><i class="fas fa-times"></i></button>
       <h2 style="color:#00e0ff; margin-bottom:1.5rem;"><i class="fas fa-lightbulb"></i> Projects</h2>
 
-      <div style="margin-bottom:1.5rem;">
+      <div style="margin-bottom:1.5rem; display:flex; flex-wrap:wrap; gap:.5rem;">
         <button onclick="if(typeof showEnhancedProjectCreation==='function'){showEnhancedProjectCreation();}else{showCreateProjectForm();}" class="btn btn-primary">
           <i class="fas fa-plus"></i> New Project
         </button>
-        <button type="button" id="community-need-publish-open" class="btn btn-primary" style="margin-left:.5rem;">
+        <button type="button" id="community-need-publish-open" class="btn btn-primary">
           <i class="fas fa-bullhorn"></i> Publish a Community Need
         </button>
       </div>
@@ -544,14 +544,14 @@
           </div>
 
 
-          <div style="display:flex; gap:0.5rem;">
-            <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> Create Project</button>
-            <button type="button" onclick="hideCreateProjectForm()" class="btn" style="background:rgba(255,255,255,0.1);">Cancel</button>
+          <div style="display:flex; flex-wrap:wrap; gap:0.5rem;">
+            <button type="submit" class="btn btn-primary" style="white-space:nowrap;"><i class="fas fa-save"></i> Create Project</button>
+            <button type="button" onclick="hideCreateProjectForm()" class="btn" style="background:rgba(255,255,255,0.1); white-space:nowrap;">Cancel</button>
           </div>
         </form>
       </div>
 
-      <div id="projects-list" style="max-height:400px; overflow-y:auto;"></div>
+      <div id="projects-list"></div>
     </div>
   </div>
 
@@ -839,7 +839,7 @@
   <link rel="stylesheet" href="assets/css/discover.css?v=20261201-external-pilot">
   <script src="assets/js/community-intelligence.js?v=20261201-start" defer></script>
   <script src="assets/js/external-knowledge.js?v=20261203-harbor" defer></script>
-  <script src="assets/js/discover.js?v=20261210-start-phone" defer></script>
+  <script src="assets/js/discover.js?v=20261210-start-project" defer></script>
   <script src="assets/js/home-view.js?v=intent-first-20261121-one-question-20261209-you-met-follow-up-20261210-build" defer></script>
   <link rel="stylesheet" href="assets/css/mobile-you.css?v=project-resource-discovery-20261030">
   <link rel="stylesheet" href="assets/css/mobile-task-assistance.css?v=project-resource-discovery-20261030-one-question">
@@ -984,7 +984,7 @@
   </script>
 
   <!-- Dashboard controller -->
-  <script type="module" src="assets/js/dashboardPane.js?v=a11y-20261112-search-20261203"></script>
+  <script type="module" src="assets/js/dashboardPane.js?v=a11y-20261112-search-20261203-start-project"></script>
 
   <!-- Enhanced project creation modal (DEFERRED UNTIL AUTH) -->
 
