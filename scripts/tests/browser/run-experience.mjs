@@ -930,6 +930,34 @@ try {
     check(start.help.index < start.past.index && start.past.index < start.hero.index && !start.pastMore && start.picks.visible && start.picks.index > start.hero.index
       && start.help.index < start.hero.index && (!start.alt || start.alt.index < start.hero.index) && start.project.visible && start.invite.inClosed && start.gaps.inClosed && start.edit.visible,
       `${name}: people, past projects (unshortened) and other approaches come before “Start it as a project”, its proposal picks stay in view; more ways in and gaps are one disclosure away`, JSON.stringify(start));
+    // Discover's start screen, 2026-12-10: the hackathon galleries (general links) are
+    // with the other ways in, not above the people; Gemini's status line follows the
+    // action; link buttons centre their text; no doubled rule above "More ways in".
+    const startLayout = JSON.parse(await evaluate(`(() => {
+      const b = document.querySelector('.dsc-overlay .dsc-body');
+      const galleries = b.querySelector('#dsc-galleries-title')?.closest('section');
+      const team = b.querySelector('#dsc-team-title').closest('section');
+      const hero = b.querySelector('.dsc-start');
+      const statusNotes = [...b.querySelectorAll(':scope > p[role="status"]')];
+      const centred = [...b.querySelectorAll('a.dsc-a.dsc-secondary')].map(a => {
+        const was = a.closest('details')?.open; const box = a.closest('details'); if (box) box.open = true;
+        const x = a.getBoundingClientRect(); const range = document.createRange(); range.selectNodeContents(a); const t = range.getBoundingClientRect();
+        const off = Math.abs((t.top + t.bottom) / 2 - (x.top + x.bottom) / 2);
+        if (box) box.open = !!was; return off <= 2;
+      });
+      const lastPick = hero.querySelector('.dsc-picks > li:last-child .dsc-pick');
+      return JSON.stringify({
+        galleries: !!galleries, inMore: !!galleries?.closest('.xp-disclose-more'),
+        beforeTeam: !!galleries && !!(galleries.compareDocumentPosition(team) & 4),
+        notesAfterHero: statusNotes.every(n => !!(hero.compareDocumentPosition(n) & 4)),
+        centred, lastPickRule: lastPick ? getComputedStyle(lastPick).borderBottomWidth : null,
+        kicker: hero.querySelector('.dsc-hero-kicker')?.textContent,
+        pickFrom: [...hero.querySelectorAll('.dsc-pick-from')].map(el => el.textContent),
+      });
+    })()`));
+    check(startLayout.galleries && startLayout.inMore && !startLayout.beforeTeam && startLayout.notesAfterHero && startLayout.centred.length && startLayout.centred.every(Boolean)
+      && (startLayout.lastPickRule === null || startLayout.lastPickRule === '0px') && startLayout.kicker === 'No project does this yet' && !startLayout.pickFrom.includes('Checked'),
+      `${name}: hackathon galleries sit in “More ways in”, Gemini’s status follows the action, link buttons centre their text, no doubled rule, plain labels`, JSON.stringify(startLayout));
     check(JSON.stringify(await filledPrimaries()) === JSON.stringify(['Start it as a project']), `${name}: the start screen has one primary action`, JSON.stringify(await filledPrimaries()));
     const starts = await evaluate(`JSON.stringify([...document.querySelectorAll('.dsc-overlay [data-dsc-start-project]')].map(b => ({ shown: !!b.getClientRects().length, dup: b.hasAttribute('data-xp-duplicate'), inHero: !!b.closest('.dsc-start'), hidden: b.hidden })))`);
     const startList = JSON.parse(starts);

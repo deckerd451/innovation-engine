@@ -415,6 +415,11 @@
     const gaps = sectionOf('dsc-gaps-title');
     const ways = sectionOf('dsc-ways-title');
     const row = within(body, '.dsc-row');
+    // The hackathon galleries are general links, not about this idea: with
+    // the other ways in, not above the people. Gemini's status line (still
+    // thinking / more ideas / unavailable) sits just after the one action.
+    const galleries = sectionOf('dsc-galleries-title');
+    const notes = [...body.children].filter(child => child.matches('p[role="status"]'));
     if (!hero || !ways) return;
     const way = key => (ways.querySelector(`[data-dsc-way="${key}"]`) || body.querySelector(`[data-dsc-way="${key}"]`));
     // Real things to explore come up, next to the people.
@@ -428,7 +433,7 @@
     // project", which refers to "what you tick below".
     const past = within(body, '[data-dsc-external]');
     const proposal = way('proposal');
-    arrange(body, [team, past, ...explore, hero, more, row]);
+    arrange(body, [team, past, ...explore, hero, ...notes, more, row]);
     // One "Start it as a project": the proposal picks ("what you tick
     // below") sit right under it, inside the same section; the second,
     // identical start button is set aside (same action, still in the DOM).
@@ -443,6 +448,7 @@
     if (ways) place(ways, more, null);
     // Keep "what's missing" before the other ways in.
     if (gaps && ways && gaps.nextElementSibling !== ways) more.insertBefore(gaps, ways);
+    if (galleries && galleries.parentNode !== more) place(galleries, more, null);
   }
 
   function composeReframe(body) {

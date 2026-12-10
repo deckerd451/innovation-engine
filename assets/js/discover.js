@@ -1126,7 +1126,7 @@
     const pickHTML = (item, kind) => `<li><label class="dsc-pick"><input type="checkbox" data-dsc-pick="${esc(item.key)}" ${picks.keys.has(item.key) ? 'checked' : ''}>
       <span>${esc(item.label)}</span><span class="dsc-pick-from">${kind}</span></label></li>`;
     panel.querySelector('.dsc-body').innerHTML = `
-      <section class="dsc-hero dsc-start" aria-labelledby="dsc-hero-title"><span class="dsc-hero-kicker">Nothing here does this yet</span>
+      <section class="dsc-hero dsc-start" aria-labelledby="dsc-hero-title"><span class="dsc-hero-kicker">No project does this yet</span>
         <h2 class="dsc-hero-title" id="dsc-hero-title">Start it as a project</h2>
         <label class="dsc-idea"><span>Your idea</span><textarea rows="3" maxlength="500" data-dsc-idea>${esc(ideaText())}</textarea></label>
         <button type="button" class="dsc-link" data-dsc-relook hidden>Look again with these words</button>
@@ -1173,7 +1173,7 @@
           <div class="dsc-way" data-dsc-way="alternative"><h3 class="dsc-h3">Explore an alternative approach</h3>
             <ul class="dsc-approaches">${others.map(approachHTML).join('')}</ul></div>
           ${gap.confirmed.length || gap.inferred.length ? `<div class="dsc-way" data-dsc-way="proposal"><h3 class="dsc-h3">Add what’s missing to the project proposal</h3>
-            <ul class="dsc-picks">${gap.confirmed.map(item => pickHTML(item, 'Checked')).join('')}${gap.inferred.map(item => pickHTML(item, 'From your words')).join('')}</ul>
+            <ul class="dsc-picks">${gap.confirmed.map(item => pickHTML(item, 'None found here')).join('')}${gap.inferred.map(item => pickHTML(item, 'From your words')).join('')}</ul>
             <button type="button" class="dsc-secondary" data-dsc-start-project>Start the project with these</button></div>` : ''}
         </div>
       </section>
