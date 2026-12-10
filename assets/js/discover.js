@@ -1323,25 +1323,58 @@
     } catch (_) { return 'failed'; }
   }
 
+  // A project name from the member's words: "I want to start a plumbing
+  // business." -> "Start a plumbing business". Their full sentence still opens
+  // the description.
+  function projectTitle(text) {
+    const words = String(text || '').trim();
+    let title = words
+      .replace(/^(?:i|we)(?:\s+really)?(?:\s+(?:want|would like|need|hope|plan|am going|are going)|['’]d like)\s+to\s+/i, '')
+      .replace(/^let['’]s\s+/i, '')
+      .replace(/[.!\s]+$/, '');
+    if (!title) title = words;
+    title = title.charAt(0).toUpperCase() + title.slice(1);
+    return title.length <= 60 ? title : `${title.slice(0, 60).replace(/\s+\S*$/, '')}…`;
+  }
+
+  // "Started a project" goes into Your steps only once the project exists:
+  // the form announces project-created (its id and name) after the insert
+  // succeeds, and project-form-closed when it closes, created or not.
+  let pendingProject = null;
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('project-created', (event) => {
+      const pending = pendingProject;
+      pendingProject = null;
+      const id = event.detail?.id;
+      if (!pending || !id) return;
+      recordStep({ aspiration: pending.text, kind: 'project', id: `project:${id}`, entityId: id,
+        title: String(event.detail?.name || pending.title), action: 'Started a project' }, pending.memberId);
+    });
+    document.addEventListener('project-form-closed', () => { pendingProject = null; });
+  }
+
   // Opens the app's own project form with the member's words; nothing is
   // created until they press Create Project. Other members are never named.
   async function startProject({ text, u, team, steps, chosen }) {
     const skills = [...new Set([...team.members.map(m => m.role.key), ...chosen.filter(item => item.skill).map(item => item.key.slice(5))]
       .map(key => (CI().ROLES.find(r => r.key === key)?.skills || [])[0]).filter(Boolean))];
-    const title = text.length <= 60 ? text : `${text.slice(0, 60).replace(/\s+\S*$/, '')}…`;
+    const title = projectTitle(text);
     const description = [
       text,
       u?.beneficiaries?.length ? `Who it would help: ${u.beneficiaries.map(b => b.label).join(', ')}` : '',
       `First steps:\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}`,
       chosen.length ? `Still needed: ${chosen.map(item => item.label).join('; ')}` : '',
     ].filter(Boolean).join('\n\n');
-    recordStep({ aspiration: text, kind: 'start', id: `project:${Date.now()}`, title: text, action: 'Started a project' });
     close();
     try {
       await window.openProjectsModal?.();
       await window.showCreateProjectForm?.();
     } catch (_) { /* the form may not be available */ }
-    const fill = (id, value) => { const el = document.getElementById(id); if (el && !el.value) { el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); } };
+    // After the form is shown (showing it may close an earlier one, which
+    // clears any pending start).
+    pendingProject = { text, title, memberId: profile()?.id };
+    // Always this idea's words, even over text left in the form earlier.
+    const fill = (id, value) => { const el = document.getElementById(id); if (el) { el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); } };
     fill('project-name', title);
     fill('project-description', description);
     fill('project-skills', skills.join(', '));

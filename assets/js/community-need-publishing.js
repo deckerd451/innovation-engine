@@ -161,6 +161,10 @@ async function openManager() {
   if (!dialog) return;
   dialog.hidden = false;
   resetForm();
+  // Opened from the Projects dialog: register with the shared focus trap so
+  // this becomes the dialog on top. Otherwise Projects' trap leaves it inert
+  // (visible, but taps pass through and nothing takes focus).
+  window.A11yDialog?.open(dialog, { initialFocus: '#cnm-title', onClose: closeManager });
   await loadOwnNeeds();
 }
 

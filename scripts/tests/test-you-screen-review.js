@@ -43,7 +43,8 @@ assert.match(home, /Steps you picked in Discover, saved on this device and seen 
 assert.doesNotMatch(home, /What you chose in Discover, kept on this device/);
 assert.match(home, /const STEP_ACTIONS = \{ 'Opened the project form': 'Started a project' \};/, 'older steps read as what the member did');
 assert.match(home, /\$\{stepAction\(step\.action\)\} \$\{shortDate\(step\.at\)\}/);
-assert.match(discover, /title: text, action: 'Started a project' \}\);/);
+// Recorded only once the project exists (project-created), as a project step.
+assert.match(discover, /title: String\(event\.detail\?\.name \|\| pending\.title\), action: 'Started a project' \}, pending\.memberId\);/);
 assert.doesNotMatch(discover, /action: 'Opened the project form'/);
 // Self-report stays labelled as such on each step.
 assert.match(home, /done: 'You said it happened'/);
