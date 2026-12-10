@@ -22,9 +22,18 @@ Since migration `20261207d`, linking Nearify and sharing between the two product
 | `get_nearify_live_attendee_signals`, `get_nearify_relationship_enrichment` | not revoked and `use_context` | `authorized` and `discoverable` |
 | `get_nearify_between_intelligence` | `authorized` and `use_context` | `authorized` and `discoverable` |
 | `get_nearify_event_peers` (People you met) | not revoked and `share_presence` | `authorized` and `discoverable` |
+| `interaction_edges` direct reads, `promote_edge_to_connection` (20261210) | not revoked and `share_presence` (same helper: `nearify_encounter_visible`) | `authorized` and `discoverable`; hidden members only to accepted connections |
 
 **RPCs for members:** `get_nearify_permissions()` and `set_nearify_permissions(p_share_presence, p_use_context, p_discoverable)`, where NULL leaves a choice unchanged and setting works only while linked. The helper `nearify_scope_allowed(community_id, scope)` is not executable by members.
 
 **Not covered:** the service-role ingestion RPCs (`ingest_nearify_evidence_v2`, the deprecated `ingest_nearify_interaction`) have no caller today and do not check these choices. Add the checks before giving either one a caller.
 
 **The Nearify iOS app** calls the same RPCs and gets empty results where a choice is off. It does not show the three choices yet; members set them in Innovation Engine.
+
+## Encounter records (20261210)
+
+- **Reading:** a member reads an encounter row only under People you met's rule, through `nearify_encounter_visible(from, to)`. Signed-out visitors have no access to the table.
+- **Writing:** members can't insert or edit rows. Ignoring or blocking goes through `dismiss_interaction_edge(edge_id, 'ignored' | 'blocked')`. Either participant can always dismiss, even after disconnecting, and blocked is final.
+- **Bluetooth proximity:** `infer_ble_edges` is service-role only. No consent exists yet for proximity inference. Restoring it needs a consent choice of its own and a separate approval.
+- **Beacon presence:** `upsert_presence_ping` stores pings against the signed-in account's own profile only. It never matches by email and never creates a profile.
+- **Not decided:** how long encounters and check-ins are kept, and whether one participant disconnecting deletes a shared encounter. Until that's decided, rows stay; they are hidden by the rules above.
