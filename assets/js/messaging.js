@@ -510,8 +510,10 @@ const MessagingModule = (function () {
     // A conversation exists from the moment someone taps Message, before
     // anything is sent. Until it has a message it is listed only for the
     // member who has it open, never in the other person's Inbox.
-    const keep = state.activeConversation?.id || state.openingConversationId || null;
-    state.conversations = (data || []).filter((conv) => conv.last_message_preview != null || conv.id === keep).map((conv) => {
+    // Both the open one and the one being opened are kept: opening a new
+    // chat while another is selected must never drop the new one.
+    const keep = new Set([state.activeConversation?.id, state.openingConversationId].filter(Boolean));
+    state.conversations = (data || []).filter((conv) => conv.last_message_preview != null || keep.has(conv.id)).map((conv) => {
       const isP1 = conv.participant_1_id === myCid;
       const other = isP1 ? conv.participant_2 : conv.participant_1;
 

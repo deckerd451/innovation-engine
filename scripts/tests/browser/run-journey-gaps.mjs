@@ -98,8 +98,12 @@ try {
     const listed = await h.evaluate(`(window.MessagingModule.getState().conversations || []).map(c => c.id)`);
     check(!listed.includes('conv-empty') && listed.includes('conv-real'),
       `${layout}: a conversation with no messages isn't listed; one with messages is`, JSON.stringify(listed));
-    // Tapping Message on Eli opens that same empty conversation, and it is
-    // listed for the member who opened it.
+    // With another chat already open, tapping Message on Eli opens that same
+    // empty conversation (never leaving the previous chat selected), and it
+    // is listed for the member who opened it.
+    await h.evaluate(`window.MessagingModule.selectConversationById('conv-real').then(() => true)`);
+    await h.sleep(400);
+    check(await h.evaluate(`window.MessagingModule.getState().activeConversation?.id === 'conv-real'`), `${layout}: (setup) the chat with Ana is open`);
     await h.evaluate(`window.MessagingModule.startConversation('m-eli').then(() => true)`);
     await h.sleep(600);
     const opened = await h.evaluate(`(() => { const s = window.MessagingModule.getState(); return { active: s.activeConversation?.id || null, listed: s.conversations.map(c => c.id) }; })()`);
