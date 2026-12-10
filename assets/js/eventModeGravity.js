@@ -51,7 +51,9 @@
     PING_INTERVAL: 5000,                // 5 seconds
     PING_TTL: 25,                       // 25 seconds
     
-    // Inference parameters
+    // Inference parameters. Off: members can't run infer_ble_edges until
+    // there is consent for proximity inference (20261210).
+    EDGE_INFERENCE_ENABLED: false,
     MIN_OVERLAP_SECONDS: 120,           // 2 minutes
     LOOKBACK_MINUTES: 240,              // 4 hours
     
@@ -942,6 +944,9 @@
    * Run edge inference
    */
   async function runEdgeInference() {
+    // Proximity inference is not member-callable until there is consent for
+    // it (20261210). The server refuses it, so don't ask every interval.
+    if (!CONFIG.EDGE_INFERENCE_ENABLED) return;
     if (!supabase || !currentGroupId) return;
 
     try {

@@ -468,6 +468,69 @@ np_guard_before="$(np_catalog ie_np_guard)"
 if "${PSQL[@]}" -d ie_np_guard -f "$NPM" >/dev/null 2>&1; then echo "   FAIL: 20261207d applied over an unreviewed definition"; exit 1; fi
 [ "$(np_catalog ie_np_guard)" = "$np_guard_before" ] || { echo "   FAIL: 20261207d changed something when it stopped"; exit 1; }
 echo "   ok (fixture byte-identical to production, fails before, backfill once, idempotent, six sabotages caught, guarded, rollback byte-exact)"
+echo "Nearify encounter records follow People you met's rule (20261210)"
+NEM="$ROOT/supabase/sql/migrations/20261210_nearify_encounter_rules.sql"
+NER="$ROOT/supabase/sql/rollback/20261210_nearify_encounter_rules_rollback.sql"
+NET="$ROOT/scripts/tests/nearify-encounter-rules-db.sql"
+ne_fresh() { # database
+  "${PSQL[@]}" -d postgres -c "DROP DATABASE IF EXISTS $1" >/dev/null 2>&1
+  "${PSQL[@]}" -d postgres -c "CREATE DATABASE $1" >/dev/null
+  "${PSQL[@]}" -d "$1" -f "$ROOT/scripts/tests/fixtures/nearify-encounter-rules-prod-baseline.sql" >/dev/null
+}
+ne_catalog() { # functions with grants, the table's policies and grants
+  "${PSQL[@]}" -d "$1" -At -c "SELECT 'fn ' || p.proname || ' ' || md5(pg_get_functiondef(p.oid)) || ' ' || coalesce((SELECT string_agg(a, ',' ORDER BY a) FROM unnest(p.proacl::text[]) a), '') FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace UNION ALL SELECT 'policy ' || policyname || ' ' || cmd || ' ' || roles::text || ' ' || coalesce(qual, '') || ' ' || coalesce(with_check, '') FROM pg_policies WHERE schemaname = 'public' AND tablename = 'interaction_edges' UNION ALL SELECT 'grant ' || grantee || ' ' || privilege_type FROM information_schema.role_table_grants WHERE table_schema = 'public' AND table_name = 'interaction_edges' AND grantee IN ('anon', 'authenticated') ORDER BY 1"
+}
+NE_PROD="authz_current_member_id 8f1aa6b12509685e02328090ed8e8596
+get_nearify_event_peers d6e0955c8de6e582ee9abcdf394f70fa
+infer_ble_edges aa6f5ece495f1b84b6631a813cd3dbcf
+nearify_scope_allowed 1edfb6e53f1498025f905bf379fcd353
+promote_edge_to_connection 8997407401c869ff89bd6a00804c19fe
+upsert_presence_ping ffe19a7c391e4137ba0b01d923e8aa46"
+ne_md5s() { "${PSQL[@]}" -d "$1" -At -c "SELECT p.proname || ' ' || md5(pg_get_functiondef(p.oid)) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN ('authz_current_member_id','get_nearify_event_peers','infer_ble_edges','nearify_scope_allowed','promote_edge_to_connection','upsert_presence_ping') ORDER BY 1"; }
+ne_fresh ie_ne
+[ "$(ne_md5s ie_ne)" = "$NE_PROD" ] || { echo "   FAIL: fixture functions differ from production"; ne_md5s ie_ne; exit 1; }
+# Negative controls: production's behaviour, reproduced before the migration.
+ne_legacy_ping="$("${PSQL[@]}" -d ie_ne -At -c "BEGIN; INSERT INTO community (id, user_id, name, email) VALUES ('c0000000-0000-4000-8000-0000000000e8', NULL, 'Leg Acy', 'new@example.org'); SET LOCAL request.jwt.claim.sub = 'a0000000-0000-4000-8000-0000000000e9'; SET LOCAL request.jwt.claims = '{\"email\":\"new@example.org\"}'; SET LOCAL ROLE authenticated; SELECT public.upsert_presence_ping('general', NULL, 0.5, 25); RESET ROLE; SELECT count(*) FROM presence_sessions WHERE user_id = 'c0000000-0000-4000-8000-0000000000e8'; ROLLBACK;" | tail -1)"
+[ "$ne_legacy_ping" = "1" ] || { echo "   FAIL: fixture does not reproduce a ping attaching to a legacy profile by email ($ne_legacy_ping)"; exit 1; }
+"${PSQL[@]}" -d ie_ne -c "BEGIN; SET LOCAL ROLE anon; SELECT count(*) FROM interaction_edges; ROLLBACK;" >/dev/null 2>&1 || { echo "   FAIL: fixture does not reproduce signed-out SELECT on interaction_edges"; exit 1; }
+if "${PSQL[@]}" -d ie_ne -f "$NET" >/dev/null 2>&1; then echo "   FAIL: encounter test passed before 20261210"; exit 1; fi
+ne_before="$(ne_catalog ie_ne)"
+"${PSQL[@]}" -d ie_ne -f "$NEM" >/dev/null 2>&1
+"${PSQL[@]}" -d ie_ne -f "$NEM" >/dev/null 2>&1 || { echo "   FAIL: 20261210 did not re-apply"; exit 1; }
+out="$("${PSQL[@]}" -d ie_ne -f "$NET" 2>&1)" || { echo "   FAIL: encounter test after 20261210"; echo "$out" | tail -3; exit 1; }
+# Each rule is load-bearing: undo one, the test fails.
+WORKDIR_NE="$(mktemp -d)"
+ne_sabotage() { # label, sed expression applied to the migration
+  ne_fresh ie_ne_sab
+  sed "$2" "$NEM" > "$WORKDIR_NE/sabotaged.sql"
+  cmp -s "$WORKDIR_NE/sabotaged.sql" "$NEM" && { echo "   FAIL: sabotage changed nothing: $1"; exit 1; }
+  "${PSQL[@]}" -d ie_ne_sab -f "$WORKDIR_NE/sabotaged.sql" >/dev/null 2>&1 || { echo "   FAIL: sabotaged migration did not apply: $1"; exit 1; }
+  if "${PSQL[@]}" -d ie_ne_sab -f "$NET" >/dev/null 2>&1; then echo "   FAIL: not caught: $1"; exit 1; fi
+}
+ne_sabotage "reads by participation only" "s/USING (public.nearify_encounter_visible(from_user_id, to_user_id));/USING (public.authz_current_member_id() IN (from_user_id, to_user_id));/"
+ne_sabotage "unconfirmed peers shown" "s/AND a.status = 'authorized' AND a.discoverable)/AND a.status <> 'revoked' AND a.discoverable)/"
+ne_sabotage "members keep UPDATE" "s/^REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.interaction_edges FROM authenticated;/REVOKE INSERT, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.interaction_edges FROM authenticated;/"
+ne_sabotage "visitors keep SELECT" "/^REVOKE ALL ON public.interaction_edges FROM anon;/d"
+ne_sabotage "promotion ignores the rule" "s/IF NOT public.nearify_encounter_visible(v_edge.from_user_id, v_edge.to_user_id) THEN/IF false THEN/"
+ne_sabotage "strangers can dismiss" "s/IF NOT FOUND OR v_me NOT IN (v_edge.from_user_id, v_edge.to_user_id) THEN\$/IF NOT FOUND THEN/"
+ne_sabotage "members keep proximity inference" "/^REVOKE EXECUTE ON FUNCTION public.infer_ble_edges/d"
+ne_sabotage "pings resolve by email" "s/v_comm_id uuid := public.authz_current_member_id();/v_comm_id uuid := (SELECT id FROM public.community WHERE email = (current_setting('request.jwt.claims', true)::jsonb ->> 'email') LIMIT 1);/"
+"${PSQL[@]}" -d ie_ne -f "$NER" >/dev/null 2>&1
+"${PSQL[@]}" -d ie_ne -f "$NER" >/dev/null 2>&1 || { echo "   FAIL: rollback did not re-apply"; exit 1; }
+[ "$(ne_catalog ie_ne)" = "$ne_before" ] || { echo "   FAIL: rollback did not restore the catalog"; diff <(echo "$ne_before") <(ne_catalog ie_ne) | head; exit 1; }
+[ "$(ne_md5s ie_ne)" = "$NE_PROD" ] || { echo "   FAIL: rollback did not restore production's functions byte for byte"; exit 1; }
+# Guard: an unreviewed definition stops the migration, changing nothing.
+ne_fresh ie_ne_guard
+"${PSQL[@]}" -d ie_ne_guard -c "CREATE OR REPLACE FUNCTION public.promote_edge_to_connection(p_edge_id uuid) RETURNS jsonb LANGUAGE sql SECURITY DEFINER AS \$f\$ SELECT '{}'::jsonb \$f\$" >/dev/null
+ne_guard_before="$(ne_catalog ie_ne_guard)"
+if "${PSQL[@]}" -d ie_ne_guard -f "$NEM" >/dev/null 2>&1; then echo "   FAIL: 20261210 applied over an unreviewed definition"; exit 1; fi
+[ "$(ne_catalog ie_ne_guard)" = "$ne_guard_before" ] || { echo "   FAIL: 20261210 changed something when it stopped"; exit 1; }
+ne_fresh ie_ne_guard2
+"${PSQL[@]}" -d ie_ne_guard2 -c "CREATE POLICY extra ON public.interaction_edges FOR SELECT USING (true)" >/dev/null
+ne_guard_before="$(ne_catalog ie_ne_guard2)"
+if "${PSQL[@]}" -d ie_ne_guard2 -f "$NEM" >/dev/null 2>&1; then echo "   FAIL: 20261210 applied over unreviewed policies"; exit 1; fi
+[ "$(ne_catalog ie_ne_guard2)" = "$ne_guard_before" ] || { echo "   FAIL: 20261210 changed something when it stopped on policies"; exit 1; }
+echo "   ok (fixture byte-identical to production, production defects reproduced, fails before, idempotent, eight sabotages caught, guarded on functions and policies, rollback byte-exact)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"
