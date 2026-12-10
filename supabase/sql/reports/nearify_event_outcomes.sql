@@ -27,10 +27,17 @@
 --                         of those, both confirmed, but the row has no
 --                         confirmation time, so it cannot be placed in the
 --                         window; never counted as within it
+--   collaborations_both_say_meeting_led
+--                         of the collaborations invited 0-30 days after
+--                         meeting, those where both people answered yes to
+--                         "Did meeting at <event> lead to this?" (20261210c).
+--                         The only count here that speaks to cause, and it is
+--                         the pair's own report.
 --   window_complete       true once 30 days have passed since the event
 --
 -- What it is not: a request or a collaboration after meeting is a sequence,
--- not proof the meeting caused it; that needs both people to say so. Counts
+-- not proof the meeting caused it; that needs both people to say so
+-- (collaborations_both_say_meeting_led). Needs 20261210c applied. Counts
 -- of people_met depend on both members' Nearify choices at the time.
 -- Events where fewer than MIN_COHORT members met anyone show no counts.
 WITH params AS (
@@ -65,14 +72,15 @@ WITH params AS (
             WHERE ((k.from_user_id = m.a AND k.to_user_id = m.b) OR (k.from_user_id = m.b AND k.to_user_id = m.a))
               AND k.created_at >= m.met_at AND k.created_at < m.met_at + p.follow_window
               AND k.status = 'accepted') AS new_connection,
-    c.collaboration_invited, c.collaboration_confirmed, c.collaboration_confirmed_time_unknown
+    c.collaboration_invited, c.collaboration_confirmed, c.collaboration_confirmed_time_unknown, c.both_say_meeting_led
   FROM met m
   -- HPOE identifies members by account id. jointly_confirmed_at is read
   -- through to_jsonb so the report runs before and after 20261205.
   CROSS JOIN LATERAL (
     SELECT bool_or(true) IS TRUE AS collaboration_invited,
            bool_or(x.confirmed_at IS NOT NULL AND x.confirmed_at >= m.met_at AND x.confirmed_at < m.met_at + p.follow_window) IS TRUE AS collaboration_confirmed,
-           bool_or(x.both_confirmed AND x.confirmed_at IS NULL) IS TRUE AS collaboration_confirmed_time_unknown
+           bool_or(x.both_confirmed AND x.confirmed_at IS NULL) IS TRUE AS collaboration_confirmed_time_unknown,
+           bool_or((SELECT count(*) FROM public.hpoe_meeting_origin o WHERE o.collaboration_id = h.id AND o.led_to) = 2) IS TRUE AS both_say_meeting_led
     FROM params p, public.community ca, public.community cb,
          public.hpoe_collaboration h,
          LATERAL (SELECT (to_jsonb(h)->>'jointly_confirmed_at')::timestamptz AS confirmed_at,
@@ -98,7 +106,8 @@ WITH params AS (
     count(*) FILTER (WHERE o.new_connection AND NOT o.already_connected) AS new_connections,
     count(*) FILTER (WHERE o.collaboration_invited) AS collaborations_invited,
     count(*) FILTER (WHERE o.collaboration_confirmed) AS collaborations_confirmed,
-    count(*) FILTER (WHERE o.collaboration_confirmed_time_unknown) AS collaborations_confirmed_time_unknown
+    count(*) FILTER (WHERE o.collaboration_confirmed_time_unknown) AS collaborations_confirmed_time_unknown,
+    count(*) FILTER (WHERE o.both_say_meeting_led) AS collaborations_both_say_meeting_led
   FROM events e
   LEFT JOIN pair_outcomes o ON o.event_id = e.event_id
   GROUP BY e.event_id, e.event_name, e.event_at, e.said_going
@@ -123,7 +132,8 @@ SELECT jsonb_build_object(
           'new_connections', pe.new_connections,
           'collaborations_invited', pe.collaborations_invited,
           'collaborations_confirmed', pe.collaborations_confirmed,
-          'collaborations_confirmed_time_unknown', pe.collaborations_confirmed_time_unknown)
+          'collaborations_confirmed_time_unknown', pe.collaborations_confirmed_time_unknown,
+          'collaborations_both_say_meeting_led', pe.collaborations_both_say_meeting_led)
       ELSE
         jsonb_build_object(
           'event', pe.event_name,
