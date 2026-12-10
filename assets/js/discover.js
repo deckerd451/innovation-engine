@@ -1587,7 +1587,10 @@
       <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-more>Look at another way in</button></div>`, { back: true });
     panel.querySelector('[data-dsc-more]').addEventListener('click', renderReframe);
     panel.querySelector('[data-dsc-save-move]').addEventListener('click', () => {
-      recordStep({ aspiration: origin.text, kind: 'start', id: `start:${Date.now()}`, title: objective, entityId: null, org: null, url: null, action: 'Planned a first move' }, memberId);
+      // The plan itself is kept with the step (on this device, like every
+      // step), so Your steps can show it again; Gemini's stays labelled.
+      const kept = { steps: plan.steps.map(step => String(step).slice(0, 200)).slice(0, 6), success: String(plan.success || '').slice(0, 240), question: String(plan.question || '').slice(0, 240), gemini: fromGemini };
+      recordStep({ aspiration: origin.text, kind: 'start', id: `start:${Date.now()}`, title: objective, entityId: null, org: null, url: null, action: 'Planned a first move', plan: kept }, memberId);
       if (session !== origin) return;
       renderAct({ kind: 'start', title: objective }, 'Your first move is saved.', `It’s in Your steps ${stepsPlace()}, so you can say how it went.`);
     });

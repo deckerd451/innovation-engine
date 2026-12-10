@@ -143,6 +143,15 @@ try {
     })()`);
     check(/"title":"Done: you took a real step","step":true,"under":true/.test(saved),
       `${layout}: saving the first move puts it in Your steps (under You)`, saved);
+    // The plan itself is kept, and opens again from Your steps under You.
+    await h.evaluate(`window.Discover.close(); window.AppNav.go('you'); true`);
+    await h.wait(`[...document.querySelectorAll('.home-step-plan')].some(d => d.getClientRects().length)`, 'saved plan in Your steps');
+    const reopened = await h.evaluate(`(() => { const d = [...document.querySelectorAll('.home-step-plan')].find(d => d.getClientRects().length); d.querySelector('summary').click();
+      return JSON.stringify({ open: d.open, steps: [...d.querySelectorAll('li')].map(li => li.textContent), success: /You’ll know it worked when/.test(d.innerText) }); })()`);
+    check(/"open":true/.test(reopened) && /Ask .+ whether they’d help/.test(reopened) && /"success":true/.test(reopened),
+      `${layout}: the saved first move opens again from Your steps, with its steps`, reopened);
+    await h.evaluate(`window.AppNav.go('home'); true`);
+    await h.sleep(300);
     await h.evaluate(`window.Discover.close(); true`);
     await h.sleep(400);
 
