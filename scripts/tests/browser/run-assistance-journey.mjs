@@ -108,8 +108,12 @@ async function openSpeakerTask() {
   }
   // Your work repaints as the day's data arrives; a tap that lands on a row
   // just being replaced does nothing, as for a person, who taps again.
+  // The row must be on top before it is tapped: right after You opens, the
+  // page under it (the network map) can still be what a tap would hit.
+  const row = '#profile-modal [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]';
   for (let attempt = 1; ; attempt++) {
-    await tap('#profile-modal [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]', 'Harborhack in Your work');
+    await waitFor(`(() => { const el = document.querySelector(${JSON.stringify(row)}); if (!el) return false; el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === el || el.contains(hit)); })()`, 'Harborhack in Your work on top', 8000);
+    await tap(row, 'Harborhack in Your work');
     try { await waitFor(`document.querySelector('#pd-tabs [data-tab="work"]')`, 'project', attempt < 3 ? 4000 : 15000); break; }
     catch (error) { if (attempt >= 3) throw error; await sleep(500); }
   }
