@@ -699,7 +699,10 @@ window.CommandDashboard = (() => {
         const selfAuth = _profile?.user_id != null ? String(_profile.user_id) : null;
         _enrichedData.directory = directoryResult.data
           .filter(p => p?.id && String(p.id) !== String(_userId) && !(selfAuth && String(p.user_id) === selfAuth))
-          .map(p => ({ id: p.id, name: p.name || 'Member', skills: p.skills || [], interests: p.interests || [] }));
+          .map(p => ({ id: p.id, name: p.name || 'Member', skills: p.skills || [], interests: p.interests || [],
+            // Linked to a sign-in, so able to answer a request. Used for
+            // order only; never shown.
+            reachable: p.user_id != null && String(p.user_id) !== '' }));
       } else if (!directoryResult?.error) {
         _enrichedData.directory = [];
       }
@@ -1707,11 +1710,11 @@ window.CommandDashboard = (() => {
           const words = terms => terms.map(term => term.replace(/\b\w/g, letter => letter.toUpperCase())).join(', ');
           if (connectedIds.has(id)) {
             const sharedWith = [...new Set([..._resourceTerms(p.skills), ..._resourceTerms(p.interests)].filter(term => myTerms.has(term)))];
-            return { id: p.id, name: p.name, meta: 'Connected', relation: 'connected', score: 1 + sharedWith.length,
+            return { id: p.id, name: p.name, meta: 'Connected', relation: 'connected', score: 1 + sharedWith.length, reachable: p.reachable,
               why: sharedWith.length ? `You both list ${_naturalList(sharedWith.slice(0, 2))}` : '' };
           }
           const name = isAdmin ? p.name : _limitedDisplayName(p.name);
-          if (pendingIds.has(id)) return { id: p.id, name, pending: true, meta: 'Connection request', relation: 'pending', score: 0 };
+          if (pendingIds.has(id)) return { id: p.id, name, pending: true, meta: 'Connection request', relation: 'pending', score: 0, reachable: p.reachable };
           const theirs = isAdmin ? [..._resourceTerms(p.skills), ..._resourceTerms(p.interests)] : _resourceTerms(p.skills).slice(0, 3);
           const shared = [...new Set(theirs.filter(term => myTerms.has(term)))];
           const listed = _resourceTerms(p.skills).slice(0, 2);
@@ -1719,12 +1722,14 @@ window.CommandDashboard = (() => {
           const meta = direct
             ? (shared.length ? `You both list ${_naturalList(shared.slice(0, 2))}` : (listed.length ? `Lists ${_naturalList(listed)}` : ''))
             : (shared.length ? `Shares ${words(shared.slice(0, 2))}` : words(listed));
-          return { id: p.id, name, meta, relation: 'none', score: shared.length ? 10 + shared.length : 0 };
+          return { id: p.id, name, meta, relation: 'none', score: shared.length ? 10 + shared.length : 0, reachable: p.reachable };
         });
-      // With the direct path, the people who share something with you come first.
+      // Members who have signed in (and can answer) come first; then, with
+      // the direct path, the people who share something with you.
+      const reach = (a, b) => Number(b.reachable) - Number(a.reachable);
       return direct
-        ? items.sort((a, b) => (b.score - a.score) || String(a.name).localeCompare(String(b.name)))
-        : items.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        ? items.sort((a, b) => reach(a, b) || (b.score - a.score) || String(a.name).localeCompare(String(b.name)))
+        : items.sort((a, b) => reach(a, b) || String(a.name).localeCompare(String(b.name)));
 
     } else if (resourceType === 'people') {
       // Network → People: the member's relationships. Accepted connections

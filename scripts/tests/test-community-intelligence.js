@@ -78,6 +78,20 @@ assert.deepEqual(plain(team.organizations[0].people), [{ id: 'p-local', name: 'L
 // Outreach has nobody (Rita's skill isn't visible) — an honest gap.
 assert.ok(team.gaps.some(g => g.key === 'connect'), 'missing capability becomes a gap');
 
+// Reachable first: if Olivia's profile was imported and never claimed (no
+// sign-in), Owen, who has signed in, is asked first; Olivia stays as an
+// alternate. Nothing about sign-in is put in what's shown.
+const unclaimed = { ...data, people: people.map(p => (p.id === 'p-org' ? { ...p, user_id: null } : p)) };
+const reachTeam = CI.assembleTeam(unclaimed, { text: welcome, roles: uw.roles, concepts: [], steps: [] });
+const reachOrganize = reachTeam.members.find(m => m.role.key === 'organize');
+assert.equal(reachOrganize.name, 'Owen O.', 'a member who can answer is asked before a stronger unclaimed profile');
+assert.deepEqual(plain(reachOrganize.alternates), ['Olivia O.']);
+assert.ok(!reachTeam.members.some(m => m.evidence.some(e => /sign|claim|joined/i.test(e.text))), 'sign-in status is never shown');
+assert.equal(CI.canAnswer({ user_id: 'u1' }), true);
+assert.equal(CI.canAnswer({ user_id: null }), false);
+// With everyone signed in, evidence alone decides (as above).
+assert.equal(byRole.organize.name, 'Olivia O.');
+
 // Strongest: a clear existing listing is built on; otherwise "start it".
 assert.equal(CI.strongest([{ title: 'X', strength: 4 }], team).kind, 'build');
 assert.equal(CI.strongest([{ title: 'Y', strength: 1 }], team).kind, 'create');
