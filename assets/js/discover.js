@@ -1337,6 +1337,12 @@
     return title.length <= 60 ? title : `${title.slice(0, 60).replace(/\s+\S*$/, '')}…`;
   }
 
+  // Where Your steps are shown: under You in the Experience presentation,
+  // on Home in the layout it replaced.
+  function stepsPlace() {
+    return document.documentElement.classList.contains('xp-v033') ? 'under You' : 'on Home';
+  }
+
   // "Started a project" goes into Your steps only once the project exists:
   // the form announces project-created (its id and name) after the insert
   // succeeds, and project-form-closed when it closes, created or not.
@@ -1511,7 +1517,7 @@
         return;
       }
       recordStep({ ...base, id: item.id, action: 'Opened their sign-up page' }, memberId);
-      renderAct(item, 'You opened their sign-up page in a new tab. Finish signing up there; they’ll confirm a shift or next step with you.', 'Saved to Your steps on Home, so you can say how it went.');
+      renderAct(item, 'You opened their sign-up page in a new tab. Finish signing up there; they’ll confirm a shift or next step with you.', `Saved to Your steps ${stepsPlace()}, so you can say how it went.`);
       return;
     }
     if (item.kind === 'person') {
@@ -1533,10 +1539,10 @@
     try {
       if (item.kind === 'project') {
         await askToJoin(item.entityId, memberId);
-        done = { action: 'Asked to join', what: 'Your request to join was sent. The project lead will see it and can accept you.', next: 'It’s in Your steps on Home. Once you’re accepted, the project appears under your projects.' };
+        done = { action: 'Asked to join', what: 'Your request to join was sent. The project lead will see it and can accept you.', next: `It’s in Your steps ${stepsPlace()}. Once you’re accepted, the project appears under your projects.` };
       } else if (item.kind === 'opportunity') {
         await expressInterest(item.entityId, memberId);
-        done = { action: 'Shared interest', what: 'Your interest was shared privately with whoever posted it. They can reach out to you.', next: 'It’s in Your steps on Home, so you can follow up.' };
+        done = { action: 'Shared interest', what: 'Your interest was shared privately with whoever posted it. They can reach out to you.', next: `It’s in Your steps ${stepsPlace()}, so you can follow up.` };
       }
     } catch (error) {
       console.warn('[Discover] action failed:', error?.message || error);

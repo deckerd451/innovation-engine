@@ -40,6 +40,7 @@ const MessagingModule = (function () {
 
     conversations: [],
     activeConversation: null,
+    openingConversationId: null, // kept in the list while it is being opened, though empty
     messages: [],
     unreadCount: 0,
     allUsers: [],
@@ -506,7 +507,11 @@ const MessagingModule = (function () {
       return;
     }
 
-    state.conversations = (data || []).map((conv) => {
+    // A conversation exists from the moment someone taps Message, before
+    // anything is sent. Until it has a message it is listed only for the
+    // member who has it open, never in the other person's Inbox.
+    const keep = state.activeConversation?.id || state.openingConversationId || null;
+    state.conversations = (data || []).filter((conv) => conv.last_message_preview != null || conv.id === keep).map((conv) => {
       const isP1 = conv.participant_1_id === myCid;
       const other = isP1 ? conv.participant_2 : conv.participant_1;
 
@@ -770,7 +775,12 @@ const MessagingModule = (function () {
         }
       }
 
-      await loadConversations();
+      state.openingConversationId = convo?.id || null;
+      try {
+        await loadConversations();
+      } finally {
+        state.openingConversationId = null;
+      }
       const full = state.conversations.find((c) => c.id === convo?.id) || null;
       if (full) await selectConversation(full);
 

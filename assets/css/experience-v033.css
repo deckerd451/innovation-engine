@@ -493,3 +493,11 @@ html.xp-v033 .dsc-overlay .dsc-panel:has(:is(.xp-said, .dsc-quote)) .dsc-heard-q
    drops its rule, since "More ways in" draws one right after it. */
 html.xp-v033 .dsc-a.dsc-secondary { display: inline-flex; align-items: center; justify-content: center; }
 html.xp-v033 .dsc-start .dsc-picks > li:last-child .dsc-pick { border-bottom: 0; }
+
+/* The lightning-bolt "actions" buttons repeat Inbox's "Waiting on you"
+   (connection requests and offers to help), and their panel's lists are
+   always empty, so they are hidden; Inbox is where these are answered. */
+html.xp-v033 #btn-actions-mobile,
+html.xp-v033 #cd-actions-btn {
+  display: none !important;
+}
