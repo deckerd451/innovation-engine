@@ -766,3 +766,30 @@ done
   || { echo "   FAIL: rollback left hackathon tables"; exit 1; }
 "${HP[@]}" -f "$ROOT/supabase/sql/migrations/20261208_hackathon_projects.sql" >/dev/null
 echo "   ok (seed unpublished, no direct reads, admin-only codes stored as hashes, claim, rate limit also under parallel requests, opt-in names and messaging, hidden teammates, withdrawal also when simultaneous, revoke, expiry, rollback and reapply)"
+echo "Connection counts (20261210d)"
+CC_M="$ROOT/supabase/sql/migrations/20261210d_connection_count_definer.sql"
+CC_R="$ROOT/supabase/sql/rollback/20261210d_connection_count_definer_rollback.sql"
+cc_fresh() {
+  "${PSQL[@]}" -d postgres -c "DROP DATABASE IF EXISTS $1" >/dev/null 2>&1
+  "${PSQL[@]}" -d postgres -c "CREATE DATABASE $1" >/dev/null
+  "${PSQL[@]}" -d "$1" -f "$ROOT/scripts/tests/fixtures/connection-count-prod-baseline.sql" >/dev/null
+}
+cc_fn() { "${PSQL[@]}" -d "$1" -At -c "SELECT md5(pg_get_functiondef('public.update_connection_count()'::regprocedure)) || ' ' || coalesce(proacl::text, '') FROM pg_proc WHERE oid = 'public.update_connection_count()'::regprocedure"; }
+cc_fresh ie_cc
+cc_before="$(cc_fn ie_cc)"
+[ "${cc_before%% *}" = "5fee53a0c412d26cf235d939e62cd60e" ] || { echo "   FAIL: baseline is not production's function ($cc_before)"; exit 1; }
+if "${PSQL[@]}" -d ie_cc -f "$ROOT/scripts/tests/connection-count-db.sql" >/dev/null 2>&1; then echo "   FAIL: connection-count test passed before 20261210d"; exit 1; fi
+"${PSQL[@]}" -d ie_cc -f "$CC_M" >/dev/null 2>&1 || { echo "   FAIL: 20261210d did not apply"; exit 1; }
+"${PSQL[@]}" -d ie_cc -f "$CC_M" >/dev/null 2>&1 || { echo "   FAIL: 20261210d did not re-apply"; exit 1; }
+out="$("${PSQL[@]}" -d ie_cc -f "$ROOT/scripts/tests/connection-count-db.sql" 2>&1)" || { echo "   FAIL: connection-count test"; echo "$out" | tail -3; exit 1; }
+# Rollback: the previous function byte for byte, with the same grants.
+"${PSQL[@]}" -d ie_cc -f "$CC_R" >/dev/null 2>&1 || { echo "   FAIL: rollback did not apply"; exit 1; }
+"${PSQL[@]}" -d ie_cc -f "$CC_R" >/dev/null 2>&1 || { echo "   FAIL: rollback did not re-apply"; exit 1; }
+[ "$(cc_fn ie_cc)" = "$cc_before" ] || { echo "   FAIL: rollback did not restore the function ($(cc_fn ie_cc))"; exit 1; }
+# Guard: an unreviewed function stops the migration, changing nothing.
+cc_fresh ie_cc_guard
+"${PSQL[@]}" -d ie_cc_guard -c "CREATE OR REPLACE FUNCTION public.update_connection_count() RETURNS trigger LANGUAGE plpgsql AS \$\$ BEGIN RETURN NULL; END \$\$" >/dev/null
+cc_guard_before="$(cc_fn ie_cc_guard)"
+if "${PSQL[@]}" -d ie_cc_guard -f "$CC_M" >/dev/null 2>&1; then echo "   FAIL: 20261210d applied over an unreviewed function"; exit 1; fi
+[ "$(cc_fn ie_cc_guard)" = "$cc_guard_before" ] || { echo "   FAIL: 20261210d changed something when it stopped"; exit 1; }
+echo "   ok (fails before; baseline is production's function; drifted counts fixed and others untouched; accepting and removing update both members as either member; no direct writes; not executable by members; guarded; rollback byte-exact)"
