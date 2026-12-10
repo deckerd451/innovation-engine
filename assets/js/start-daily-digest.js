@@ -155,7 +155,7 @@ function _getConciergeCandidate(brief, profile) {
  */
 async function _loadBriefEngine() {
   if (!_briefEnginePromise) {
-    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=home-order-20261207';
+    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=met-follow-up-20261210';
     _briefEnginePromise = import(url).catch(err => {
       _briefEnginePromise = null;   // allow retry
       throw err;
@@ -2030,6 +2030,58 @@ function _setAsideSuggestion(id) {
 }
 
 window.StartDailyDigest.homeSuggestions = _homeSuggestions;
+
+// Inbox, Waiting on you: someone the member met at a Nearify event in the
+// last week (People you met's rule, applied by the server), as one row with
+// Connect and Not now. Built from the brief's People Worth Knowing items that
+// carry a met_at_event reason; existing connections, requests already sent
+// and people set aside are left out. At most two rows.
+const MET_FOLLOW_UPS = 2;
+
+function _metFollowUps() {
+  const brief = _lastDailyBrief;
+  if (!_briefIsCurrent(brief)) return [];
+  const profile = window.currentUserProfile;
+  _loadConciergeState(profile);
+  const selfId = String(profile?.id ?? '');
+  return (brief.sections?.people_worth_knowing || [])
+    .filter(item => !item.relationship && Array.isArray(item.reasons) && item.reasons.some(r => r?.category === 'met_at_event'))
+    .map(item => {
+      const ref = (item.primary_refs || []).find(value => String(value?.nodeType || '').toLowerCase() === 'person');
+      if (!ref?.nodeId) return null;
+      const name = ref.label || item.headline || 'Someone';
+      const met = item.reasons.find(r => r.category === 'met_at_event');
+      const eventName = met?.evidence?.provenance?.eventName || null;
+      const asked = item.reasons.find(r => r.category === 'answers_your_request');
+      const text = `You met ${name}${eventName ? ` at ${eventName}` : ' at a recent event'}.`
+        + (asked?.detail ? ` ${asked.detail.replace(/^Lists /, 'They list ')}.` : '');
+      return { id: `person:${ref.nodeId}`, entityId: String(ref.nodeId), name, text, reason: met?.detail || 'You met at an event' };
+    })
+    .filter(row => row && row.entityId !== selfId && !_conciergeDismissed.has(row.id) && !_conciergeRelatedIds.has(row.entityId))
+    .slice(0, MET_FOLLOW_UPS);
+}
+
+// Connect from a met row: an ordinary connection request, as the Home card
+// sends it. The row then leaves Waiting on you.
+async function _connectMet(id) {
+  const row = _metFollowUps().find(item => item.id === id);
+  if (!row) return { success: false };
+  if (typeof window.CollaborationConcierge?.sendInvite !== 'function' && typeof window.sendConnectionRequest !== 'function') {
+    window.showToast?.('Connection requests are still loading.', 'info');
+    return { success: false };
+  }
+  const result = window.CollaborationConcierge?.sendInvite
+    ? await window.CollaborationConcierge.sendInvite(row.entityId, row.name, row.reason)
+    : await window.sendConnectionRequest(row.entityId, row.name, 'collaborator');
+  if (result?.success) {
+    _conciergeRelatedIds.add(row.entityId);
+    _saveConciergeState(window.currentUserProfile);
+  }
+  return result || { success: false };
+}
+
+window.StartDailyDigest.metFollowUps = _metFollowUps;
+window.StartDailyDigest.connectMet = _connectMet;
 
 /**
  * Home: the member's evidence sections (collaborations, Capability Memory,
