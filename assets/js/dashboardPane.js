@@ -48,11 +48,11 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
   const $$ = (selector) => document.querySelector(selector);
   const show = (el) => el && el.classList.remove("hidden");
   const hide = (el) => el && el.classList.add("hidden");
-  const openModal = (id) => {
+  const openModal = (id, onClose) => {
     const modal = $(id);
     modal?.classList.add("active");
     if (modal && !['messages-modal','profile-modal'].includes(id)) {
-      window.A11yDialog?.open(modal, {onClose:() => modal.classList.remove('active')});
+      window.A11yDialog?.open(modal, {onClose:() => { modal.classList.remove('active'); onClose?.(); }});
     }
   };
   const closeModal = (id) => $(id)?.classList.remove("active");
@@ -396,7 +396,9 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
     };
 
     window.openProjectsModal = async () => {
-      openModal("projects-modal");
+      // Escape closes the form too, so a start begun from Discover never
+      // carries over to a later, unrelated project.
+      openModal("projects-modal", () => hideCreateProjectForm());
       await loadProjects();
     };
     window.closeProjectsModal = () => {

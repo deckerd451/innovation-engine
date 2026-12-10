@@ -130,6 +130,7 @@ socket.addEventListener('message', event => {
 });
 const send = (method, params = {}) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params })); });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function press(key) { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: { Escape: 27 }[key] }); }
 async function evaluate(expression) {
   const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
   if (result.exceptionDetails) throw new Error(`${expression.slice(0, 80)} → ${result.exceptionDetails.exception?.description || result.exceptionDetails.text}`);
@@ -966,6 +967,24 @@ try {
     check(!(await evaluate(`window.Discover.readSteps().some(s => /Started a project/.test(s.action) && s.aspiration === ${JSON.stringify(newcomerText)})`))
       && (await evaluate(`['project-name','project-description','project-skills'].every(id => !document.getElementById(id).value)`)),
       `${name}: newcomers: Cancel records no step and empties the form`);
+    // Escape out of Projects also ends the start: a later, unrelated project is not linked to it.
+    await evaluate(`window.closeProjectsModal?.(); true`);
+    await sleep(300);
+    o = await discover('I want to catalogue rare moss species in vacant lots.');
+    o = await toWays();
+    await click('.dsc-hero [data-dsc-start-project]');
+    await sleep(500);
+    await press('Escape');
+    await sleep(400);
+    await evaluate(`window.openProjectsModal(); true`);
+    await sleep(500);
+    await evaluate(`window.showCreateProjectForm(); document.getElementById('project-name').value = 'Unrelated garden club'; document.getElementById('project-description').value = 'Something else'; true`);
+    await click('#project-form button[type="submit"]');
+    await waitFor(`window.supabase.__db.projects.some(p => p.title === 'Unrelated garden club')`, 'unrelated project created', 8000);
+    check(!(await evaluate(`window.Discover.readSteps().some(s => /rare moss/.test(s.aspiration) || s.title === 'Unrelated garden club')`)),
+      `${name}: after Escape out of Projects, a later unrelated project is not added to Your steps`);
+    await evaluate(`window.closeProjectsModal?.(); true`);
+    await sleep(300);
     // Left-over text never wins over the idea being started.
     await evaluate(`document.getElementById('project-name').value = 'An old draft'; true`);
     await evaluate(`window.closeProjectsModal?.(); true`);
