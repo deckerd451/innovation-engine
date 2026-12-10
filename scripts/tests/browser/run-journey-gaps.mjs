@@ -1,0 +1,124 @@
+// Gaps found walking the member journey end to end (synthetic community only):
+//
+//   - Explore → Projects lists the community's active projects, the member's
+//     own first and marked "Yours", not only the member's own.
+//   - The lightning-bolt actions buttons are hidden: Inbox's "Waiting on you"
+//     answers the same requests.
+//   - Discover says Your steps are under You (where the presentation shows
+//     them), not on Home.
+//   - A conversation with no messages yet is never listed in the other
+//     person's Inbox; the member who opened it still sees it.
+//
+//   node scripts/tests/browser/run-journey-gaps.mjs
+import { appHarness } from './helpers/app-harness.mjs';
+
+const h = await appHarness();
+const failures = [];
+const check = (ok, label, detail = '') => {
+  console.log(`${ok ? '  ok  ' : '  FAIL'} ${label}${!ok && detail ? ` — ${detail}` : ''}`);
+  if (!ok) failures.push(label);
+};
+
+try {
+  for (const [layout, width, height] of [['phone', 390, 844], ['desktop', 1280, 900]]) {
+    // Two conversations with Ana and Eli: one has a message, one is empty
+    // (someone tapped Message and sent nothing).
+    await h.load(width, height, { init: `(() => {
+      const db = window.supabase?.__db; const me = window.AssistanceFixtures?.ID?.me;
+      if (!db || !me) return;
+      db.conversations = db.conversations || [];
+      db.conversations.push(
+        { id: 'conv-empty', participant_1_id: me, participant_2_id: 'm-eli', last_message_at: new Date().toISOString(), last_message_preview: null },
+        { id: 'conv-real', participant_1_id: me, participant_2_id: 'm-ana', last_message_at: new Date().toISOString(), last_message_preview: 'Hello there' });
+    })();` });
+
+    // Explore → Projects
+    await h.evaluate(`window.AppNav.go('explore'); true`);
+    await h.wait(`document.querySelector('[data-resource="projects"]')`, 'projects tab');
+    await h.evaluate(`document.querySelector('[data-resource="projects"]').click(); true`);
+    await h.sleep(800);
+    const projects = JSON.parse(await h.evaluate(`JSON.stringify((() => {
+      const root = document.getElementById('main-content');
+      const text = root.innerText;
+      const titles = ${JSON.stringify(['HCD Event: redesigning the library card', 'Flood map for West Ashley', 'Community fridge network', 'Finished archive project'])};
+      const db = window.supabase.__db;
+      const me = window.currentUserProfile.id;
+      const own = db.projects.filter(p => p.creator_id === me).map(p => p.title);
+      const pos = t => text.indexOf(t);
+      return {
+        heading: /Your Projects/.test(text), plainHeading: /(^|\\n)Projects(\\n|$)/.test(text),
+        community: titles.slice(0, 3).filter(t => pos(t) >= 0), finished: pos(titles[3]) >= 0,
+        ownFirst: own.length > 0 && own.every(t => pos(t) >= 0 && titles.slice(0, 3).every(c => pos(c) < 0 || pos(t) < pos(c))),
+        yours: (text.match(/Yours/g) || []).length, ownCount: own.length,
+        count: Number(document.querySelector('[data-count-for="projects"]')?.textContent || 0),
+      }; })())`));
+    check(projects.community.length === 3 && !projects.finished,
+      `${layout}: Explore → Projects lists the community's active projects (not finished ones)`, JSON.stringify(projects));
+    check(projects.ownFirst && projects.yours >= projects.ownCount,
+      `${layout}: the member's own projects come first, marked Yours`, JSON.stringify(projects));
+    check(!projects.heading && projects.count >= projects.community.length + projects.ownCount,
+      `${layout}: the list isn't titled "Your Projects" and its count covers the whole list`, JSON.stringify(projects));
+    await h.evaluate(`document.querySelector('[data-resource="opportunities"]').click(); true`);
+    await h.sleep(600);
+    check(!/Your Opportunities/.test(await h.evaluate(`document.getElementById('main-content').innerText`)),
+      `${layout}: Opportunities isn't titled "Your Opportunities" (it lists everyone's)`);
+
+    // The bolt buttons stay hidden even with a request waiting.
+    const bolts = await h.evaluate(`['btn-actions-mobile', 'cd-actions-btn'].map(id => { const el = document.getElementById(id); return el ? getComputedStyle(el).display : 'none'; })`);
+    const waiting = await h.evaluate(`(window.__immediate?.pending_requests?.count || 0) > 0`);
+    check(waiting && bolts.every(d => d === 'none'),
+      `${layout}: the lightning-bolt actions buttons are hidden though a request is waiting`, JSON.stringify(bolts));
+    await h.evaluate(`window.AppNav.go('inbox'); true`);
+    await h.sleep(1200);
+    check(/1 person wants to connect with you/.test(await h.evaluate(`document.getElementById('messages-modal').innerText`)),
+      `${layout}: Inbox shows the waiting request instead`);
+
+    // Discover: where Your steps are.
+    await h.evaluate(`window.AppNav.go('home'); true`);
+    await h.sleep(600);
+    await h.evaluate(`(() => { const i = [...document.querySelectorAll('#home-idea-input')].find(e => e.getBoundingClientRect().width > 0); i.value = 'I want to redesign the library card'; i.form.requestSubmit(); return true; })()`);
+    await h.wait(`document.querySelector('.dsc-panel')`, 'Discover');
+    await h.sleep(1200);
+    const joined = await h.evaluate(`(async () => {
+      const tap = re => { const b = [...document.querySelectorAll('.dsc-panel button, .dsc-panel a')].find(e => re.test(e.innerText.trim()) && e.getBoundingClientRect().width > 0); b?.click(); return !!b; };
+      if (!tap(/^Join people already doing/)) return 'no join way';
+      await new Promise(r => setTimeout(r, 700));
+      if (!tap(/^Ask to join/)) return 'no ask to join';
+      await new Promise(r => setTimeout(r, 1200));
+      return document.querySelector('.dsc-panel').innerText;
+    })()`);
+    check(/Your steps under You/.test(joined) && !/Your steps on Home/.test(joined),
+      `${layout}: after Ask to join, Discover says the step is under You`, joined.slice(0, 300));
+    await h.evaluate(`window.Discover.close(); true`);
+    await h.sleep(400);
+
+    // Inbox: an empty conversation is listed only for whoever has it open.
+    await h.evaluate(`window.AppNav.go('inbox'); true`);
+    await h.sleep(1200);
+    const listed = await h.evaluate(`(window.MessagingModule.getState().conversations || []).map(c => c.id)`);
+    check(!listed.includes('conv-empty') && listed.includes('conv-real'),
+      `${layout}: a conversation with no messages isn't listed; one with messages is`, JSON.stringify(listed));
+    // With another chat already open, tapping Message on Eli opens that same
+    // empty conversation (never leaving the previous chat selected), and it
+    // is listed for the member who opened it.
+    await h.evaluate(`window.MessagingModule.selectConversationById('conv-real').then(() => true)`);
+    await h.sleep(400);
+    check(await h.evaluate(`window.MessagingModule.getState().activeConversation?.id === 'conv-real'`), `${layout}: (setup) the chat with Ana is open`);
+    await h.evaluate(`window.MessagingModule.startConversation('m-eli').then(() => true)`);
+    await h.sleep(600);
+    const opened = await h.evaluate(`(() => { const s = window.MessagingModule.getState(); return { active: s.activeConversation?.id || null, listed: s.conversations.map(c => c.id) }; })()`);
+    check(opened.active === 'conv-empty' && opened.listed.includes('conv-empty'),
+      `${layout}: the member who opens an empty conversation still sees it`, JSON.stringify(opened));
+  }
+} catch (error) {
+  failures.push(String(error?.message || error));
+  console.error(error);
+} finally {
+  await h.close();
+}
+
+if (failures.length) {
+  console.error(`\n❌ ${failures.length} journey-gap check(s) failed`);
+  process.exit(1);
+}
+console.log('\n✅ journey-gap checks passed');

@@ -106,7 +106,7 @@ jobs:
               run-home-signals run-home-collaboration-attention run-met-follow-up
           - group: explore
             suites: >-
-              run-discover run-explore-people run-nav-network run-people-you-met run-project-entry
+              run-discover run-explore-people run-nav-network run-people-you-met run-project-entry run-journey-gaps
           - group: account
             suites: >-
               run-settings run-nearify-consent run-profile-photo run-admin-analytics-overlay

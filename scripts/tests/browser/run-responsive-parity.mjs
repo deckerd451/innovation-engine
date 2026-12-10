@@ -325,8 +325,8 @@ async function searchChecks(prefix) {
     check(await evaluate(`document.activeElement?.id === 'global-search'`), `${prefix}: search box is usable`);
     const size = await evaluate(`parseFloat(getComputedStyle(document.getElementById('global-search')).fontSize)`);
     if (current.mobile) check(size >= 16, `${prefix}: search text is at least 16px (no iOS zoom on focus)`, `${size}px`);
-    // With unread actions both header buttons show; neither may cover the
-    // search field or its submit button.
+    // With unread actions pending (the Actions button itself stays hidden;
+    // Inbox answers them), nothing covers the search field or its button.
     if (current.mobile) {
       await evaluate(`document.getElementById('btn-actions-mobile').dataset.empty = 'false'; true`);
       const overlap = await evaluate(`(() => {
@@ -334,8 +334,8 @@ async function searchChecks(prefix) {
         const hits = (r) => r.width && r.height && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top;
         return ['btn-actions-mobile'].filter(id => hits(document.getElementById(id).getBoundingClientRect()));
       })()`);
-      check(overlap.length === 0 && await usable('#search-button') && await usable('#btn-actions-mobile'),
-        `${prefix}: with Actions showing, the search field and button stay uncovered`, `overlapping: ${overlap.join(', ')}`);
+      check(overlap.length === 0 && await usable('#search-button'),
+        `${prefix}: with Actions pending, the search field and button stay uncovered`, `overlapping: ${overlap.join(', ')}`);
       await evaluate(`document.getElementById('btn-actions-mobile').dataset.empty = 'true'; document.getElementById('global-search').focus(); true`);
     }
     const hints = await evaluate(`(() => { const i = document.getElementById('global-search'); return [i.getAttribute('enterkeyhint'), i.getAttribute('autocapitalize'), i.getAttribute('autocomplete')].join(','); })()`);
@@ -2165,16 +2165,16 @@ async function inboxAndYou(P) {
 }
 
 async function accessChecks(P) {
-  // Actions (notifications that need a response) keeps its own button until
-  // the Inbox screen exists. Make it show as it does with pending actions.
-  await step(`${P}: Actions opens the action panel`, async () => {
+  // Actions (requests that need a response) are answered in Inbox's
+  // "Waiting on you"; the lightning-bolt buttons that repeated them stay
+  // hidden even with something pending.
+  await step(`${P}: Actions are answered in Inbox, not a separate button`, async () => {
     await go('home');
-    const id = current.mobile ? '#btn-actions-mobile' : '#cd-actions-btn';
-    await callInPage(function (sel) { window.__actions = 0; const n = window.UnifiedNotifications; const show = n.showPanel; n.showPanel = (...a) => { window.__actions += 1; return show.apply(n, a); }; const b = document.querySelector(sel); b.dataset.empty = 'false'; b.style.display = ''; return true; }, id);
-    await press(id, 'Actions');
-    check(await evaluate(`window.__actions === 1`), `${P}: Actions opens the action panel`);
-    await callInPage(function (sel) { document.getElementById('unified-notification-panel')?.remove(); document.querySelector(sel).dataset.empty = 'true'; return true; }, id);
-    await load(current); // leave no split view behind
+    const hidden = await callInPage(function () {
+      return ['btn-actions-mobile', 'cd-actions-btn'].every(id => { const b = document.getElementById(id); if (!b) return true; b.dataset.empty = 'false'; b.style.display = ''; const shown = getComputedStyle(b).display !== 'none' && b.getClientRects().length > 0; b.dataset.empty = 'true'; return !shown; });
+    });
+    check(hidden, `${P}: Actions are answered in Inbox, not a separate button`);
+    await load(current); // the later steps start from a fresh page, as before
   });
   await step(`${P}: Admin is reachable for admins`, async () => {
     const id = current.mobile ? '#btn-admin-mobile' : '#cd-admin-btn';

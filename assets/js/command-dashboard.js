@@ -34,10 +34,12 @@ window.CommandDashboard = (() => {
       // The Skills tab keeps its original 'themes' key (data-resource).
       resourcesLabel: {
         people:        'Your People',
-        projects:      'Your Projects',
+        // Explore opens here: these lists are the community's, with the
+        // member's own projects first and marked "Yours".
+        projects:      'Projects',
         themes:        'Skills in the community',
         organizations: 'Organizations',
-        opportunities: 'Your Opportunities',
+        opportunities: 'Opportunities',
       },
       briefSections: ['your_pattern', 'opportunities_for_you'],
     },
@@ -923,7 +925,7 @@ window.CommandDashboard = (() => {
 
     if (tier === 1) {
       // Projects from Supabase
-      const myProjectCount = _visibleProjects(1).length;
+      const myProjectCount = _ownProjects().length;
 
       // "Weak ties" = pending connections or 2nd-hop persons not already direct
       const twohopIds = new Set();
@@ -1645,18 +1647,27 @@ window.CommandDashboard = (() => {
 
   // The projects a tier lists. Counts use this too, so a tab's number always
   // matches what its list can show.
+  // Projects the user belongs to or created, excluding archived/deleted.
+  function _ownProjects() {
+    const myIds = _enrichedData.myProjectIds;
+    return (_enrichedData.projects || []).filter(p =>
+      p.status !== 'archived' &&
+      ((myIds && myIds.has(p.id)) || p.creator_id === _userId)
+    );
+  }
+
   function _visibleProjects(tier) {
     const allProjects = _enrichedData.projects || [];
-    if (tier === 1) {
-      const myIds = _enrichedData.myProjectIds;
-      // Projects the user belongs to or created, excluding archived/deleted
-      return allProjects.filter(p =>
-        p.status !== 'archived' &&
-        ((myIds && myIds.has(p.id)) || p.creator_id === _userId)
-      );
-    }
     const activeIds = _enrichedData.activeProjectIds;
-    return activeIds ? allProjects.filter(p => activeIds.has(p.id)) : allProjects;
+    const active = activeIds ? allProjects.filter(p => activeIds.has(p.id)) : allProjects;
+    if (tier === 1) {
+      // Explore: the member's own projects, then the community's active
+      // ones, so someone with no projects yet still has something to join.
+      const own = _ownProjects();
+      const ownIds = new Set(own.map(p => p.id));
+      return [...own, ...active.filter(p => !ownIds.has(p.id))];
+    }
+    return active;
   }
 
   function _getResourceItems(tier, resourceType) {
@@ -1740,14 +1751,17 @@ window.CommandDashboard = (() => {
       filtered = _visibleProjects(tier);
       // Sort first, then slice so the newest/alphabetically-first items survive truncation
       const openCounts = _enrichedData.openTaskCounts;
+      const ownIds = new Set(_ownProjects().map(p => p.id));
       return filtered
         .map(p => {
           const openCount = openCounts ? (openCounts.get(p.id) || 0) : 0;
-          const metaParts = [p.status || ''];
+          const own = ownIds.has(p.id);
+          const metaParts = [own ? 'Yours' : '', p.status || ''];
           if (openCount > 0) metaParts.push(`${openCount} open`);
-          return { id: p.id, name: p.title || 'Untitled Project', meta: metaParts.filter(Boolean).join(' · ') };
+          return { id: p.id, name: p.title || 'Untitled Project', meta: metaParts.filter(Boolean).join(' · '), own };
         })
-        .sort((a, b) => a.name.localeCompare(b.name))
+        // The member's own first, then alphabetically.
+        .sort((a, b) => (Number(b.own) - Number(a.own)) || a.name.localeCompare(b.name))
         .slice(0, 20);
 
     } else if (resourceType === 'themes') {
