@@ -103,7 +103,7 @@ jobs:
           - group: home
             suites: >-
               run-home-community run-home-idea run-home-layout
-              run-home-signals run-home-collaboration-attention
+              run-home-signals run-home-collaboration-attention run-met-follow-up
           - group: explore
             suites: >-
               run-discover run-explore-people run-nav-network run-people-you-met run-project-entry

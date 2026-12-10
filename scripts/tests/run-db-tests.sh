@@ -562,6 +562,23 @@ ne_guard_before="$(ne_catalog ie_ne_guard2)"
 if "${PSQL[@]}" -d ie_ne_guard2 -f "$NEM" >/dev/null 2>&1; then echo "   FAIL: 20261210 applied over unreviewed policies"; exit 1; fi
 [ "$(ne_catalog ie_ne_guard2)" = "$ne_guard_before" ] || { echo "   FAIL: 20261210 changed something when it stopped on policies"; exit 1; }
 echo "   ok (fixture byte-identical to production, production defects reproduced, fails before, idempotent, a block wins a concurrent Connect, nine sabotages caught, guarded on functions and policies, rollback byte-exact)"
+echo "Nearify event outcomes report (read-only, aggregate)"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_event_outcomes" >/dev/null
+EO=("${PSQL[@]}" -d ie_event_outcomes)
+"${EO[@]}" -f "$ROOT/scripts/tests/fixtures/nearify-event-outcomes-seed.sql" >/dev/null
+eo_counts() { "${EO[@]}" -At -c "SELECT (SELECT count(*) FROM nearify_event_presence) || ' ' || (SELECT count(*) FROM interaction_edges) || ' ' || (SELECT count(*) FROM connections) || ' ' || (SELECT count(*) FROM hpoe_collaboration)"; }
+eo_before="$(eo_counts)"
+eo_json="$("${EO[@]}" -At -f "$ROOT/supabase/sql/reports/nearify_event_outcomes.sql")"
+[ "$(eo_counts)" = "$eo_before" ] || { echo "   FAIL: the report changed data"; exit 1; }
+eo_check() { # label, SQL boolean over j
+  [ "$(printf '%s\n' "SELECT ($2) FROM (SELECT :'j'::jsonb AS j) s;" | "${EO[@]}" -At -v j="$eo_json" -f -)" = "t" ] || { echo "   FAIL: $1"; echo "   $eo_json"; exit 1; }
+}
+eo_check "Show & Tell counts" "j->'events'->1 = '{\"event\":\"Show & Tell\",\"date\":\"2026-11-01\",\"window_complete\":true,\"checked_in_members\":6,\"people_met\":4,\"already_connected\":1,\"new_requests\":2,\"new_connections\":1,\"collaborations_confirmed\":1}'::jsonb"
+eo_check "a small event is suppressed" "j->'events'->0 = '{\"event\":\"Tiny meetup\",\"date\":\"2026-12-05\",\"suppressed\":\"fewer than 5 checked-in members\"}'::jsonb"
+eo_check "newest event first, two events" "jsonb_array_length(j->'events') = 2"
+eo_check "labelled as follow-through, 30-day window" "j->>'measurement_kind' = 'event_follow_through' AND (j->>'follow_window_days')::int = 30 AND (j->>'min_cohort')::int = 5"
+case "$eo_json" in *ev-show*|*ev-tiny*|*c0000000*|*a0000000*|*example.org*|*Member\ *) echo "   FAIL: the report exposes ids, emails or names"; exit 1 ;; esac
+echo "   ok (counts per event, pairs counted once, prior connections separated, 30-day window, both-confirmed collaborations only, small events suppressed, no ids or names, read-only)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"

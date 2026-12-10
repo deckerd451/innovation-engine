@@ -343,3 +343,27 @@ export function nearifyPresenceEvidence(row, { viewerId } = {}) {
     visibility: 'only_you',
   });
 }
+
+// ----------------------------------------------------------------
+// Nearify encounters (People you met; both members' choices apply)
+// ----------------------------------------------------------------
+// From get_nearify_event_peers(), which returns an encounter only when the
+// viewer shares Nearify activity and the other person is authorized and
+// discoverable. Meeting someone is a prompt to follow up, never a
+// relationship, a capability or consent to connect.
+
+/** The viewer met this person at a Nearify event. */
+export function nearifyEncounterEvidence(met, { viewerId } = {}) {
+  if (!met?.communityId || viewerId == null) return null;
+  return evidenceRecord({
+    source: 'nearify',
+    sourceTable: 'interaction_edges',
+    sourceId: `${viewerId}:${met.communityId}`,
+    kind: 'met_at_event',
+    level: 'observed_participation',
+    subject: { type: 'member', id: String(met.communityId) },
+    provenance: { eventName: met.eventName || null, occurredAt: met.occurredAt || null },
+    permissionBasis: 'people_you_met_rule',
+    visibility: 'only_you',
+  });
+}

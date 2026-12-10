@@ -185,10 +185,15 @@
     // Waiting on you sits at the top of Inbox, above the messages, so unread
     // messages are not repeated here. What a collaborator is waiting on
     // first, then requests and offers.
-    const rows = [...collaboration, ...inbound];
+    // Someone met at an event last: nobody is waiting on these, so they come
+    // after what others are waiting on.
+    const met = (digest().metFollowUps?.() || []).map(row => ({ met: row }));
+    const rows = [...collaboration, ...inbound, ...met];
     state.inboundAttention = rows.length - collaboration.length;
     state.attentionItemIds = new Set(collaboration.map(row => row.collaboration.itemId));
-    const attentionRow = row => row.collaboration
+    const attentionRow = row => row.met
+      ? `<li class="home-row"><span>${esc(row.met.text)}</span><div class="home-pick-actions"><button type="button" class="home-action" data-met-connect="${esc(row.met.id)}">Connect</button><button type="button" class="home-dismiss" data-met-skip="${esc(row.met.id)}" aria-label="Not now: ${esc(row.met.name)}">Not now</button></div></li>`
+      : row.collaboration
       ? `<li class="home-row"><span>${esc(row.message(row.count))}</span><button type="button" class="home-action" data-attention-collaboration="${esc(row.key)}">${esc(row.action)}</button></li>`
       : `<li class="home-row"><span>${esc(row.message(row.count))}</span><button type="button" class="home-action" data-attention="${esc(row.handler)}">${esc(row.action)}</button></li>`;
     setSection('attention', rows.length ? `<h2 class="home-heading" id="home-attention-title">Waiting on you</h2>
@@ -199,6 +204,21 @@
       const handler = event.currentTarget.dataset.attention;
       if (handler === 'openMessaging') window.AppNav?.go?.('inbox');
       else window.EnhancedStartUI?.handleAction?.(handler, event);
+    }));
+    part('attention')?.querySelectorAll('[data-met-connect]').forEach(button => button.addEventListener('click', async (event) => {
+      const target = event.currentTarget;
+      target.disabled = true;
+      const result = await digest().connectMet?.(target.dataset.metConnect);
+      if (result?.success) {
+        window.showToast?.('Request sent. You’ll see their reply in Inbox.', 'success');
+        paintAttention();
+      } else {
+        target.disabled = false;
+      }
+    }));
+    part('attention')?.querySelectorAll('[data-met-skip]').forEach(button => button.addEventListener('click', (event) => {
+      digest().setAsideSuggestion?.(event.currentTarget.dataset.metSkip);
+      paintAttention();
     }));
     part('attention')?.querySelectorAll('[data-attention-collaboration]').forEach(button => button.addEventListener('click', (event) => {
       const row = collaboration.find(item => item.key === event.currentTarget.dataset.attentionCollaboration);

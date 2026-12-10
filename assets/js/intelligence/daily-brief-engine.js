@@ -72,11 +72,12 @@ import {
   PACKAGE_EVIDENCE_LABEL,
   communityIntentEvidence,
   listedSkillEvidence,
+  nearifyEncounterEvidence,
   statedNeedEvidence,
   completedTaskEvidence,
   hpoeCollaborationEvidence,
   hpoeOutcomeEvidence,
-} from './evidence-adapter.js?v=home-order-20261207';
+} from './evidence-adapter.js?v=met-follow-up-20261210';
 // The adapter's version must match the engine's (start-daily-digest.js and
 // command-dashboard.js load the engine with the same ?v= value), so a
 // browser never pairs a new engine with a cached older adapter.
@@ -691,6 +692,7 @@ async function _fetchCoreGraph(supabase, { communityId, userAuthId, windowDays, 
     capabilityAttempts,
     myIntents,
     myCompletedTasks,
+    nearifyMet,
   ] = await Promise.all([
     _safe('connections', () => supabase
       .from('connections')
@@ -834,6 +836,16 @@ async function _fetchCoreGraph(supabase, { communityId, userAuthId, windowDays, 
       .order('completed_at', { ascending: false })
       .limit(100)
     ),
+    // People the member met at Nearify events recently, through People you
+    // met's own function: the server applies both members' Nearify choices
+    // (the member shares activity; the other person is authorized and
+    // discoverable; hidden members only to connections) and returns nothing
+    // otherwise. Only the person, event name and time are kept.
+    _safe('nearify_met', async () => {
+      const { data, error } = await supabase.rpc('get_nearify_event_peers');
+      if (error) return { data: null, error };
+      return { data: _flattenMet(data, now), error: null };
+    }),
   ]);
 
   // Completion state of the tasks in the member's open Capability Memory
@@ -907,8 +919,37 @@ async function _fetchCoreGraph(supabase, { communityId, userAuthId, windowDays, 
     myCompletedTasks,
     attemptTasks,
     hpoe,
+    nearifyMet,
     usedSources,
   };
+}
+
+// People you met's result, flattened to the most recent meeting per person
+// within MET_WINDOW_DAYS. Encounters already dismissed are excluded by the
+// server. A meeting is a prompt for the member, not evidence about anyone.
+const MET_WINDOW_DAYS = 7;
+
+function _flattenMet(data, now) {
+  let result = data;
+  if (typeof result === 'string') {
+    try { result = JSON.parse(result); } catch (_) { return []; }
+  }
+  if (!result?.success || !Array.isArray(result.events)) return [];
+  const since = now.getTime() - MET_WINDOW_DAYS * 86400000;
+  const latest = new Map();
+  for (const event of result.events) {
+    for (const peer of Array.isArray(event?.peers) ? event.peers : []) {
+      if (!peer?.community_id) continue;
+      const at = Date.parse(peer.occurred_at || event.occurred_at || '');
+      if (!Number.isFinite(at) || at < since || at > now.getTime() + 86400000) continue;
+      const id = String(peer.community_id);
+      const existing = latest.get(id);
+      if (!existing || at > existing.at) {
+        latest.set(id, { communityId: id, eventName: String(event.event_name || '').trim() || null, at });
+      }
+    }
+  }
+  return [...latest.values()].map(({ communityId, eventName, at }) => ({ communityId, eventName, occurredAt: new Date(at).toISOString() }));
 }
 
 /**
@@ -1377,12 +1418,14 @@ function _buildCombinationOpportunities({
  * deterministic evidence instead of introducing a second people ranker or
  * additional queries.
  */
-function _buildPeopleWorthKnowing({ userProfile, community, projects, organizations, memberships, maxItems }) {
+function _buildPeopleWorthKnowing({ userProfile, community, projects, organizations, memberships, myIntents = [], nearifyMet = [], now = new Date(), maxItems }) {
   if (!userProfile || !Array.isArray(community)) return [];
   const projectById = new Map((projects || []).map(project => [String(project.id), project]));
   const organizationById = new Map((organizations || []).map(org => [String(org.id), org]));
   const activeContext = window.SynapseContext?.get?.() || null;
   const weights = {
+    met_at_event: 6,
+    answers_your_request: 3,
     active_context: 5,
     opportunity_reason: 5,
     shared_project: 5,
@@ -1395,6 +1438,19 @@ function _buildPeopleWorthKnowing({ userProfile, community, projects, organizati
   // Nearify co-presence ("You're both at X") is not a reason: it would rest
   // on another member's attendance, which Nearify does not share (Nearify
   // review, 2026-12-07). Only the member's own presence is read above.
+  //
+  // Meeting someone is (met_at_event): an encounter both members' Nearify
+  // choices allow the member to see, from People you met, in the last
+  // MET_WINDOW_DAYS days. It prompts a follow-up; it is not a relationship,
+  // a capability or consent to connect, and Connect still sends an ordinary
+  // request the other person must accept.
+  const metById = new Map((nearifyMet || []).map(met => [String(met.communityId), met]));
+  // The member's own open requests ("looking for ..."), to say when someone
+  // they met lists it as a skill. Others' requests are never read.
+  const openRequests = (myIntents || [])
+    .filter(intent => intent?.intent_type === 'seeking' && communityIntentEvidence(intent, { viewerId: userProfile.id, now }))
+    .map(intent => String(intent.subject_label || '').trim())
+    .filter(Boolean);
 
   // Stable identity for the current user: the canonical community record id
   // plus (when present) the auth user_id it's linked to. A duplicate/legacy
@@ -1434,6 +1490,26 @@ function _buildPeopleWorthKnowing({ userProfile, community, projects, organizati
     const meaningful = (evidence?.reasons || []).filter(reason =>
       Object.prototype.hasOwnProperty.call(weights, reason.category)
     );
+    const met = metById.get(personId);
+    if (met) {
+      meaningful.push({
+        category: 'met_at_event',
+        label: 'Met at an event',
+        detail: met.eventName ? `You met at ${met.eventName}` : 'You met at a recent event',
+        evidence: nearifyEncounterEvidence(met, { viewerId: userId }),
+      });
+      for (const request of openRequests) {
+        const skill = _listedPhrases(person.skills).find(phrase => _phraseMatches(_tokenize(request), phrase));
+        if (!skill) continue;
+        meaningful.push({
+          category: 'answers_your_request',
+          label: 'Lists what you asked for',
+          detail: `Lists ${_trunc(skill, 30)}, which you asked for (not verified)`,
+          evidence: listedSkillEvidence(person, skill),
+        });
+        break;
+      }
+    }
 
 
     if (!meaningful.length) continue;
@@ -2546,6 +2622,7 @@ export async function generateDailyBrief({
     myCompletedTasks: graph.myCompletedTasks,
     attemptTasks:    graph.attemptTasks,
     hpoe:            graph.hpoe,
+    nearifyMet:      graph.nearifyMet,
     memberships,
     activityHitMap,
     now,

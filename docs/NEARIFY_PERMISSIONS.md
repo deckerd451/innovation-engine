@@ -37,3 +37,15 @@ Since migration `20261207d`, linking Nearify and sharing between the two product
 - **Bluetooth proximity:** `infer_ble_edges` is service-role only. No consent exists yet for proximity inference. Restoring it needs a consent choice of its own and a separate approval.
 - **Beacon presence:** `upsert_presence_ping` stores pings against the signed-in account's own profile only. It never matches by email and never creates a profile.
 - **Not decided:** how long encounters and check-ins are kept, and whether one participant disconnecting deletes a shared encounter. Until that's decided, rows stay; they are hidden by the rules above.
+
+## The day after an event (Daily Brief and Inbox)
+
+- **Source:** `get_nearify_event_peers()` (People you met), so the same choices apply on the server. Nothing new is read.
+- **What the member sees:** one row in Inbox, Waiting on you, for someone met in the last 7 days: "You met Bo K. at Show & Tell." If the member's own open request matches a skill the person lists, it adds "They list React, which you asked for (not verified)." At most two rows, after anything others are waiting on.
+- **Actions:** Connect sends an ordinary request the other person must accept. Not now sets the person aside, on this device.
+- **Left out:** existing connections, requests either way, and anyone set aside.
+- **Evidence:** a meeting is `observed_participation` with permission basis `people_you_met_rule`. It ranks a suggestion; it never feeds capability, reputation or contribution.
+
+## Event follow-through report
+
+`supabase/sql/reports/nearify_event_outcomes.sql` is a read-only report run in the SQL editor. No grants and no UI. Per event it counts check-ins, pairs who met, pairs already connected, new requests and new connections within 30 days, and HPOE collaborations both people confirmed within 30 days. Events with fewer than 5 checked-in members show no counts. A request or collaboration after meeting is a sequence, not proof the meeting caused it.
