@@ -1101,7 +1101,13 @@
       const step = steps.find(item => item.id === row.dataset.step);
       row.querySelectorAll('[data-step-status]').forEach(button => button.addEventListener('click', () => window.Discover.updateStep(step.id, button.dataset.stepStatus)));
       row.querySelector('[data-step-remove]')?.addEventListener('click', () => window.Discover.removeStep(step.id));
-      row.querySelector('[data-step-build]')?.addEventListener('click', () => window.Discover.open(step.aspiration || ''));
+      // Discover is Home's flow and opens over Home. From You (a page above
+      // it, z-index 9000) it would open underneath and look like nothing
+      // happened, so go to Home first, as Collaboration settings does.
+      row.querySelector('[data-step-build]')?.addEventListener('click', () => {
+        window.AppNav?.go?.('home');
+        window.Discover.open(step.aspiration || '');
+      });
       row.querySelector('[data-step-continue]')?.addEventListener('click', () => continueStep(step));
     });
   }

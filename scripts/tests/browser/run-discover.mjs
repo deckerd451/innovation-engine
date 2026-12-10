@@ -579,6 +579,20 @@ try {
     } else check(false, `${name}: people who list a related skill are offered`, JSON.stringify(o.approaches));
     await click('[data-dsc-close]');
 
+    // (Last use of Your steps in this flow: opening You moves Your work there.)
+    // Build on this opens Discover for the same idea, on top of whatever screen
+    // Your steps is on (on phones that's You, which sits above Home).
+    await evaluate(`window.AppNav.go('you'); true`);
+    await sleep(500);
+    await waitFor(`[...document.querySelectorAll('[data-step-build]')].some(b => b.getClientRects().length)`, 'Build on this in You', 8000);
+    await evaluate(`[...document.querySelectorAll('[data-step-build]')].find(b => b.getClientRects().length).click(); true`);
+    await waitFor(`(() => { const o = document.querySelector('.dsc-overlay'); if (!o || !/What could happen|Here’s what I heard/.test(o.querySelector('#dsc-title')?.textContent || '')) return false; const hit = document.elementFromPoint(innerWidth / 2, innerHeight / 3); return !!hit?.closest('.dsc-overlay'); })()`, 'Build on this opens Discover on top', 8000);
+    check(true, `${name}: Build on this opens Discover for that idea, visible on top`);
+    await click('[data-dsc-close]');
+    await waitFor(`!document.querySelector('.dsc-overlay')`, 'Discover closed after Build on this', 5000);
+    await evaluate(`window.AppNav.go('home'); true`);
+    await sleep(300);
+
     // Nothing real: it says so and offers only a first move, which opens the worksheet.
     o = await discover('quantum chromodynamics lattice');
     check(/Nothing in your words points to a particular kind of help yet/.test(o.text) && !/Organizing and coordinating|Outreach and bringing people in/.test(o.text.split('Add another kind of help')[0]),
