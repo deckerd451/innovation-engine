@@ -56,8 +56,8 @@ Once both members of an HPOE collaboration confirm their first action, each is a
 
 - **When it's asked** (decided by the server):
   - they met at an identified Nearify event before the collaboration was created, and the encounter isn't blocked;
-  - both have Nearify authorized and share their Nearify activity;
+  - the encounter passes People you met's rule for the person being asked (`nearify_encounter_visible`): they share their Nearify activity, and the other person is authorized and discoverable;
   - both are in the HPOE audience.
 - **Privacy:** each answer is private to the member who gave it and can be changed. It's never shown to the other person or used to rank anyone.
 - **Lifecycle:** removing the collaboration deletes the answers. Disconnecting Nearify or leaving the audience withdraws the question.
-- **Event report:** `collaborations_both_say_meeting_led` counts collaborations where both people said yes. It's the only count in the report that speaks to cause, and it's the pair's own report.
+- **Event report:** `collaborations_both_say_meeting_led` counts collaborations where both people said yes about that event; each answer stores the event it was about. It's the only count in the report that speaks to cause, and it's the pair's own report.

@@ -31,16 +31,18 @@ BEGIN
 END $$;
 GRANT EXECUTE ON FUNCTION pg_temp.asked(int), pg_temp.answer(int, int, char, boolean) TO authenticated;
 
--- 1. Who is asked: both confirmed, met at an event before it began, both sharing Nearify.
+-- 1. Who is asked: both confirmed, met at an event before it began, and People
+--    you met's rule for the caller (caller shares; the other is authorized and discoverable).
 SELECT pg_temp.eq(pg_temp.asked(1), 'a:Show & Tell:-', 'member 1 is asked about A, naming the latest event before it; not B (met after)');
-SELECT pg_temp.eq(pg_temp.asked(2), 'a:Show & Tell:-', 'member 2 is asked about A; not C (member 4 does not share Nearify)');
+SELECT pg_temp.eq(pg_temp.asked(2), 'a:Show & Tell:-,c:Show & Tell:-', 'member 2 is asked about A and C (member 4 is discoverable)');
+SELECT pg_temp.eq(pg_temp.asked(4), '', 'member 4 is not asked: they do not share their Nearify activity');
 SELECT pg_temp.eq(pg_temp.asked(3), '', 'member 3: B met after, D not confirmed by both');
 SELECT pg_temp.eq(pg_temp.asked(6), '', 'member 6: the encounter was blocked');
 
 -- 2. Answers are private, changeable, and only for questions actually asked.
 SELECT pg_temp.eq(pg_temp.answer(1, 1, 'a', true), true, 'member 1 answers yes');
 SELECT pg_temp.eq(pg_temp.asked(1), 'a:Show & Tell:true', 'member 1 sees their own answer');
-SELECT pg_temp.eq(pg_temp.asked(2), 'a:Show & Tell:-', 'member 2 does not see member 1''s answer');
+SELECT pg_temp.eq(pg_temp.asked(2), 'a:Show & Tell:-,c:Show & Tell:-', 'member 2 does not see member 1''s answer');
 SELECT pg_temp.eq(pg_temp.answer(1, 1, 'a', false), true, 'member 1 changes their answer');
 SELECT pg_temp.eq(pg_temp.asked(1), 'a:Show & Tell:false', 'the change is kept');
 SELECT pg_temp.eq(pg_temp.answer(1, 1, 'b', true), false, 'no answer for a question not asked (met after)');
@@ -48,6 +50,8 @@ SELECT pg_temp.eq(pg_temp.answer(3, 3, 'a', true), false, 'a non-participant can
 SELECT pg_temp.eq(pg_temp.answer(1, 2, 'a', true), false, 'acting as someone else is refused');
 SELECT pg_temp.eq(pg_temp.answer(1, 1, 'a', NULL), false, 'no empty answer');
 SELECT pg_temp.eq((SELECT count(*) FROM public.hpoe_meeting_origin), 1::bigint, 'only the one real answer is stored');
+SELECT pg_temp.eq((SELECT event_id FROM public.hpoe_meeting_origin), 'ev1', 'the answer records the event it was about');
+SELECT pg_temp.eq(has_function_privilege('authenticated', 'public.hpoe_meeting_origin_questions(uuid)', 'EXECUTE'), false, 'event ids stay on the server');
 
 -- 3. No direct access; visitors can't call it.
 DO $$ BEGIN
@@ -61,6 +65,12 @@ SELECT pg_temp.eq(has_function_privilege('anon', 'public.hpoe_meeting_origin(uui
 SELECT pg_temp.eq(has_function_privilege('anon', 'public.hpoe_answer_meeting_origin(uuid,uuid,boolean)', 'EXECUTE'), false, 'visitors cannot answer');
 
 -- 4. Choices and removals take effect at once.
+-- Someone who chose not to be discoverable is never named to the other person.
+UPDATE public.community_experience_authorizations SET discoverable = false WHERE community_id = '10000000-0000-4000-8000-000000000002';
+SELECT pg_temp.eq(pg_temp.asked(1), '', 'member 2 is not discoverable: member 1 is not asked about them');
+SELECT pg_temp.eq(pg_temp.answer(1, 1, 'a', true), false, 'nor can member 1 answer about them');
+SELECT pg_temp.eq(pg_temp.asked(2), 'a:Show & Tell:-,c:Show & Tell:-', 'member 2 still is (member 1 is discoverable)');
+UPDATE public.community_experience_authorizations SET discoverable = true WHERE community_id = '10000000-0000-4000-8000-000000000002';
 UPDATE public.community_experience_authorizations SET status = 'revoked', share_presence = false
   WHERE community_id = '10000000-0000-4000-8000-000000000002';
 SELECT pg_temp.eq(pg_temp.asked(1), '', 'when the other member disconnects Nearify, the question goes');

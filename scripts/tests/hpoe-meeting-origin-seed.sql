@@ -15,9 +15,17 @@ INSERT INTO public.connections SELECT ('10000000-0000-4000-8000-00000000000' || 
 FROM generate_series(1, 6) a, generate_series(1, 6) b WHERE a < b;
 INSERT INTO public.hpoe_audience SELECT id FROM auth.users;
 INSERT INTO public.hpoe_opt_in SELECT id FROM auth.users;
--- Nearify: everyone authorized and sharing, except member 4 (linked, not sharing).
-INSERT INTO public.community_experience_authorizations (community_id, experience, status, share_presence)
-SELECT ('10000000-0000-4000-8000-00000000000' || n)::uuid, 'nearify', 'authorized', n <> 4 FROM generate_series(1, 6) n;
+-- Nearify: everyone authorized and discoverable; all share their activity
+-- except member 4 (linked, not sharing).
+INSERT INTO public.community_experience_authorizations (community_id, experience, status, share_presence, discoverable)
+SELECT ('10000000-0000-4000-8000-00000000000' || n)::uuid, 'nearify', 'authorized', n <> 4, true FROM generate_series(1, 6) n;
+-- Production's member resolution; nearify_encounter_visible itself is loaded
+-- by the runner from 20261210_nearify_encounter_rules.sql, byte for byte.
+CREATE OR REPLACE FUNCTION public.authz_current_member_id()
+ RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
+AS $function$
+  SELECT c.id FROM community c WHERE c.user_id = auth.uid() LIMIT 1
+$function$;
 -- Collaborations (A: 1-2, B: 1-3, C: 2-4, D: 3-5 one-sided, E: 5-6).
 INSERT INTO public.hpoe_collaboration (id, initiator, invitee, recipe, phase, initiator_confirmed, invitee_confirmed, created_at) VALUES
   ('c0000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002', 'garden', 'started', true, true, '2026-12-01 12:00+00'),

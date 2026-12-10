@@ -30,7 +30,8 @@
 --   collaborations_both_say_meeting_led
 --                         of the collaborations invited 0-30 days after
 --                         meeting, those where both people answered yes to
---                         "Did meeting at <event> lead to this?" (20261210c).
+--                         "Did meeting at <event> lead to this?" (20261210c),
+--                         about this event (each answer stores its event).
 --                         The only count here that speaks to cause, and it is
 --                         the pair's own report.
 --   window_complete       true once 30 days have passed since the event
@@ -80,7 +81,7 @@ WITH params AS (
     SELECT bool_or(true) IS TRUE AS collaboration_invited,
            bool_or(x.confirmed_at IS NOT NULL AND x.confirmed_at >= m.met_at AND x.confirmed_at < m.met_at + p.follow_window) IS TRUE AS collaboration_confirmed,
            bool_or(x.both_confirmed AND x.confirmed_at IS NULL) IS TRUE AS collaboration_confirmed_time_unknown,
-           bool_or((SELECT count(*) FROM public.hpoe_meeting_origin o WHERE o.collaboration_id = h.id AND o.led_to) = 2) IS TRUE AS both_say_meeting_led
+           bool_or((SELECT count(*) FROM public.hpoe_meeting_origin o WHERE o.collaboration_id = h.id AND o.led_to AND o.event_id = m.event_id) = 2) IS TRUE AS both_say_meeting_led
     FROM params p, public.community ca, public.community cb,
          public.hpoe_collaboration h,
          LATERAL (SELECT (to_jsonb(h)->>'jointly_confirmed_at')::timestamptz AS confirmed_at,

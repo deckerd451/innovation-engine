@@ -624,6 +624,9 @@ HMO_R="$ROOT/supabase/sql/rollback/20261210c_hpoe_meeting_origin_rollback.sql"
 for f in scripts/tests/fixtures/supabase-minimal-bootstrap.sql scripts/tests/hpoe-collaboration-bootstrap.sql supabase/sql/migrations/20261128_hpoe_collaboration.sql scripts/tests/hpoe-meeting-origin-seed.sql; do
   "${PSQL[@]}" -d ie_hmo -f "$ROOT/$f" >/dev/null
 done
+# People you met's rule, exactly as 20261210 defines it.
+sed -n '/^CREATE OR REPLACE FUNCTION public.nearify_encounter_visible/,/^\$function\$;/p' "$ROOT/supabase/sql/migrations/20261210_nearify_encounter_rules.sql" | "${PSQL[@]}" -d ie_hmo -f - >/dev/null
+[ "$("${PSQL[@]}" -d ie_hmo -At -c "SELECT md5(pg_get_functiondef('public.nearify_encounter_visible(uuid,uuid)'::regprocedure))")" = "81004059d506f7152e1374c1db523c3b" ] || { echo "   FAIL: nearify_encounter_visible differs from production"; exit 1; }
 hmo_catalog() { "${PSQL[@]}" -d ie_hmo -At -c "SELECT 'fn ' || coalesce(string_agg(proname || ':' || md5(pg_get_functiondef(oid)), ',' ORDER BY proname), '') FROM pg_proc WHERE pronamespace = 'public'::regnamespace UNION ALL SELECT 'tables ' || string_agg(tablename, ',' ORDER BY tablename) FROM pg_tables WHERE schemaname = 'public' ORDER BY 1"; }
 if "${PSQL[@]}" -d ie_hmo -f "$ROOT/scripts/tests/hpoe-meeting-origin-db.sql" >/dev/null 2>&1; then echo "   FAIL: meeting-origin test passed before 20261210c"; exit 1; fi
 hmo_before="$(hmo_catalog)"
@@ -632,7 +635,7 @@ hmo_before="$(hmo_catalog)"
 out="$("${PSQL[@]}" -d ie_hmo -f "$ROOT/scripts/tests/hpoe-meeting-origin-db.sql" 2>&1)" || { echo "   FAIL: meeting-origin test"; echo "$out" | tail -3; exit 1; }
 "${PSQL[@]}" -d ie_hmo -f "$HMO_R" >/dev/null 2>&1 && "${PSQL[@]}" -d ie_hmo -f "$HMO_R" >/dev/null 2>&1 || { echo "   FAIL: rollback did not apply twice"; exit 1; }
 [ "$(hmo_catalog)" = "$hmo_before" ] || { echo "   FAIL: rollback did not restore the catalog"; exit 1; }
-echo "   ok (fails before; asked only after both confirm, when they met at an event beforehand and both share Nearify; answers private, changeable, only for questions asked; no direct access; choices and removals apply at once; cascades; exact rollback)"
+echo "   ok (fails before; asked only after both confirm, when they met at an event beforehand, under People you met's rule (production's helper, byte for byte); answers private and tied to the event asked about, changeable, only for questions asked; no direct access; choices and removals apply at once; cascades; exact rollback)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"

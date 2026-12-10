@@ -13,7 +13,7 @@ CREATE TABLE public.nearify_event_presence (community_id uuid, nearify_event_id 
 CREATE TABLE public.interaction_edges (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), from_user_id uuid, to_user_id uuid, status text, type text, created_at timestamptz, meta jsonb);
 CREATE TABLE public.connections (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), from_user_id uuid, to_user_id uuid, status text, created_at timestamptz);
 CREATE TABLE public.hpoe_collaboration (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), initiator uuid, invitee uuid, phase text, initiator_confirmed boolean, invitee_confirmed boolean, created_at timestamptz);
-CREATE TABLE public.hpoe_meeting_origin (collaboration_id uuid, user_id uuid, led_to boolean);
+CREATE TABLE public.hpoe_meeting_origin (collaboration_id uuid, user_id uuid, event_id text, led_to boolean);
 INSERT INTO public.community (id, user_id, name, email)
 SELECT ('c0000000-0000-4000-8000-00000000000' || n)::uuid, ('a0000000-0000-4000-8000-00000000000' || n)::uuid, 'Member ' || n, 'm' || n || '@example.org'
 FROM generate_series(1, 6) n;
@@ -38,10 +38,12 @@ INSERT INTO public.hpoe_collaboration (initiator, invitee, phase, initiator_conf
   ('a0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'started', true, true, '2026-11-10 12:00+00'),
   ('a0000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000005', 'started', true, false, '2026-11-12 12:00+00');
 UPDATE public.nearify_event_presence SET status = 'left' WHERE community_id = 'c0000000-0000-4000-8000-000000000006' AND nearify_event_id = 'ev-show';
--- "Did meeting at Show & Tell lead to this?": m1 and m2 both say yes; m4 says yes, m5 no.
-INSERT INTO public.hpoe_meeting_origin (collaboration_id, user_id, led_to)
-SELECT h.id, u.uid, true FROM public.hpoe_collaboration h, (VALUES ('a0000000-0000-4000-8000-000000000001'::uuid), ('a0000000-0000-4000-8000-000000000002'::uuid)) u(uid)
+-- "Did meeting at Show & Tell lead to this?": m1 and m2 both say yes about
+-- Show & Tell; m4 and m5 both say yes, but about another event, so Show &
+-- Tell gets no credit for it.
+INSERT INTO public.hpoe_meeting_origin (collaboration_id, user_id, event_id, led_to)
+SELECT h.id, u.uid, 'ev-show', true FROM public.hpoe_collaboration h, (VALUES ('a0000000-0000-4000-8000-000000000001'::uuid), ('a0000000-0000-4000-8000-000000000002'::uuid)) u(uid)
 WHERE h.initiator = 'a0000000-0000-4000-8000-000000000002';
-INSERT INTO public.hpoe_meeting_origin (collaboration_id, user_id, led_to)
-SELECT h.id, u.uid, u.yes FROM public.hpoe_collaboration h, (VALUES ('a0000000-0000-4000-8000-000000000004'::uuid, true), ('a0000000-0000-4000-8000-000000000005'::uuid, false)) u(uid, yes)
+INSERT INTO public.hpoe_meeting_origin (collaboration_id, user_id, event_id, led_to)
+SELECT h.id, u.uid, 'ev-other', true FROM public.hpoe_collaboration h, (VALUES ('a0000000-0000-4000-8000-000000000004'::uuid), ('a0000000-0000-4000-8000-000000000005'::uuid)) u(uid)
 WHERE h.initiator = 'a0000000-0000-4000-8000-000000000004';

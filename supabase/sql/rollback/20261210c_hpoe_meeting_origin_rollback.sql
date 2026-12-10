@@ -4,5 +4,6 @@
 BEGIN;
 DROP FUNCTION IF EXISTS public.hpoe_answer_meeting_origin(uuid, uuid, boolean);
 DROP FUNCTION IF EXISTS public.hpoe_meeting_origin(uuid);
+DROP FUNCTION IF EXISTS public.hpoe_meeting_origin_questions(uuid);
 DROP TABLE IF EXISTS public.hpoe_meeting_origin;
 COMMIT;
