@@ -584,7 +584,7 @@ try {
     check(/Nothing in your words points to a particular kind of help yet/.test(o.text) && !/Organizing and coordinating|Outreach and bringing people in/.test(o.text.split('Add another kind of help')[0]),
       `${name}: an unrelated idea gets no roles made up to fill a quota`, o.text.slice(0, 500));
     o = await toWays();
-    check(/Nothing here does this yet/i.test(o.text) && /Start it as a project/.test(o.text) && /No member you can see lists what this needs yet/.test(o.text) && !(await evaluate(`document.querySelectorAll('.dsc-overlay .dsc-person').length`)) && o.approaches.length === 1 && /Start/.test(o.approaches[0]),
+    check(/No project does this yet/i.test(o.text) && /Start it as a project/.test(o.text) && /No member you can see lists what this needs yet/.test(o.text) && !(await evaluate(`document.querySelectorAll('.dsc-overlay .dsc-person').length`)) && o.approaches.length === 1 && /Start/.test(o.approaches[0]),
       `${name}: with nothing real it says so and invents nothing`, JSON.stringify(o.approaches));
     await click('.dsc-approach');
     await waitFor(`document.querySelector('.dsc-overlay .dsc-card')`, 'first move', 5000);

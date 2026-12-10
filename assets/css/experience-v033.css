@@ -487,3 +487,9 @@ html.xp-v033 [data-xp-duplicate] { display: none !important; }
 html.xp-v033 .dsc-overlay .dsc-heard { margin: 0 0 18px; color: var(--xp-muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 html.xp-v033 .dsc-overlay .dsc-heard > span { color: var(--xp-ink); }
 html.xp-v033 .dsc-overlay .dsc-panel:has(:is(.xp-said, .dsc-quote)) .dsc-heard-quote { display: none; }
+
+/* Discover's start screen (2026-12-10): link buttons (the hackathon
+   galleries) centre their text like real buttons; the last proposal pick
+   drops its rule, since "More ways in" draws one right after it. */
+html.xp-v033 .dsc-a.dsc-secondary { display: inline-flex; align-items: center; justify-content: center; }
+html.xp-v033 .dsc-start .dsc-picks > li:last-child .dsc-pick { border-bottom: 0; }
