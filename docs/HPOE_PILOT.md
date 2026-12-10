@@ -126,3 +126,23 @@ Apply the migration only in a reviewed rollout after the transfer and follow-on 
 **Status (2026-12-09).** The migration was applied to production on 2026-12-08, after the transfer and follow-on migrations. A stability audit wrongly reported that the shared-plan panel was failing for pilot members; in fact `HPOESharedDiscovery` is unset, so no client calls these functions. The owner chose to keep it applied rather than roll it back. Production state: `hpoe_discovery_input` has row-level security on, no grants to `anon` or `authenticated`, and 0 rows; `hpoe_change_discovery_input` and `hpoe_get_discovery_input` are executable by `authenticated` only; the two validators by neither; all four function bodies match the repository after collapsing whitespace. The feature flag stays off until designated-account validation, as above.
 
 The gated Home panel uses `HPOESharedDiscovery`. It recomputes a single open plan after a plan change, on a local profile event or when the tab regains focus. Reads on repeated events are throttled. Other participants’ changes are checked on the next foreground refresh. There are no background jobs, invitations or external model calls. The planner reports a possible sequence, missing prerequisites and an achievable first action. Both members must approve any availability assertions before those assertions can satisfy a prerequisite.
+
+## Open release (2026-12-10)
+
+**Owner decision (2026-12-10):** HPOE opens beyond the 3-account pilot to every member with an account. Members still opt in themselves under **You → Your work → Collaboration settings**, and can invite only accepted connections who have also opted in.
+
+**Release policy,** approved by the owner for the wider audience. These are the current rules:
+- **Retention:** records are kept until either participant removes the collaboration, or leaves HPOE, which deletes their records.
+- **Declines:** a decline suppresses repeat suggestions for that pair.
+- **Abuse:** the owner removes anyone misusing HPOE from the audience.
+- **AI limits:** Gemini stays at 4 requests per person and 20 per day in total.
+- **Research:** stays off.
+
+**Migration `20261210b_hpoe_open_audience.sql`:**
+- Adds `hpoe_audience.added_by` (`operator` or `open_release`) and keeps the pilot rows as `operator`.
+- Adds every account that has a community profile.
+- Adds a trigger so a new or newly claimed profile joins the audience automatically.
+
+The backfill runs only on the first application, and the trigger fires only when a profile first gets an account. So `DELETE FROM public.hpoe_audience WHERE user_id = '<uuid>'` removes someone for good. The rollback removes only `open_release` rows, the trigger and the column. Removed members keep their records and can still withdraw.
+
+**Scope:** the collaboration templates are unchanged (garden, workshop, resource guide). Reusable outcomes stay on. Outcome transfer, structured discovery and shared discovery stay off.

@@ -585,6 +585,38 @@ case "$eo_json" in *ev-show*|*ev-tiny*|*c0000000*|*a0000000*|*example.org*|*Memb
 eo_json="$("${EO[@]}" -At -f "$ROOT/supabase/sql/reports/nearify_event_outcomes.sql")"
 eo_check "confirmation placed by its own time" "(j->'events'->1->>'collaborations_invited')::int = 2 AND (j->'events'->1->>'collaborations_confirmed')::int = 1 AND (j->'events'->1->>'collaborations_confirmed_time_unknown')::int = 0"
 echo "   ok (RSVPs kept apart from meeting, pairs counted once, prior connections separated, 30-day window, confirmations placed by their own time or reported as unknown, small events suppressed, no ids or names, read-only)"
+echo "HPOE open audience (20261210b)"
+HOA_M="$ROOT/supabase/sql/migrations/20261210b_hpoe_open_audience.sql"
+HOA_R="$ROOT/supabase/sql/rollback/20261210b_hpoe_open_audience_rollback.sql"
+hoa_fresh() {
+  "${PSQL[@]}" -d postgres -c "DROP DATABASE IF EXISTS $1" >/dev/null 2>&1
+  "${PSQL[@]}" -d postgres -c "CREATE DATABASE $1" >/dev/null
+  for f in scripts/tests/fixtures/supabase-minimal-bootstrap.sql scripts/tests/hpoe-collaboration-bootstrap.sql supabase/sql/migrations/20261128_hpoe_collaboration.sql scripts/tests/hpoe-open-audience-seed.sql; do
+    "${PSQL[@]}" -d "$1" -f "$ROOT/$f" >/dev/null
+  done
+}
+hoa_catalog() { "${PSQL[@]}" -d "$1" -At -c "SELECT 'col ' || string_agg(column_name, ',' ORDER BY ordinal_position) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'hpoe_audience' UNION ALL SELECT 'trg ' || coalesce(string_agg(tgname, ',' ORDER BY tgname), '') FROM pg_trigger WHERE tgrelid = 'public.community'::regclass AND NOT tgisinternal UNION ALL SELECT 'fn ' || coalesce(string_agg(proname, ',' ORDER BY proname), '') FROM pg_proc WHERE pronamespace = 'public'::regnamespace UNION ALL SELECT 'rows ' || string_agg(user_id::text, ',' ORDER BY user_id) FROM public.hpoe_audience ORDER BY 1"; }
+hoa_fresh ie_hoa
+if "${PSQL[@]}" -d ie_hoa -f "$ROOT/scripts/tests/hpoe-open-audience-db.sql" >/dev/null 2>&1; then echo "   FAIL: open-audience test passed before 20261210b"; exit 1; fi
+hoa_before="$(hoa_catalog ie_hoa)"
+"${PSQL[@]}" -d ie_hoa -f "$HOA_M" >/dev/null 2>&1 || { echo "   FAIL: 20261210b did not apply"; exit 1; }
+"${PSQL[@]}" -d ie_hoa -f "$HOA_M" >/dev/null 2>&1 || { echo "   FAIL: 20261210b did not re-apply"; exit 1; }
+out="$("${PSQL[@]}" -d ie_hoa -f "$ROOT/scripts/tests/hpoe-open-audience-db.sql" 2>&1)" || { echo "   FAIL: open-audience test"; echo "$out" | tail -3; exit 1; }
+# A removal survives re-applying the migration (no second backfill).
+"${PSQL[@]}" -d ie_hoa -c "DELETE FROM public.hpoe_audience WHERE user_id = '00000000-0000-4000-8000-000000000004'" >/dev/null
+"${PSQL[@]}" -d ie_hoa -f "$HOA_M" >/dev/null 2>&1 || { echo "   FAIL: 20261210b did not re-apply after a removal"; exit 1; }
+[ "$("${PSQL[@]}" -d ie_hoa -At -c "SELECT count(*) FROM public.hpoe_audience WHERE user_id = '00000000-0000-4000-8000-000000000004'")" = "0" ] || { echo "   FAIL: re-applying re-added a removed member"; exit 1; }
+# Rollback: only the release's rows go; the pilot row and the original shape come back.
+"${PSQL[@]}" -d ie_hoa -f "$HOA_R" >/dev/null 2>&1 || { echo "   FAIL: rollback did not apply"; exit 1; }
+"${PSQL[@]}" -d ie_hoa -f "$HOA_R" >/dev/null 2>&1 || { echo "   FAIL: rollback did not re-apply"; exit 1; }
+[ "$(hoa_catalog ie_hoa)" = "$hoa_before" ] || { echo "   FAIL: rollback did not restore the audience"; diff <(echo "$hoa_before") <(hoa_catalog ie_hoa); exit 1; }
+# Guard: an audience table of another shape stops the migration, changing nothing.
+hoa_fresh ie_hoa_guard
+"${PSQL[@]}" -d ie_hoa_guard -c "ALTER TABLE public.hpoe_audience ADD COLUMN note text" >/dev/null
+hoa_guard_before="$(hoa_catalog ie_hoa_guard)"
+if "${PSQL[@]}" -d ie_hoa_guard -f "$HOA_M" >/dev/null 2>&1; then echo "   FAIL: 20261210b applied over an unreviewed audience table"; exit 1; fi
+[ "$(hoa_catalog ie_hoa_guard)" = "$hoa_guard_before" ] || { echo "   FAIL: 20261210b changed something when it stopped"; exit 1; }
+echo "   ok (fails before; pilot kept as operator; accounts with profiles added, new and claimed ones too; removals stick, also across re-apply; opt-in stays the member's own; guarded; rollback removes only the release's rows)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"
