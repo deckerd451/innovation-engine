@@ -498,6 +498,32 @@ ne_before="$(ne_catalog ie_ne)"
 "${PSQL[@]}" -d ie_ne -f "$NEM" >/dev/null 2>&1
 "${PSQL[@]}" -d ie_ne -f "$NEM" >/dev/null 2>&1 || { echo "   FAIL: 20261210 did not re-apply"; exit 1; }
 out="$("${PSQL[@]}" -d ie_ne -f "$NET" 2>&1)" || { echo "   FAIL: encounter test after 20261210"; echo "$out" | tail -3; exit 1; }
+# Race: Bo blocks the encounter while Ann's Connect is in flight, and Bo had
+# already asked Ann. The block must stand and nothing is accepted.
+ne_race() { # database -> "edge_status connection_status"
+  "${PSQL[@]}" -d "$1" -c "
+    INSERT INTO community (id, user_id, name) VALUES
+      ('c0000000-0000-4000-8000-0000000000f1', 'a0000000-0000-4000-8000-0000000000f1', 'Ann Race'),
+      ('c0000000-0000-4000-8000-0000000000f2', 'a0000000-0000-4000-8000-0000000000f2', 'Bo Race');
+    INSERT INTO community_experience_authorizations (community_id, experience, status, share_presence, use_context, discoverable) VALUES
+      ('c0000000-0000-4000-8000-0000000000f1', 'nearify', 'authorized', true, true, true),
+      ('c0000000-0000-4000-8000-0000000000f2', 'nearify', 'authorized', true, true, true);
+    INSERT INTO interaction_edges (id, from_user_id, to_user_id, status, type) VALUES
+      ('e0000000-0000-4000-8000-0000000000f1', 'c0000000-0000-4000-8000-0000000000f1', 'c0000000-0000-4000-8000-0000000000f2', 'suggested', 'qr_confirmed');
+    INSERT INTO connections (from_user_id, to_user_id, status) VALUES
+      ('c0000000-0000-4000-8000-0000000000f2', 'c0000000-0000-4000-8000-0000000000f1', 'pending');" >/dev/null
+  "${PSQL[@]}" -d "$1" -c "BEGIN; SET LOCAL request.jwt.claim.sub = 'a0000000-0000-4000-8000-0000000000f2'; SET LOCAL ROLE authenticated;
+    SELECT public.dismiss_interaction_edge('e0000000-0000-4000-8000-0000000000f1', 'blocked'); SELECT pg_sleep(2); COMMIT;" >/dev/null 2>&1 &
+  local bo=$!
+  sleep 0.7
+  "${PSQL[@]}" -d "$1" -c "BEGIN; SET LOCAL request.jwt.claim.sub = 'a0000000-0000-4000-8000-0000000000f1'; SET LOCAL ROLE authenticated;
+    SELECT public.promote_edge_to_connection('e0000000-0000-4000-8000-0000000000f1'); COMMIT;" >/dev/null 2>&1
+  wait "$bo"
+  "${PSQL[@]}" -d "$1" -At -c "SELECT (SELECT status FROM interaction_edges WHERE id = 'e0000000-0000-4000-8000-0000000000f1') || ' ' || (SELECT status FROM connections WHERE from_user_id = 'c0000000-0000-4000-8000-0000000000f2' AND to_user_id = 'c0000000-0000-4000-8000-0000000000f1')"
+}
+ne_fresh ie_ne_race
+"${PSQL[@]}" -d ie_ne_race -f "$NEM" >/dev/null 2>&1
+[ "$(ne_race ie_ne_race)" = "blocked pending" ] || { echo "   FAIL: a Connect in flight overwrote a block "; exit 1; }
 # Each rule is load-bearing: undo one, the test fails.
 WORKDIR_NE="$(mktemp -d)"
 ne_sabotage() { # label, sed expression applied to the migration
@@ -515,6 +541,11 @@ ne_sabotage "promotion ignores the rule" "s/IF NOT public.nearify_encounter_visi
 ne_sabotage "strangers can dismiss" "s/IF NOT FOUND OR v_me NOT IN (v_edge.from_user_id, v_edge.to_user_id) THEN\$/IF NOT FOUND THEN/"
 ne_sabotage "members keep proximity inference" "/^REVOKE EXECUTE ON FUNCTION public.infer_ble_edges/d"
 ne_sabotage "pings resolve by email" "s/v_comm_id uuid := public.authz_current_member_id();/v_comm_id uuid := (SELECT id FROM public.community WHERE email = (current_setting('request.jwt.claims', true)::jsonb ->> 'email') LIMIT 1);/"
+# The race is caught too: without the lock and the suggested-only update, the block is overwritten.
+ne_fresh ie_ne_race_sab
+sed -e 's/WHERE id = p_edge_id FOR UPDATE;/WHERE id = p_edge_id;/' -e "s/WHERE id = p_edge_id AND status = 'suggested';/WHERE id = p_edge_id AND status <> 'accepted';/" "$NEM" > "$WORKDIR_NE/race.sql"
+"${PSQL[@]}" -d ie_ne_race_sab -f "$WORKDIR_NE/race.sql" >/dev/null 2>&1 || { echo "   FAIL: race sabotage did not apply"; exit 1; }
+[ "$(ne_race ie_ne_race_sab)" != "blocked pending" ] || { echo "   FAIL: the race test does not detect an overwritten block"; exit 1; }
 "${PSQL[@]}" -d ie_ne -f "$NER" >/dev/null 2>&1
 "${PSQL[@]}" -d ie_ne -f "$NER" >/dev/null 2>&1 || { echo "   FAIL: rollback did not re-apply"; exit 1; }
 [ "$(ne_catalog ie_ne)" = "$ne_before" ] || { echo "   FAIL: rollback did not restore the catalog"; diff <(echo "$ne_before") <(ne_catalog ie_ne) | head; exit 1; }
@@ -530,7 +561,7 @@ ne_fresh ie_ne_guard2
 ne_guard_before="$(ne_catalog ie_ne_guard2)"
 if "${PSQL[@]}" -d ie_ne_guard2 -f "$NEM" >/dev/null 2>&1; then echo "   FAIL: 20261210 applied over unreviewed policies"; exit 1; fi
 [ "$(ne_catalog ie_ne_guard2)" = "$ne_guard_before" ] || { echo "   FAIL: 20261210 changed something when it stopped on policies"; exit 1; }
-echo "   ok (fixture byte-identical to production, production defects reproduced, fails before, idempotent, eight sabotages caught, guarded on functions and policies, rollback byte-exact)"
+echo "   ok (fixture byte-identical to production, production defects reproduced, fails before, idempotent, a block wins a concurrent Connect, nine sabotages caught, guarded on functions and policies, rollback byte-exact)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"

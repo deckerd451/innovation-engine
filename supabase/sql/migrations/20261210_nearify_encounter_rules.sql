@@ -25,7 +25,9 @@
 --   2. Dismissing (ignored / blocked) goes through dismiss_interaction_edge.
 --      Either participant may always dismiss; blocked is final.
 --   3. promote_edge_to_connection refuses an encounter the member cannot see,
---      with the same "Edge not found" answer. Otherwise production's text.
+--      with the same "Edge not found" answer, locks the encounter before
+--      checking its status, and only ever accepts a suggested one, so a
+--      concurrent block always wins. Otherwise production's text.
 --   4. infer_ble_edges is no longer executable by members (service_role
 --      keeps it). Its body is unchanged. Restoring it waits for a consent
 --      mechanism for proximity inference.
@@ -71,7 +73,7 @@ BEGIN
     RAISE EXCEPTION 'upsert_presence_ping is not the reviewed definition (md5 %); not applying', v_md5;
   END IF;
   v_md5 := md5(pg_get_functiondef('public.promote_edge_to_connection(uuid)'::regprocedure));
-  IF v_md5 NOT IN ('8997407401c869ff89bd6a00804c19fe', '4e03b3ef906ded29cb93ef89d630b3a2') THEN
+  IF v_md5 NOT IN ('8997407401c869ff89bd6a00804c19fe', 'be86402814d0cadf5428485ec8c0db97') THEN
     RAISE EXCEPTION 'promote_edge_to_connection is not the reviewed definition (md5 %); not applying', v_md5;
   END IF;
 
@@ -191,7 +193,10 @@ BEGIN
     RAISE EXCEPTION 'Sign in to connect' USING ERRCODE = '42501';
   END IF;
 
-  SELECT * INTO v_edge FROM interaction_edges WHERE id = p_edge_id;
+  -- Lock the encounter before reading its status and hold it to commit, so a
+  -- concurrent dismiss_interaction_edge either lands first (and is seen
+  -- below) or waits for this promotion: a block is never overwritten (20261210).
+  SELECT * INTO v_edge FROM interaction_edges WHERE id = p_edge_id FOR UPDATE;
   IF NOT FOUND OR v_me NOT IN (v_edge.from_user_id, v_edge.to_user_id) THEN
     -- Same answer for "no such edge" and "not your edge": edge ids are not
     -- authorization and must not be probeable.
@@ -228,14 +233,14 @@ BEGIN
   END IF;
 
   IF v_conn.status = 'accepted' THEN
-    UPDATE interaction_edges SET status = 'accepted' WHERE id = p_edge_id AND status <> 'accepted';
+    UPDATE interaction_edges SET status = 'accepted' WHERE id = p_edge_id AND status = 'suggested';
     RETURN jsonb_build_object('success', true, 'status', 'accepted', 'already_promoted', true, 'connection_id', v_conn.id, 'connection_created', false);
   END IF;
 
   IF v_conn.status = 'pending' AND v_conn.to_user_id = v_me THEN
     -- The other member already asked; this member is the recipient agreeing.
     UPDATE connections SET status = 'accepted' WHERE id = v_conn.id AND status = 'pending';
-    UPDATE interaction_edges SET status = 'accepted' WHERE id = p_edge_id AND status <> 'accepted';
+    UPDATE interaction_edges SET status = 'accepted' WHERE id = p_edge_id AND status = 'suggested';
     RETURN jsonb_build_object('success', true, 'status', 'accepted', 'connection_id', v_conn.id, 'connection_created', false);
   END IF;
 
