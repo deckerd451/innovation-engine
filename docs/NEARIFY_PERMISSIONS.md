@@ -49,3 +49,15 @@ Since migration `20261207d`, linking Nearify and sharing between the two product
 ## Event follow-through report
 
 `supabase/sql/reports/nearify_event_outcomes.sql` is a read-only report run in the SQL editor. No grants and no UI. Per event it counts RSVPs still held (a commitment, not attendance: the data keeps no record of who actually checked in), members who met anyone, pairs who met, pairs already connected, new requests and new connections within 30 days, HPOE invitations within 30 days, and joint confirmations within 30 days by their own time (`jointly_confirmed_at`, from 20261205). Confirmations without a time are reported as timing unknown. Events where fewer than 5 members met anyone show no counts. A request or collaboration after meeting is a sequence, not proof the meeting caused it.
+
+## "Did meeting at <event> lead to this?" (HPOE, 20261210c)
+
+Once both members of an HPOE collaboration confirm their first action, each is asked privately: "You two met at Show & Tell. Did meeting there lead to this collaboration?" They answer Yes or No.
+
+- **When it's asked** (decided by the server):
+  - they met at an identified Nearify event before the collaboration was created, and the encounter isn't blocked;
+  - the encounter passes People you met's rule for the person being asked (`nearify_encounter_visible`): they share their Nearify activity, and the other person is authorized and discoverable;
+  - both are in the HPOE audience.
+- **Privacy:** each answer is private to the member who gave it and can be changed. It's never shown to the other person or used to rank anyone.
+- **Lifecycle:** removing the collaboration deletes the answers. Disconnecting Nearify or leaving the audience withdraws the question.
+- **Event report:** `collaborations_both_say_meeting_led` counts collaborations where both people said yes about that event; each answer stores the event it was about. It's the only count in the report that speaks to cause, and it's the pair's own report.

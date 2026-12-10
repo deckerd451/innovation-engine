@@ -120,6 +120,19 @@ try {
           return {};
         }
         if (args.p_actor !== window.__test.actor) return {error:Error('Wrong account')};
+        // "Did meeting at <event> lead to this?": asked only for a jointly
+        // confirmed collaboration whose pair met at an event (server rule).
+        if (name === 'hpoe_meeting_origin') {
+          window.__test.originAnswers = window.__test.originAnswers || {};
+          return {data: window.__test.metAt && invite?.confirmed.size === 2 ? [{
+            collaboration_id: invite.id, event_name: 'Show & Tell',
+            own_answer: window.__test.originAnswers[args.p_actor] ?? null }] : []};
+        }
+        if (name === 'hpoe_answer_meeting_origin') {
+          if (Object.keys(args).sort().join() !== 'p_actor,p_id,p_led_to' || args.p_id !== invite?.id || typeof args.p_led_to !== 'boolean') return {error:Error('Unexpected answer payload')};
+          window.__test.originAnswers[args.p_actor] = args.p_led_to;
+          return {data: true};
+        }
         if (name === 'hpoe_status') return {data:[{
           eligible:args.p_actor!=='c',enrolled:opted.has(args.p_actor),
           pending:args.p_actor==='b' && invite?.phase==='invited'
@@ -296,6 +309,26 @@ try {
     await waitText('Confirm we completed the first action');
     await click('Confirm we completed the first action');
     await waitText('Both members confirmed the first action');
+    await waitText('If you have a sketch');
+    // Not met at an event: no question.
+    assert.equal(await run(`${panel}.textContent.includes('Did meeting there lead to this collaboration?')`), false);
+    // Met at Show & Tell before this began: each member is asked, privately.
+    await run(`window.__test.metAt=true;${panel}.open=false;true`);
+    await app.sleep(100);
+    await open();
+    await waitText('You two met at Show & Tell. Did meeting there lead to this collaboration? Only you see your answer.');
+    await click('Yes, it did');
+    await waitText('You said meeting at Show & Tell led to this.');
+    assert.equal(await run("window.__test.originAnswers.a"), true);
+    assert.equal(await run(`${panel}.textContent.includes('Did meeting there lead to this collaboration?')`), false, 'asked once');
+    await run(`window.__test.switch('b');true`);
+    await open();
+    await waitText('You two met at Show & Tell. Did meeting there lead to this collaboration?');
+    await click('No');
+    await waitText('You said meeting at Show & Tell didn’t lead to this.');
+    assert.equal(await run("window.__test.originAnswers.b"), false);
+    await run(`window.__test.metAt=false;window.__test.switch('a');true`);
+    await open();
     await waitText('If you have a sketch');
     await click('Draft the next step');
     await app.wait("document.querySelector('#enhanced-project-description')?.value.includes('ask the site contact')", 'editable follow-up draft');

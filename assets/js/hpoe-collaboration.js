@@ -414,7 +414,7 @@
       }
     }
 
-    function renderCase(row, outcome, canRecordOutcome) {
+    function renderCase(row, outcome, canRecordOutcome, origin) {
       const recipe = recipes[row.recipe];
       if (!recipe) return;
       const { incoming, jointly_confirmed: settled, own_confirmed: ownConfirmed } = row;
@@ -444,6 +444,19 @@
         if (eligible && row.phase === 'accepted') button('Record that we started', () => advance('start'));
         else if (eligible && row.phase === 'started' && !settled && !ownConfirmed) button('Confirm we completed the first action', () => advance('confirm'));
         else if (ownConfirmed) paragraph(settled ? 'Both members confirmed the first action.' : 'You confirmed the first action.');
+        // Asked once both confirmed, if they met at a Nearify event before
+        // this began (the server decides). Private to this member; it only
+        // records their own view of how the collaboration came about.
+        if (settled && origin) {
+          if (origin.own_answer === true || origin.own_answer === false) {
+            paragraph(origin.own_answer ? `You said meeting at ${origin.event_name} led to this.` : `You said meeting at ${origin.event_name} didn’t lead to this.`);
+          } else {
+            paragraph(`You two met at ${origin.event_name}. Did meeting there lead to this collaboration? Only you see your answer.`);
+            const answer = ledTo => write(client.rpc('hpoe_answer_meeting_origin', { p_actor: accountId, p_id: row.id, p_led_to: ledTo }));
+            button('Yes, it did', () => answer(true));
+            button('No', () => answer(false));
+          }
+        }
         if (settled && canRecordOutcome) renderOutcome(row, outcome);
         if (root.HPOEOutcomeTransfer === true) renderOutcomeTransfer(row, outcome);
         if (root.HPOESharedDiscovery === true && enrolled && root.HPOECompose?.compose) renderScopedDiscovery(row);
@@ -999,7 +1012,15 @@
         if (!current()) return;
         if (!result.error) outcomes = new Map(result.data.map(outcome => [outcome.collaboration_id, outcome]));
       }
-      for (const row of visibleRows) renderCase(row, outcomes?.get(row.id), Boolean(outcomes));
+      // "Did meeting at <event> lead to this?" for confirmed collaborations.
+      // Before 20261210c is applied the call fails and nothing is asked.
+      let origins;
+      if (confirmedIds.length) {
+        const result = await client.rpc('hpoe_meeting_origin', { p_actor: accountId });
+        if (!current()) return;
+        if (!result.error && Array.isArray(result.data)) origins = new Map(result.data.map(item => [item.collaboration_id, item]));
+      }
+      for (const row of visibleRows) renderCase(row, outcomes?.get(row.id), Boolean(outcomes), origins?.get(row.id));
       focusPending();
       if (offset || rows.length > pageSize) {
         const controls = document.createElement('div');

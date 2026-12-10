@@ -573,7 +573,7 @@ eo_json="$("${EO[@]}" -At -f "$ROOT/supabase/sql/reports/nearify_event_outcomes.
 eo_check() { # label, SQL boolean over j
   [ "$(printf '%s\n' "SELECT ($2) FROM (SELECT :'j'::jsonb AS j) s;" | "${EO[@]}" -At -v j="$eo_json" -f -)" = "t" ] || { echo "   FAIL: $1"; echo "   $eo_json"; exit 1; }
 }
-eo_check "Show & Tell counts (no confirmation time yet)" "j->'events'->1 = '{\"event\":\"Show & Tell\",\"date\":\"2026-11-01\",\"window_complete\":true,\"said_going\":5,\"members_who_met\":6,\"people_met\":4,\"already_connected\":1,\"new_requests\":2,\"new_connections\":1,\"collaborations_invited\":2,\"collaborations_confirmed\":0,\"collaborations_confirmed_time_unknown\":1}'::jsonb"
+eo_check "Show & Tell counts (no confirmation time yet)" "j->'events'->1 = '{\"event\":\"Show & Tell\",\"date\":\"2026-11-01\",\"window_complete\":true,\"said_going\":5,\"members_who_met\":6,\"people_met\":4,\"already_connected\":1,\"new_requests\":2,\"new_connections\":1,\"collaborations_invited\":2,\"collaborations_confirmed\":0,\"collaborations_confirmed_time_unknown\":1,\"collaborations_both_say_meeting_led\":1}'::jsonb"
 eo_check "a small event is suppressed" "j->'events'->0 = '{\"event\":\"Tiny meetup\",\"date\":\"2026-12-05\",\"suppressed\":\"fewer than 5 members met anyone\"}'::jsonb"
 eo_check "newest event first, two events" "jsonb_array_length(j->'events') = 2"
 eo_check "labelled as follow-through, 30-day window" "j->>'measurement_kind' = 'event_follow_through' AND (j->>'follow_window_days')::int = 30 AND (j->>'min_cohort')::int = 5"
@@ -617,6 +617,25 @@ hoa_guard_before="$(hoa_catalog ie_hoa_guard)"
 if "${PSQL[@]}" -d ie_hoa_guard -f "$HOA_M" >/dev/null 2>&1; then echo "   FAIL: 20261210b applied over an unreviewed audience table"; exit 1; fi
 [ "$(hoa_catalog ie_hoa_guard)" = "$hoa_guard_before" ] || { echo "   FAIL: 20261210b changed something when it stopped"; exit 1; }
 echo "   ok (fails before; pilot kept as operator; accounts with profiles added, new and claimed ones too; removals stick, also across re-apply; opt-in stays the member's own; guarded; rollback removes only the release's rows)"
+echo "HPOE meeting origin question (20261210c)"
+HMO_M="$ROOT/supabase/sql/migrations/20261210c_hpoe_meeting_origin.sql"
+HMO_R="$ROOT/supabase/sql/rollback/20261210c_hpoe_meeting_origin_rollback.sql"
+"${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_hmo" >/dev/null
+for f in scripts/tests/fixtures/supabase-minimal-bootstrap.sql scripts/tests/hpoe-collaboration-bootstrap.sql supabase/sql/migrations/20261128_hpoe_collaboration.sql scripts/tests/hpoe-meeting-origin-seed.sql; do
+  "${PSQL[@]}" -d ie_hmo -f "$ROOT/$f" >/dev/null
+done
+# People you met's rule, exactly as 20261210 defines it.
+sed -n '/^CREATE OR REPLACE FUNCTION public.nearify_encounter_visible/,/^\$function\$;/p' "$ROOT/supabase/sql/migrations/20261210_nearify_encounter_rules.sql" | "${PSQL[@]}" -d ie_hmo -f - >/dev/null
+[ "$("${PSQL[@]}" -d ie_hmo -At -c "SELECT md5(pg_get_functiondef('public.nearify_encounter_visible(uuid,uuid)'::regprocedure))")" = "81004059d506f7152e1374c1db523c3b" ] || { echo "   FAIL: nearify_encounter_visible differs from production"; exit 1; }
+hmo_catalog() { "${PSQL[@]}" -d ie_hmo -At -c "SELECT 'fn ' || coalesce(string_agg(proname || ':' || md5(pg_get_functiondef(oid)), ',' ORDER BY proname), '') FROM pg_proc WHERE pronamespace = 'public'::regnamespace UNION ALL SELECT 'tables ' || string_agg(tablename, ',' ORDER BY tablename) FROM pg_tables WHERE schemaname = 'public' ORDER BY 1"; }
+if "${PSQL[@]}" -d ie_hmo -f "$ROOT/scripts/tests/hpoe-meeting-origin-db.sql" >/dev/null 2>&1; then echo "   FAIL: meeting-origin test passed before 20261210c"; exit 1; fi
+hmo_before="$(hmo_catalog)"
+"${PSQL[@]}" -d ie_hmo -f "$HMO_M" >/dev/null 2>&1 || { echo "   FAIL: 20261210c did not apply"; exit 1; }
+"${PSQL[@]}" -d ie_hmo -f "$HMO_M" >/dev/null 2>&1 || { echo "   FAIL: 20261210c did not re-apply"; exit 1; }
+out="$("${PSQL[@]}" -d ie_hmo -f "$ROOT/scripts/tests/hpoe-meeting-origin-db.sql" 2>&1)" || { echo "   FAIL: meeting-origin test"; echo "$out" | tail -3; exit 1; }
+"${PSQL[@]}" -d ie_hmo -f "$HMO_R" >/dev/null 2>&1 && "${PSQL[@]}" -d ie_hmo -f "$HMO_R" >/dev/null 2>&1 || { echo "   FAIL: rollback did not apply twice"; exit 1; }
+[ "$(hmo_catalog)" = "$hmo_before" ] || { echo "   FAIL: rollback did not restore the catalog"; exit 1; }
+echo "   ok (fails before; asked only after both confirm, when they met at an event beforehand, under People you met's rule (production's helper, byte for byte); answers private and tied to the event asked about, changeable, only for questions asked; no direct access; choices and removals apply at once; cascades; exact rollback)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"
