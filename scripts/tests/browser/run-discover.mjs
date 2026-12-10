@@ -594,7 +594,7 @@ try {
     await evaluate(`window.AppNav.go('home'); true`);
     await sleep(300);
 
-    // Nothing real: it says so and offers only a first move, which opens the worksheet.
+    // Nothing real: it says so and offers only a first move, shown in Discover.
     o = await discover('quantum chromodynamics lattice');
     check(/Nothing in your words points to a particular kind of help yet/.test(o.text) && !/Organizing and coordinating|Outreach and bringing people in/.test(o.text.split('Add another kind of help')[0]),
       `${name}: an unrelated idea gets no roles made up to fill a quota`, o.text.slice(0, 500));
@@ -604,9 +604,11 @@ try {
     await click('.dsc-approach');
     await waitFor(`document.querySelector('.dsc-overlay .dsc-card')`, 'first move', 5000);
     await click('.dsc-card [data-dsc-act]', 'Start the first move');
-    await waitFor(`document.querySelector('.mta-overlay')`, 'task assistance', 5000);
-    check(!(await evaluate(`!!document.querySelector('.dsc-overlay')`)), `${name}: Start the first move opens the guided worksheet`);
-    await evaluate(`window.MobileTaskAssistance.close(); true`);
+    await waitFor(`document.querySelector('.dsc-overlay #dsc-title')?.textContent === 'Your first move'`, 'first move in Discover', 5000);
+    check(!(await evaluate(`!!document.querySelector('.mta-overlay')`)) && /Write two sentences on who this is for/.test(await evaluate(`document.querySelector('.dsc-overlay').innerText`)),
+      `${name}: Start the first move shows the first move in Discover (no separate worksheet)`);
+    await click('[data-dsc-close]');
+    await waitFor(`!document.querySelector('.dsc-overlay')`, 'Discover closed after the first move', 5000);
     await sleep(300);
 
     // Start it as a project, tapped for real: the Projects form must open on
@@ -1304,13 +1306,15 @@ try {
     check((await evaluate('window.__aiCalls.length')) === callsBefore + 1, `${name}: Charleston: one Gemini request for the whole flow`);
     const tasksBefore = await evaluate('(window.supabase.__db.project_tasks || []).length');
     await click('.dsc-card [data-dsc-act]', 'Start the first move');
-    await waitFor(`document.querySelector('.mta-overlay [data-ai-key="plan.s1"]')`, 'worksheet with the plan', 8000);
-    const sheet = await evaluate(`(() => { const v = k => document.querySelector('.mta-overlay [data-ai-key="' + k + '"]')?.value || ''; return { title: document.getElementById('mta-title')?.textContent, done: v('shape.done'), unknown: v('shape.unknown'), deadline: v('shape.deadline'), steps: [1,2,3,4,5].map(i => v('plan.s' + i)).filter(Boolean), generic: /What’s getting in the way|What is in the way/i.test(document.querySelector('.mta-overlay').innerText), note: /Gemini filled in a first draft/.test(document.querySelector('.mta-overlay').innerText) }; })()`);
-    check(sheet.title === 'Pick one public spot neighbors already pass through.' && sheet.done === 'Neighbors have met at one shared spot and want to do it again.' && sheet.unknown === 'Which nearby spot do neighbors already use and feel safe in?' && sheet.deadline === '' && sheet.steps.length === 4 && !sheet.generic && sheet.note,
-      `${name}: Charleston: the worksheet opens prefilled with what done looks like, the open question and 4 editable steps, no deadline`, JSON.stringify(sheet));
+    await waitFor(`document.querySelector('.dsc-overlay #dsc-title')?.textContent === 'Your first move'`, 'first move with the plan', 8000);
+    const sheet = await evaluate(`(() => { const o = document.querySelector('.dsc-overlay'); return { text: o.innerText, steps: [...o.querySelectorAll('.dsc-start-steps li')].map(li => li.textContent), tag: !!o.querySelector('.dsc-ai-tag'), worksheet: !!document.querySelector('.mta-overlay') }; })()`);
+    check(!sheet.worksheet && sheet.tag && sheet.steps.length === 4 && sheet.text.includes('Start with: Pick one public spot neighbors already pass through.') && !/For “Pick one public spot/.test(sheet.text)
+      && sheet.text.includes('Neighbors have met at one shared spot and want to do it again.') && sheet.text.includes('Which nearby spot do neighbors already use and feel safe in?') && !/deadline|due by/i.test(sheet.text),
+      `${name}: Charleston: the first move shows Gemini's plan in Discover, labelled: what done looks like, the open question and its 4 steps, no deadline`, JSON.stringify(sheet));
     check((await evaluate('window.__aiCalls.length')) === callsBefore + 1 && (await evaluate('(window.supabase.__db.project_tasks || []).length')) === tasksBefore,
       `${name}: Charleston: no extra Gemini request and nothing saved until the member chooses`);
-    await evaluate('window.MobileTaskAssistance.close(); true');
+    await click('[data-dsc-close]');
+    await waitFor(`!document.querySelector('.dsc-overlay')`, 'Discover closed after the plan', 5000);
     await sleep(300);
 
     // Every concept that shapes matching can be reviewed: one beyond the first
