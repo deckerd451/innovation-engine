@@ -470,7 +470,7 @@ try {
     await run(`${panel}.querySelector('details').open=true;true`);
     await click('Withdraw this outcome');
     await waitText('Propose for shared reuse');
-    await click('Leave collaboration pilot and delete my records');
+    await click('Leave collaborations and delete my records');
     await waitText('Opt in to collaboration');
     assert.equal(await run(`${panel}.textContent.includes('Plan a new idea')`), false);
     assert.equal(await run("localStorage.getItem('hpoe-starter:a')"), null, 'withdrawal clears the saved topic');

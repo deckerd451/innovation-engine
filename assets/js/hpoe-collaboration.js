@@ -1018,7 +1018,7 @@
       }
       if (!eligible) {
         paragraph('New collaboration actions are paused for this account.');
-        button('Leave collaboration pilot and delete my records', leave);
+        button('Leave collaborations and delete my records', leave);
         return;
       }
       if (root.HPOEStructuredDiscovery === true && enrolled && root.HPOECompose?.compose) {
@@ -1036,7 +1036,7 @@
           if (!current() || !eligible || !enrolled || !output.isConnected) return;
           output.replaceChildren();
           if (result.error) {
-            output.textContent = 'AI generation is unavailable or the pilot limit has been reached. Existing collaboration tools remain available.';
+            output.textContent = 'AI generation is unavailable or today’s limit has been reached. Existing collaboration tools remain available.';
             return;
           }
           const p = result.data?.proposal;
@@ -1056,7 +1056,7 @@
         content.append(output);
       }
 
-      button('Leave collaboration pilot and delete my records', leave);
+      button('Leave collaborations and delete my records', leave);
     }
 
     async function leave() {
