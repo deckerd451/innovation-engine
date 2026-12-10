@@ -488,6 +488,12 @@
       });
 
       if (error) {
+        // Members can't run proximity inference until there is consent for
+        // it (20261210); say so plainly instead of reporting a failure.
+        if (error.code === '42501') {
+          notifyInfo('Suggestions from Bluetooth proximity are turned off for now.');
+          return 0;
+        }
         console.error('❌ [BLE] Failed to generate suggestions:', error);
         notifyError('Failed to generate suggestions');
         return 0;
@@ -619,13 +625,15 @@
     if (!supabase) return false;
 
     try {
-      const { error } = await supabase
-        .from('interaction_edges')
-        .update({ status: 'ignored' })
-        .eq('id', edgeId);
+      // Encounter rows are read-only to members; dismissing goes through the
+      // server (20261210), which checks the member is a participant.
+      const { data, error } = await supabase.rpc('dismiss_interaction_edge', {
+        p_edge_id: edgeId,
+        p_status: 'ignored'
+      });
 
-      if (error) {
-        console.error('❌ [BLE] Failed to ignore suggestion:', error);
+      if (error || !data?.success) {
+        console.error('❌ [BLE] Failed to ignore suggestion:', error || data?.error);
         return false;
       }
 
@@ -645,10 +653,15 @@
     if (!supabase) return false;
 
     try {
-      await supabase
-        .from('interaction_edges')
-        .update({ status: 'blocked' })
-        .eq('id', edgeId);
+      const { data, error } = await supabase.rpc('dismiss_interaction_edge', {
+        p_edge_id: edgeId,
+        p_status: 'blocked'
+      });
+
+      if (error || !data?.success) {
+        console.error('❌ [BLE] Failed to block suggestion:', error || data?.error);
+        return false;
+      }
 
       console.log(`✅ [BLE] Blocked suggestion: ${edgeId}`);
       return true;
