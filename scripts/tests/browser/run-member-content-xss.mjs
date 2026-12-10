@@ -85,6 +85,8 @@ const harness = `<!doctype html>
   window.currentUserProfile = { id: '10000000-0000-4000-8000-0000000000ff', user_id: 'a0000000-0000-4000-8000-0000000000ff', name: 'Viewer' };
   window.bootstrapSession = { getAuthUser: async () => window.currentAuthUser };
   window.dsConfirm = async () => true;
+  // The connections panel asks before removing; a real confirm() would block the page.
+  window.confirm = () => false;
 </script>
 <script src="/assets/js/photo-privacy.js"></script>
 <script src="/assets/js/dashboard-actions.js"></script>
@@ -94,6 +96,7 @@ const harness = `<!doctype html>
   import * as connections from '/assets/js/connections.js';
   import '/assets/js/dashboardPane.js';
   import '/assets/js/daily-engagement.js';
+  import '/assets/js/connectionRequests.js';
   window.__modules = { initRealtimeCollaboration, initNodePanel, connections };
   window.__ready = true;
 </script>
@@ -277,6 +280,47 @@ try {
       })()`);
     },
     '.xp-notification');
+
+  // Last, because it adds connection rows the earlier surfaces don't expect.
+  // One hostile row is the received request, the sent request and the
+  // connection at once (the stub answers every query with it); the member's
+  // name, email, photo and the collaboration reason, prompt, schedule and
+  // outcome are all hostile.
+  await surface('Connections panel: See who (received, sent, connected)',
+    async () => {
+      await evaluate(`(() => {
+        const H = ${JSON.stringify(HOSTILE)};
+        window.__rows.community = [{ ...window.__rows.community[0], email: H }];
+        window.__rows.connections = [{ id: '40000000-0000-4000-8000-0000000000aa', from_user_id: '10000000-0000-4000-8000-0000000000aa', to_user_id: '10000000-0000-4000-8000-0000000000aa',
+          status: 'pending', created_at: '2026-12-01T00:00:00Z', context_type: 'collaboration_concierge', context_reason: H, context_prompt: H, context_status: 'completed', context_schedule: H, context_outcome: H }];
+        return true; })()`);
+      await waitFor(`typeof window.toggleConnectionsPanel === 'function' && !!document.getElementById('connection-requests-panel')`, 'connections panel');
+      await evaluate('window.toggleConnectionsPanel()');
+      await waitFor(`document.querySelectorAll('#connection-requests-panel .crp-item').length >= 3`, 'all three sections');
+    },
+    '#connection-requests-panel');
+
+  // The panel closes on Escape and when the member goes somewhere else, and
+  // its icon buttons have names.
+  {
+    const open = () => evaluate(`document.getElementById('connection-requests-panel').classList.contains('hidden') ? window.toggleConnectionsPanel().then(() => true) : true`);
+    const hidden = () => evaluate(`document.getElementById('connection-requests-panel').classList.contains('hidden')`);
+    await open();
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await sleep(200);
+    check(await hidden(), 'Connections panel: Escape closes it');
+    await open();
+    await evaluate(`window.dispatchEvent(new CustomEvent('app-destination-changed', { detail: { destination: 'explore' } })); true`);
+    check(await hidden(), 'Connections panel: going to another destination closes it');
+    await open();
+    await evaluate(`window.dispatchEvent(new Event('user-logged-out')); true`);
+    check(await hidden(), 'Connections panel: signing out closes it');
+    await open();
+    await waitFor(`document.querySelectorAll('#connection-requests-panel .crp-item').length >= 3`, 'sections again');
+    const unnamed = await evaluate(`[...document.querySelectorAll('#connection-requests-panel button')].filter(b => !(b.getAttribute('aria-label') || b.textContent.trim())).map(b => b.className)`);
+    check(unnamed.length === 0, `Connections panel: every button has a name${unnamed.length ? ` (unnamed: ${unnamed.join(', ')})` : ''}`);
+  }
 
   const errors = await evaluate('window.__errors.slice()');
   if (errors.length) console.log(`  page errors (not failures): ${[...new Set(errors)].slice(0, 5).join(' | ')}`);

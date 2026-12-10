@@ -26,23 +26,38 @@ function connectionActionErrorMessage(result, fallback) {
   return (typeof error === 'string' ? error : error?.message) || fallback;
 }
 
+// Everything a member can write (names, emails, reasons, prompts) and every
+// value from the database goes through esc() before it reaches innerHTML.
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+// The avatar, photo or initials. A photo that fails to load is hidden; no
+// markup is built from the member's name inside an attribute.
+function avatarMarkup(user) {
+  const url = window.profilePhotoUrl?.(user);
+  return url
+    ? `<img src="${esc(url)}" alt="${esc(user.name)}" onerror="this.hidden=true">`
+    : `<div class="crp-avatar-fallback">${esc(getInitials(user.name))}</div>`;
+}
+
 function collaborationContextMarkup(req) {
   if (req.context_type !== 'collaboration_concierge') return '';
   const reason = String(req.context_reason || 'You have a useful point of overlap.');
   const prompt = String(req.context_prompt || 'Compare what you are building and trade one useful resource.');
-  return `<div class="crp-collab-context"><strong>Collaboration invitation</strong><span>${reason}</span><span>${prompt}</span></div>`;
+  return `<div class="crp-collab-context"><strong>Collaboration invitation</strong><span>${esc(reason)}</span><span>${esc(prompt)}</span></div>`;
 }
 
 function collaborationCompletionMarkup(conn) {
   if (conn.context_type !== 'collaboration_concierge') return '';
   const schedule = String(conn.context_schedule || 'a time that works for both of you').replace('_', ' ');
   if (conn.context_status === 'accepted') {
-    return `<div class="crp-collab-followup"><span>15-minute collaboration: ${schedule}</span><button class="crp-collab-complete" data-id="${conn.id}" type="button">Mark complete</button></div>`;
+    return `<div class="crp-collab-followup"><span>15-minute collaboration: ${esc(schedule)}</span><button class="crp-collab-complete" data-id="${esc(conn.id)}" type="button">Mark complete</button></div>`;
   }
   if (conn.context_status === 'completed' && !conn.context_outcome) {
-    return `<div class="crp-collab-checkin" data-id="${conn.id}"><span>How did it go?</span><button class="crp-collab-outcome" data-outcome="next_step" type="button">We found a next step</button><button class="crp-collab-outcome" data-outcome="useful_connection" type="button">Useful connection</button><button class="crp-collab-outcome" data-outcome="not_yet" type="button">Not yet</button></div>`;
+    return `<div class="crp-collab-checkin" data-id="${esc(conn.id)}"><span>How did it go?</span><button class="crp-collab-outcome" data-outcome="next_step" type="button">We found a next step</button><button class="crp-collab-outcome" data-outcome="useful_connection" type="button">Useful connection</button><button class="crp-collab-outcome" data-outcome="not_yet" type="button">Not yet</button></div>`;
   }
-  if (conn.context_status === 'completed') return `<div class="crp-collab-followup"><span>Collaboration complete · ${String(conn.context_outcome).replace('_', ' ')}</span></div>`;
+  if (conn.context_status === 'completed') return `<div class="crp-collab-followup"><span>Collaboration complete · ${esc(String(conn.context_outcome).replace('_', ' '))}</span></div>`;
   return '';
 }
 
@@ -115,8 +130,8 @@ function createRequestsPanel() {
   panelElement.innerHTML = `
     <div class="crp-header">
       <h3><i class="fas fa-user-friends"></i> Connections</h3>
-      <button class="crp-close" onclick="toggleConnectionsPanel()">
-        <i class="fas fa-times"></i>
+      <button type="button" class="crp-close" aria-label="Close connections" onclick="toggleConnectionsPanel()">
+        <i class="fas fa-times" aria-hidden="true"></i>
       </button>
     </div>
     <div class="crp-tabs">
@@ -148,18 +163,43 @@ function createRequestsPanel() {
 }
 
 // Toggle panel visibility
+// Focus goes back to the control that opened the panel when it closes.
+let openedFrom = null;
+
+function closeConnectionsPanel() {
+  if (!panelElement || panelElement.classList.contains('hidden')) return;
+  panelElement.classList.add('hidden');
+  const back = openedFrom;
+  openedFrom = null;
+  if (back?.isConnected && panelElement.contains(document.activeElement)) back.focus?.();
+}
+window.closeConnectionsPanel = closeConnectionsPanel;
+
 window.toggleConnectionsPanel = async function() {
   if (!panelElement) return;
-  
+
   const isHidden = panelElement.classList.contains('hidden');
-  
+
   if (isHidden) {
+    openedFrom = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     panelElement.classList.remove('hidden');
+    panelElement.querySelector('.crp-close')?.focus?.();
     await loadAllSections();
   } else {
-    panelElement.classList.add('hidden');
+    closeConnectionsPanel();
   }
 };
+
+// The panel belongs to where it was opened: Escape, going to another
+// destination, or signing out closes it, so it never sits over other screens.
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && panelElement && !panelElement.classList.contains('hidden')) {
+    event.stopPropagation();
+    closeConnectionsPanel();
+  }
+}, true);
+window.addEventListener('app-destination-changed', closeConnectionsPanel);
+window.addEventListener('user-logged-out', closeConnectionsPanel);
 
 // Load all sections
 async function loadAllSections() {
@@ -189,25 +229,22 @@ async function loadReceivedRequests() {
     container.innerHTML = requests.map(req => {
       const user = req.community || {};
       return `
-        <div class="crp-item" data-id="${req.id}">
+        <div class="crp-item" data-id="${esc(req.id)}">
           <div class="crp-item-avatar">
-            ${window.profilePhotoUrl?.(user)
-              ? `<img src="${window.profilePhotoUrl?.(user)}" alt="${user.name}" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect fill=%22%2300e0ff%22 width=%22100%22 height=%22100%22/><text x=%2250%22 y=%2250%22 dy=%22.35em%22 text-anchor=%22middle%22 fill=%22white%22 font-size=%2240%22>${getInitials(user.name)}</text></svg>'">`
-              : `<div class="crp-avatar-fallback">${getInitials(user.name)}</div>`
-            }
+            ${avatarMarkup(user)}
           </div>
           <div class="crp-item-info">
-            <div class="crp-item-name">${user.name || 'Unknown'}</div>
+            <div class="crp-item-name">${esc(user.name || 'Unknown')}</div>
             <div class="crp-item-meta">${formatTimeAgo(req.created_at)}</div>
             ${collaborationContextMarkup(req)}
             ${window.ConnectionNotes?.html(notes.get(String(req.id)), { mine: false, name: String(user.name || '').split(/\s+/)[0] }) || ''}
           </div>
           <div class="crp-item-actions">
-            <button class="crp-accept" data-id="${req.id}" title="Accept">
-              <i class="fas fa-check"></i>
+            <button type="button" class="crp-accept" data-id="${esc(req.id)}" title="Accept" aria-label="Accept ${esc(user.name || 'this request')}">
+              <i class="fas fa-check" aria-hidden="true"></i>
             </button>
-            <button class="crp-decline" data-id="${req.id}" title="Decline">
-              <i class="fas fa-times"></i>
+            <button type="button" class="crp-decline" data-id="${esc(req.id)}" title="Decline" aria-label="Decline ${esc(user.name || 'this request')}">
+              <i class="fas fa-times" aria-hidden="true"></i>
             </button>
           </div>
         </div>
@@ -275,22 +312,19 @@ async function loadSentRequests() {
     container.innerHTML = requests.map(req => {
       const user = req.community || {};
       return `
-        <div class="crp-item" data-id="${req.id}">
+        <div class="crp-item" data-id="${esc(req.id)}">
           <div class="crp-item-avatar">
-            ${window.profilePhotoUrl?.(user)
-              ? `<img src="${window.profilePhotoUrl?.(user)}" alt="${user.name}" onerror="this.src='data:image/svg+xml,...'">`
-              : `<div class="crp-avatar-fallback">${getInitials(user.name)}</div>`
-            }
+            ${avatarMarkup(user)}
           </div>
           <div class="crp-item-info">
-            <div class="crp-item-name">${user.name || 'Unknown'}</div>
+            <div class="crp-item-name">${esc(user.name || 'Unknown')}</div>
             <div class="crp-item-meta">Sent ${formatTimeAgo(req.created_at)}</div>
             ${collaborationContextMarkup(req)}
             ${window.ConnectionNotes?.html(notes.get(String(req.id)), { mine: true }) || ''}
           </div>
           <div class="crp-item-actions">
-            <button class="crp-cancel" data-id="${req.id}" title="Cancel request">
-              <i class="fas fa-times"></i> Cancel
+            <button type="button" class="crp-cancel" data-id="${esc(req.id)}" title="Cancel request" aria-label="Cancel request to ${esc(user.name || 'this member')}">
+              <i class="fas fa-times" aria-hidden="true"></i> Cancel
             </button>
           </div>
         </div>
@@ -337,22 +371,19 @@ async function loadConnectedUsers() {
     container.innerHTML = connections.map(conn => {
       const user = conn.community || {};
       return `
-        <div class="crp-item connected" data-id="${conn.id}">
+        <div class="crp-item connected" data-id="${esc(conn.id)}">
           <div class="crp-item-avatar">
-            ${window.profilePhotoUrl?.(user)
-              ? `<img src="${window.profilePhotoUrl?.(user)}" alt="${user.name}" onerror="this.src='data:image/svg+xml,...'">`
-              : `<div class="crp-avatar-fallback">${getInitials(user.name)}</div>`
-            }
+            ${avatarMarkup(user)}
           </div>
           <div class="crp-item-info">
-            <div class="crp-item-name">${user.name || 'Unknown'}</div>
-            <div class="crp-item-email">${user.email || ''}</div>
+            <div class="crp-item-name">${esc(user.name || 'Unknown')}</div>
+            <div class="crp-item-email">${esc(user.email || '')}</div>
             ${collaborationContextMarkup(conn)}
             ${collaborationCompletionMarkup(conn)}
           </div>
           <div class="crp-item-actions">
-            <button class="crp-remove" data-id="${conn.id}" title="Remove connection">
-              <i class="fas fa-user-minus"></i>
+            <button type="button" class="crp-remove" data-id="${esc(conn.id)}" title="Remove connection" aria-label="Remove connection with ${esc(user.name || 'this member')}">
+              <i class="fas fa-user-minus" aria-hidden="true"></i>
             </button>
           </div>
         </div>
