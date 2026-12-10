@@ -573,12 +573,18 @@ eo_json="$("${EO[@]}" -At -f "$ROOT/supabase/sql/reports/nearify_event_outcomes.
 eo_check() { # label, SQL boolean over j
   [ "$(printf '%s\n' "SELECT ($2) FROM (SELECT :'j'::jsonb AS j) s;" | "${EO[@]}" -At -v j="$eo_json" -f -)" = "t" ] || { echo "   FAIL: $1"; echo "   $eo_json"; exit 1; }
 }
-eo_check "Show & Tell counts" "j->'events'->1 = '{\"event\":\"Show & Tell\",\"date\":\"2026-11-01\",\"window_complete\":true,\"checked_in_members\":6,\"people_met\":4,\"already_connected\":1,\"new_requests\":2,\"new_connections\":1,\"collaborations_confirmed\":1}'::jsonb"
-eo_check "a small event is suppressed" "j->'events'->0 = '{\"event\":\"Tiny meetup\",\"date\":\"2026-12-05\",\"suppressed\":\"fewer than 5 checked-in members\"}'::jsonb"
+eo_check "Show & Tell counts (no confirmation time yet)" "j->'events'->1 = '{\"event\":\"Show & Tell\",\"date\":\"2026-11-01\",\"window_complete\":true,\"said_going\":5,\"members_who_met\":6,\"people_met\":4,\"already_connected\":1,\"new_requests\":2,\"new_connections\":1,\"collaborations_invited\":2,\"collaborations_confirmed\":0,\"collaborations_confirmed_time_unknown\":1}'::jsonb"
+eo_check "a small event is suppressed" "j->'events'->0 = '{\"event\":\"Tiny meetup\",\"date\":\"2026-12-05\",\"suppressed\":\"fewer than 5 members met anyone\"}'::jsonb"
 eo_check "newest event first, two events" "jsonb_array_length(j->'events') = 2"
 eo_check "labelled as follow-through, 30-day window" "j->>'measurement_kind' = 'event_follow_through' AND (j->>'follow_window_days')::int = 30 AND (j->>'min_cohort')::int = 5"
 case "$eo_json" in *ev-show*|*ev-tiny*|*c0000000*|*a0000000*|*example.org*|*Member\ *) echo "   FAIL: the report exposes ids, emails or names"; exit 1 ;; esac
-echo "   ok (counts per event, pairs counted once, prior connections separated, 30-day window, both-confirmed collaborations only, small events suppressed, no ids or names, read-only)"
+# After 20261205: confirmation is placed by its own time; one inside, one after the 30 days.
+"${EO[@]}" -c "ALTER TABLE hpoe_collaboration ADD COLUMN jointly_confirmed_at timestamptz;
+  UPDATE hpoe_collaboration SET jointly_confirmed_at = '2026-11-15 12:00+00' WHERE initiator = 'a0000000-0000-4000-8000-000000000002';
+  UPDATE hpoe_collaboration SET invitee_confirmed = true, jointly_confirmed_at = '2026-12-15 12:00+00' WHERE initiator = 'a0000000-0000-4000-8000-000000000004';" >/dev/null
+eo_json="$("${EO[@]}" -At -f "$ROOT/supabase/sql/reports/nearify_event_outcomes.sql")"
+eo_check "confirmation placed by its own time" "(j->'events'->1->>'collaborations_invited')::int = 2 AND (j->'events'->1->>'collaborations_confirmed')::int = 1 AND (j->'events'->1->>'collaborations_confirmed_time_unknown')::int = 0"
+echo "   ok (RSVPs kept apart from meeting, pairs counted once, prior connections separated, 30-day window, confirmations placed by their own time or reported as unknown, small events suppressed, no ids or names, read-only)"
 echo "database checks passed"
 
 echo "HPE private consent and outcome authorization"

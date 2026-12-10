@@ -1,11 +1,13 @@
 -- DISPOSABLE LOCAL DATABASE ONLY. Minimal tables and a seeded scenario for
 -- supabase/sql/reports/nearify_event_outcomes.sql (run-db-tests.sh).
---   Show & Tell (2026-11-01): 6 members checked in; 4 pairs met
---     m1-m2  met, asked on 11-03, accepted, collaboration confirmed by both
+--   Show & Tell (2026-11-01): 6 RSVPs, m6 later withdrew ('left'); 6 members
+--   met someone; 4 pairs met
+--     m1-m2  met, asked on 11-03, accepted; invited to collaborate 11-10, both
+--            confirmed (no confirmation time before 20261205)
 --     m1-m3  already connected since October
---     m4-m5  met, asked on 11-20, still pending; collaboration confirmed by one only
+--     m4-m5  met, asked on 11-20, still pending; invited 11-12, one confirmed
 --     m5-m6  met twice (both directions); asked on 12-20, after the 30 days
---   Tiny meetup (2026-12-05): 2 members checked in, 1 pair met -> suppressed
+--   Tiny meetup (2026-12-05): 2 members met, 1 pair -> suppressed
 CREATE TABLE public.community (id uuid PRIMARY KEY, user_id uuid, name text, email text);
 CREATE TABLE public.nearify_event_presence (community_id uuid, nearify_event_id text, event_name text, event_starts_at timestamptz, status text, created_at timestamptz DEFAULT now());
 CREATE TABLE public.interaction_edges (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), from_user_id uuid, to_user_id uuid, status text, type text, created_at timestamptz, meta jsonb);
@@ -34,3 +36,4 @@ INSERT INTO public.connections (from_user_id, to_user_id, status, created_at) VA
 INSERT INTO public.hpoe_collaboration (initiator, invitee, phase, initiator_confirmed, invitee_confirmed, created_at) VALUES
   ('a0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'started', true, true, '2026-11-10 12:00+00'),
   ('a0000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000005', 'started', true, false, '2026-11-12 12:00+00');
+UPDATE public.nearify_event_presence SET status = 'left' WHERE community_id = 'c0000000-0000-4000-8000-000000000006' AND nearify_event_id = 'ev-show';
