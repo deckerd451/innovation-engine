@@ -8,6 +8,8 @@
 //     them), not on Home.
 //   - A conversation with no messages yet is never listed in the other
 //     person's Inbox; the member who opened it still sees it.
+//   - Explore → People lists members who have signed in (and so can answer)
+//     before profiles that were imported and never claimed.
 //
 //   node scripts/tests/browser/run-journey-gaps.mjs
 import { appHarness } from './helpers/app-harness.mjs';
@@ -30,7 +32,19 @@ try {
       db.conversations.push(
         { id: 'conv-empty', participant_1_id: me, participant_2_id: 'm-eli', last_message_at: new Date().toISOString(), last_message_preview: null },
         { id: 'conv-real', participant_1_id: me, participant_2_id: 'm-ana', last_message_at: new Date().toISOString(), last_message_preview: 'Hello there' });
+      // Ana's profile was imported from an event and never claimed.
+      const ana = db.community.find(p => p.id === 'm-ana'); if (ana) ana.user_id = null;
     })();` });
+
+    // Explore → People: members who have signed in come before Ana, whose
+    // profile was never claimed, though she shares the most; nothing says why.
+    await h.evaluate(`window.AppNav.go('explore'); true`);
+    await h.wait(`document.querySelector('[data-resource="people"]')`, 'people tab');
+    await h.evaluate(`document.querySelector('[data-resource="people"]').click(); true`);
+    await h.sleep(800);
+    const order = await h.evaluate(`(() => { const t = document.getElementById('main-content').innerText; return { ana: t.indexOf('Ana ('), bo: t.indexOf('Bo ('), fay: t.indexOf('Fay ('), text: /signed in|not joined|hasn.t joined|unclaimed/i.test(t) }; })()`);
+    check(order.ana > order.bo && order.ana > order.fay && order.bo >= 0 && !order.text,
+      `${layout}: Explore → People lists members who have signed in first, without saying so`, JSON.stringify(order));
 
     // Explore → Projects
     await h.evaluate(`window.AppNav.go('explore'); true`);
@@ -89,6 +103,55 @@ try {
     })()`);
     check(/Your steps under You/.test(joined) && !/Your steps on Home/.test(joined),
       `${layout}: after Ask to join, Discover says the step is under You`, joined.slice(0, 300));
+    await h.evaluate(`window.Discover.close(); true`);
+    await h.sleep(400);
+
+    // Discover, simpler: one step label in the header, the project form's
+    // steps folded away, and the first move stays in Discover (no separate
+    // worksheet) and names the people found.
+    await h.evaluate(`window.AppNav.go('home'); true`);
+    await h.sleep(500);
+    await h.evaluate(`(() => { const i = [...document.querySelectorAll('#home-idea-input')].find(e => e.getBoundingClientRect().width > 0); i.value = 'I want to start a tool library for our street'; i.form.requestSubmit(); return true; })()`);
+    await h.wait(`document.querySelector('.dsc-panel .dsc-hero')`, 'Discover results');
+    await h.sleep(800);
+    const header = JSON.parse(await h.evaluate(`JSON.stringify((() => {
+      const shown = [...document.querySelectorAll('.dsc-progress li')].filter(li => li.getClientRects().length).map(li => li.textContent);
+      const ol = document.querySelector('.dsc-progress');
+      const steps = document.querySelector('.dsc-start-details');
+      return { shown, label: ol.getAttribute('aria-label'), oneLine: ol.getBoundingClientRect().height < 30, design: /Listen|Reframe/.test(ol.textContent), folded: !!steps && !steps.open };
+    })())`));
+    check(header.shown.length === 1 && header.shown[0] === 'Ways in' && header.oneLine && !header.design && /Step 3 of 5/.test(header.label),
+      `${layout}: Discover's header shows one plain step name on one line ("Ways in"), with the step count for screen readers`, JSON.stringify(header));
+    check(header.folded, `${layout}: the project form's steps are folded under "What the project form will include"`, JSON.stringify(header));
+    const move = await h.evaluate(`(async () => {
+      const tap = re => { const b = [...document.querySelectorAll('.dsc-panel button')].find(e => re.test(e.innerText.trim()) && e.getClientRects().length); b?.click(); return !!b; };
+      if (!tap(/^Start one small thing/)) return 'no small-thing way';
+      await new Promise(r => setTimeout(r, 700));
+      if (!tap(/^Start the first move/)) return 'no first-move button';
+      await new Promise(r => setTimeout(r, 900));
+      return JSON.stringify({ title: document.getElementById('dsc-title')?.textContent, worksheet: !!document.getElementById('mobile-task-assistance'),
+        steps: [...document.querySelectorAll('.dsc-panel .dsc-start-steps li')].map(li => li.textContent) });
+    })()`);
+    const parsed = (() => { try { return JSON.parse(move); } catch { return { error: move }; } })();
+    check(parsed.title === 'Your first move' && !parsed.worksheet && parsed.steps?.some(step => /^Ask .+ whether they’d help/.test(step)),
+      `${layout}: "Start the first move" stays in Discover and names people it found`, move);
+    const saved = await h.evaluate(`(async () => {
+      const b = document.querySelector('[data-dsc-save-move]'); if (!b) return 'no save';
+      b.click(); await new Promise(r => setTimeout(r, 500));
+      const step = window.Discover.readSteps().find(s => s.action === 'Planned a first move' && /tool library/.test(s.title));
+      return JSON.stringify({ title: document.getElementById('dsc-title')?.textContent, step: !!step, under: /Your steps under You/.test(document.querySelector('.dsc-panel').innerText) });
+    })()`);
+    check(/"title":"Done: you took a real step","step":true,"under":true/.test(saved),
+      `${layout}: saving the first move puts it in Your steps (under You)`, saved);
+    // The plan itself is kept, and opens again from Your steps under You.
+    await h.evaluate(`window.Discover.close(); window.AppNav.go('you'); true`);
+    await h.wait(`[...document.querySelectorAll('.home-step-plan')].some(d => d.getClientRects().length)`, 'saved plan in Your steps');
+    const reopened = await h.evaluate(`(() => { const d = [...document.querySelectorAll('.home-step-plan')].find(d => d.getClientRects().length); d.querySelector('summary').click();
+      return JSON.stringify({ open: d.open, steps: [...d.querySelectorAll('li')].map(li => li.textContent), success: /You’ll know it worked when/.test(d.innerText) }); })()`);
+    check(/"open":true/.test(reopened) && /Ask .+ whether they’d help/.test(reopened) && /"success":true/.test(reopened),
+      `${layout}: the saved first move opens again from Your steps, with its steps`, reopened);
+    await h.evaluate(`window.AppNav.go('home'); true`);
+    await h.sleep(300);
     await h.evaluate(`window.Discover.close(); true`);
     await h.sleep(400);
 

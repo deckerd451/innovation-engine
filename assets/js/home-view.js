@@ -1076,6 +1076,17 @@
     if (step.kind === 'project') window.viewProjectDetails?.(step.entityId);
     else if (step.kind === 'opportunity' || step.kind === 'person') window.openNodePanel?.({ id: step.entityId, type: step.kind, name: step.title });
   }
+  // A first move saved from Discover keeps its plan; it opens again here.
+  function planHTML(step) {
+    const plan = step.kind === 'start' ? step.plan : null;
+    const steps = Array.isArray(plan?.steps) ? plan.steps.filter(item => typeof item === 'string' && item.trim()) : [];
+    if (!steps.length) return '';
+    return `<details class="home-step-plan"><summary>Your first move</summary>
+      ${plan.gemini ? '<p class="home-muted">Idea from Gemini: a suggestion to adjust, not a fact about anyone.</p>' : ''}
+      <ol>${steps.map(item => `<li>${esc(item)}</li>`).join('')}</ol>
+      ${plan.success ? `<p><strong>You’ll know it worked when</strong> ${esc(plan.success)}</p>` : ''}
+      ${plan.question ? `<p><strong>Still to find out</strong> ${esc(plan.question)}</p>` : ''}</details>`;
+  }
   // Steps saved before Dec 9 say what the app did; show what the member did.
   const STEP_ACTIONS = { 'Opened the project form': 'Started a project' };
   const stepAction = action => STEP_ACTIONS[action] || action;
@@ -1090,6 +1101,7 @@
         <strong>${esc(step.title)}</strong>
         <span class="home-muted">${esc([step.org, `${stepAction(step.action)} ${shortDate(step.at)}`].filter(Boolean).join(' · '))}</span>
         <span class="home-step-status">${esc(STEP_STATUS[step.status] || '')}</span>
+        ${planHTML(step)}
         <div class="home-pick-actions">${continueLabel(step) && step.status !== 'done' && step.status !== 'didnt' ? `<button type="button" class="home-action home-step-continue" data-step-continue>${esc(continueLabel(step))}</button>` : ''}${step.status === 'done'
           ? '<button type="button" class="home-action" data-step-build>Build on this</button>'
           : step.status === 'didnt'

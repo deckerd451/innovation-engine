@@ -347,3 +347,8 @@
 .inbox-waiting{padding:1rem 1rem 0}
 .inbox-waiting:empty,.inbox-waiting:not(:has(.home-attention:not([hidden]))){display:none}
 .home-waiting:has(> .home-attention[hidden]){display:none}
+/* A saved first move's plan, opened again from Your steps. */
+.home-step-plan { margin:.35rem 0 .15rem; }
+.home-step-plan > summary { cursor:pointer; min-height:44px; display:flex; align-items:center; font-weight:600; }
+.home-step-plan ol { margin:.2rem 0 .4rem 1.2rem; padding:0; display:grid; gap:.2rem; }
+.home-step-plan p { margin:.25rem 0; overflow-wrap:anywhere; }

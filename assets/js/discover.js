@@ -335,9 +335,11 @@
       if (!hits.length) continue;
       seen.add(identity);
       out.push({ kind: 'person', id: `person:${person.id}`, entityId: person.id, title: connected ? String(person.name || 'Community member').trim() : limitedName(person.name),
-        connected, why: [`Lists “${hits[0]}” as a skill`, connected ? 'You’re connected' : ''].filter(Boolean), strength: hits.length * 3 + (connected ? 1 : 0) });
+        connected, why: [`Lists “${hits[0]}” as a skill`, connected ? 'You’re connected' : ''].filter(Boolean), strength: hits.length * 3 + (connected ? 1 : 0),
+        reachable: person.user_id != null && String(person.user_id) !== '' });
     }
-    return out.sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title)).slice(0, 5);
+    // Members who have signed in (and can answer) first; nothing about it is shown.
+    return out.sort((a, b) => (Number(b.reachable) - Number(a.reachable)) || b.strength - a.strength || a.title.localeCompare(b.title)).slice(0, 5);
   }
 
   // Ways in. Each is offered only with real possibilities behind it, except
@@ -511,7 +513,9 @@
     return root;
   }
 
-  const STEP_NAMES = ['Listen', 'Reflect', 'Reframe', 'Discover', 'Act'];
+  // The member's words for each screen (the design names were Listen,
+  // Reflect, Reframe, Discover, Act).
+  const STEP_NAMES = ['Your idea', 'What I heard', 'Ways in', 'A closer look', 'Done'];
   function frame(stepIndex, title, body, { back = true } = {}) {
     const panel = root.querySelector('.dsc-panel');
     panel.innerHTML = `<div class="dsc-header">
@@ -1130,9 +1134,9 @@
         <h2 class="dsc-hero-title" id="dsc-hero-title">Start it as a project</h2>
         <label class="dsc-idea"><span>Your idea</span><textarea rows="3" maxlength="500" data-dsc-idea>${esc(ideaText())}</textarea></label>
         <button type="button" class="dsc-link" data-dsc-relook hidden>Look again with these words</button>
-        <p class="dsc-fine dsc-start-label">First steps the project form will include:</p>
-        <ol class="dsc-start-steps">${steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>
         <button type="button" class="dsc-primary" data-dsc-start-project>Start it as a project</button>
+        <details class="dsc-start-details"><summary class="dsc-fine dsc-start-label">What the project form will include</summary>
+          <ol class="dsc-start-steps">${steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol></details>
         <p class="dsc-fine">Opens the project form with your idea, who it’s for, these steps and what you tick below. Nothing is created until you press Create Project.</p>
       </section>
 
@@ -1412,9 +1416,7 @@
       return '<button type="button" class="dsc-primary" data-dsc-act>I’m interested</button><p class="dsc-fine">Shares your profile privately with whoever posted it.</p><button type="button" class="dsc-secondary" data-dsc-view>See details first</button>';
     }
     if (item.kind === 'person') return '<button type="button" class="dsc-primary" data-dsc-act>View profile</button><p class="dsc-fine">From their profile you can connect or send a message.</p>';
-    if (item.kind === 'start') return window.MobileTaskAssistance?.openObjective
-      ? '<button type="button" class="dsc-primary" data-dsc-act>Start the first move</button>'
-      : '<p class="dsc-state">The guided worksheet isn’t available right now.</p>';
+    if (item.kind === 'start') return '<button type="button" class="dsc-primary" data-dsc-act>Start the first move</button>';
     return '';
   }
 
@@ -1526,10 +1528,9 @@
       return;
     }
     if (item.kind === 'start') {
-      const objective = item.objective || origin.text;
-      recordStep({ ...base, id: `start:${Date.now()}`, title: objective, action: 'Started a first move' }, memberId);
-      close();
-      window.MobileTaskAssistance.openObjective(objective, item.plan ? { plan: item.plan } : undefined);
+      // The first move stays in Discover, built from the people it just
+      // found (or Gemini's plan, labelled), rather than a separate worksheet.
+      renderFirstMove(item, origin, memberId);
       return;
     }
     const button = event?.currentTarget;
@@ -1560,12 +1561,47 @@
     if (active()) renderAct(item, done.what, done.next);
   }
 
+  // A first move: what done looks like, a few steps naming the real people
+  // found, and the open question. Saved to Your steps only when the member
+  // chooses to; nothing is sent to anyone.
+  function renderFirstMove(item, origin, memberId) {
+    const objective = String(item.objective || origin.text || '').trim();
+    const team = origin.team || { members: [], gaps: [], organizations: [] };
+    const plan = item.plan || CI().teamPlan(objective, team);
+    const fromGemini = !!item.plan;
+    const from = session.view;
+    session.view = 'first-move';
+    session.back = from === 'reframe' || !session.approach ? renderReframe : () => renderDiscover(session.approach);
+    const panel = frame(3, 'Your first move', `
+      <p class="dsc-lead">For “${esc(origin.text || objective)}”</p>
+      ${objective && objective !== origin.text ? `<p class="dsc-note">Start with: ${esc(objective)}</p>` : ''}
+      ${fromGemini ? '<p class="dsc-fine"><span class="dsc-ai-tag">Idea from Gemini</span> A suggestion to adjust, not a fact about anyone.</p>' : ''}
+      <h2 class="dsc-h2">Steps you could finish this week</h2>
+      <ol class="dsc-start-steps">${plan.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>
+      <h2 class="dsc-h2">You’ll know it worked when</h2>
+      <p class="dsc-note">${esc(plan.success)}</p>
+      <h2 class="dsc-h2">Still to find out</h2>
+      <p class="dsc-note">${esc(plan.question)}</p>
+      <button type="button" class="dsc-primary" data-dsc-save-move>Save it to Your steps</button>
+      <p class="dsc-fine">Nothing is sent to anyone. You can say how it went later.</p>
+      <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-more>Look at another way in</button></div>`, { back: true });
+    panel.querySelector('[data-dsc-more]').addEventListener('click', renderReframe);
+    panel.querySelector('[data-dsc-save-move]').addEventListener('click', () => {
+      // The plan itself is kept with the step (on this device, like every
+      // step), so Your steps can show it again; Gemini's stays labelled.
+      const kept = { steps: plan.steps.map(step => String(step).slice(0, 200)).slice(0, 6), success: String(plan.success || '').slice(0, 240), question: String(plan.question || '').slice(0, 240), gemini: fromGemini };
+      recordStep({ aspiration: origin.text, kind: 'start', id: `start:${Date.now()}`, title: objective, entityId: null, org: null, url: null, action: 'Planned a first move', plan: kept }, memberId);
+      if (session !== origin) return;
+      renderAct({ kind: 'start', title: objective }, 'Your first move is saved.', `It’s in Your steps ${stepsPlace()}, so you can say how it went.`);
+    });
+  }
+
   function renderAct(item, what, next) {
     const from = session.view;
     session.view = 'act';
     session.back = from === 'reframe' || !session.approach ? renderReframe : () => renderDiscover(session.approach);
     const panel = frame(4, 'Done: you took a real step', `
-      <div class="dsc-done-card"><span class="dsc-kind">${esc(item.kind === 'pathway' ? 'Charleston opportunity' : item.kind === 'project' ? 'Project' : 'Opportunity')}</span><strong>${esc(item.title)}</strong>${item.org ? `<span>${esc(item.org)}</span>` : ''}</div>
+      <div class="dsc-done-card"><span class="dsc-kind">${esc(item.kind === 'pathway' ? 'Charleston opportunity' : item.kind === 'project' ? 'Project' : item.kind === 'start' ? 'First move' : 'Opportunity')}</span><strong>${esc(item.title)}</strong>${item.org ? `<span>${esc(item.org)}</span>` : ''}</div>
       <p class="dsc-lead">${esc(what)}</p>
       <p class="dsc-note">${esc(next)}</p>
       <button type="button" class="dsc-primary" data-dsc-home>Back to Home</button>

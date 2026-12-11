@@ -148,6 +148,12 @@
 
   // ------------------------------------------------------------ team
 
+  // A profile linked to a sign-in can see and answer requests; one imported
+  // from an event and never claimed can't yet.
+  function canAnswer(person) {
+    return person?.user_id != null && String(person.user_id) !== '';
+  }
+
   function limitedName(raw) {
     const parts = String(raw || 'Community member').trim().split(/\s+/).filter(Boolean);
     if (parts.length < 2) return parts[0] || 'Community member';
@@ -228,17 +234,21 @@
         // A warm path: a project you both take part in.
         const shared = projects.find(project => data.myProjects?.has(String(project.id)));
         const list = candidates.get(roleKey) || [];
-        list.push({ person, id, name: connected ? String(person.name || 'Community member').trim() : limitedName(person.name), connected, roleKey, score, evidence,
+        list.push({ person, id, name: connected ? String(person.name || 'Community member').trim() : limitedName(person.name), connected, roleKey, score, evidence, reachable: canAnswer(person),
           shared: shared ? shared.title : null, skill: declared[0] || null });
         candidates.set(roleKey, list);
       }
     }
-    for (const list of candidates.values()) list.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+    // Members who have signed in come first (they can answer a request);
+    // within each group the evidence decides. Nothing about whether someone
+    // has signed in is shown.
+    const order = (a, b) => (Number(b.reachable) - Number(a.reachable)) || b.score - a.score || a.name.localeCompare(b.name);
+    for (const list of candidates.values()) list.sort(order);
     // One person per role. The strongest evidence anywhere is placed first, so
     // someone is put where their evidence is best rather than wherever their
     // role happens to come first; a few alternates each.
     const picked = new Map(), used = new Set();
-    const pairs = [...candidates.values()].flat().sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+    const pairs = [...candidates.values()].flat().sort(order);
     for (const c of pairs) {
       if (picked.has(c.roleKey) || used.has(c.id)) continue;
       picked.set(c.roleKey, c);
@@ -318,5 +328,5 @@
     ];
   }
 
-  window.CommunityIntelligence = { ROLES, understand, assembleTeam, strongest, teamPlan, missing, proposalSteps, fits, limitedName };
+  window.CommunityIntelligence = { ROLES, understand, assembleTeam, strongest, teamPlan, missing, proposalSteps, fits, limitedName, canAnswer };
 })();
