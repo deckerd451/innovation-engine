@@ -963,7 +963,7 @@
       <p class="home-entry-description">Say it in your own words. We’ll help you find a real way to start.</p>
       <form class="home-idea-form" aria-labelledby="home-idea-title">
         <label class="home-sr" for="home-idea-input">What would you like to change, create, or make possible?</label>
-        <input id="home-idea-input" name="idea" maxlength="280" autocomplete="off" enterkeyhint="go" placeholder="Launch a startup weekend for new founders…">
+        <input id="home-idea-input" name="idea" maxlength="280" autocomplete="off" enterkeyhint="go" placeholder="Build an app for local founders…">
         <button type="submit">Discover</button>
       </form>
       <div class="home-idea-results" aria-live="polite"></div>`;
