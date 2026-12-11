@@ -51,3 +51,6 @@ No `supabase/**`, `assets/**` or UI edits.
 
 ## Agent claim format
 Record agent/session identifier, UTC timestamp, branch, task, paths to be edited, dependencies, acceptance criteria and current status in the relevant PR, or propose a short backlog change PR. Claims are advisory, not mutual exclusion. Keep agent sessions from editing overlapping files. After merge, update backlog and remove stale claims. 
+
+
+**Active claim (2026-12-11T21:00Z):** Codex Work Mode, branch `codex/nearify-entry-brand`, owns the presentation-only Nearify arrival marker in `index.html` and a focused browser smoke check. Acceptance: exact `from=nearify` selects the existing Nearify co-brand before paint; only that marker is removed while other query/hash values remain; remembered branding and ordinary arrivals remain unchanged; no auth, API, database or consent changes. Status: implemented in PR #531; awaiting independent review.

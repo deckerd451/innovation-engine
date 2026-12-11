@@ -31,10 +31,31 @@
     })();
   </script>
   <script>
-    // The sign-in screen shows the name the last member on this device saw at
-    // Home (experience-v033.js remembers it), so a Nearify member is not
-    // greeted by another name.
-    try { if (localStorage.getItem('ie-front-door-brand') === 'nearify') document.documentElement.classList.add('ie-door-nearify'); } catch (_) {}
+    // Nearify referral handoff: keep the front-door co-brand consistent from
+    // arrival through sign-in, without carrying the referral marker forward.
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var fromValues = params.getAll('from');
+      var fromNearify = fromValues.length === 1 && fromValues[0] === 'nearify';
+
+      if (fromNearify) {
+        document.documentElement.classList.add('ie-door-nearify');
+        try { localStorage.setItem('ie-front-door-brand', 'nearify'); } catch (_) {}
+        try {
+          params.delete('from');
+          var query = params.toString();
+          history.replaceState(history.state, '', location.pathname + (query ? '?' + query : '') + location.hash);
+        } catch (_) {}
+        return;
+      }
+
+      // Existing remembered-brand behavior for members returning to this device.
+      try {
+        if (localStorage.getItem('ie-front-door-brand') === 'nearify') {
+          document.documentElement.classList.add('ie-door-nearify');
+        }
+      } catch (_) {}
+    })();
   </script>
   <script>
     // A link to a member's profile (#member=<id>, e.g. from an organization's
