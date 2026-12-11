@@ -106,6 +106,55 @@ try {
     await h.evaluate(`window.Discover.close(); true`);
     await h.sleep(400);
 
+    // Discover, simpler: one step label in the header, the project form's
+    // steps folded away, and the first move stays in Discover (no separate
+    // worksheet) and names the people found.
+    await h.evaluate(`window.AppNav.go('home'); true`);
+    await h.sleep(500);
+    await h.evaluate(`(() => { const i = [...document.querySelectorAll('#home-idea-input')].find(e => e.getBoundingClientRect().width > 0); i.value = 'I want to start a tool library for our street'; i.form.requestSubmit(); return true; })()`);
+    await h.wait(`document.querySelector('.dsc-panel .dsc-hero')`, 'Discover results');
+    await h.sleep(800);
+    const header = JSON.parse(await h.evaluate(`JSON.stringify((() => {
+      const shown = [...document.querySelectorAll('.dsc-progress li')].filter(li => li.getClientRects().length).map(li => li.textContent);
+      const ol = document.querySelector('.dsc-progress');
+      const steps = document.querySelector('.dsc-start-details');
+      return { shown, label: ol.getAttribute('aria-label'), oneLine: ol.getBoundingClientRect().height < 30, design: /Listen|Reframe/.test(ol.textContent), folded: !!steps && !steps.open };
+    })())`));
+    check(header.shown.length === 1 && header.shown[0] === 'Ways in' && header.oneLine && !header.design && /Step 3 of 5/.test(header.label),
+      `${layout}: Discover's header shows one plain step name on one line ("Ways in"), with the step count for screen readers`, JSON.stringify(header));
+    check(header.folded, `${layout}: the project form's steps are folded under "What the project form will include"`, JSON.stringify(header));
+    const move = await h.evaluate(`(async () => {
+      const tap = re => { const b = [...document.querySelectorAll('.dsc-panel button')].find(e => re.test(e.innerText.trim()) && e.getClientRects().length); b?.click(); return !!b; };
+      if (!tap(/^Start one small thing/)) return 'no small-thing way';
+      await new Promise(r => setTimeout(r, 700));
+      if (!tap(/^Start the first move/)) return 'no first-move button';
+      await new Promise(r => setTimeout(r, 900));
+      return JSON.stringify({ title: document.getElementById('dsc-title')?.textContent, worksheet: !!document.getElementById('mobile-task-assistance'),
+        steps: [...document.querySelectorAll('.dsc-panel .dsc-start-steps li')].map(li => li.textContent) });
+    })()`);
+    const parsed = (() => { try { return JSON.parse(move); } catch { return { error: move }; } })();
+    check(parsed.title === 'Your first move' && !parsed.worksheet && parsed.steps?.some(step => /^Ask .+ whether they’d help/.test(step)),
+      `${layout}: "Start the first move" stays in Discover and names people it found`, move);
+    const saved = await h.evaluate(`(async () => {
+      const b = document.querySelector('[data-dsc-save-move]'); if (!b) return 'no save';
+      b.click(); await new Promise(r => setTimeout(r, 500));
+      const step = window.Discover.readSteps().find(s => s.action === 'Planned a first move' && /tool library/.test(s.title));
+      return JSON.stringify({ title: document.getElementById('dsc-title')?.textContent, step: !!step, under: /Your steps under You/.test(document.querySelector('.dsc-panel').innerText) });
+    })()`);
+    check(/"title":"Done: you took a real step","step":true,"under":true/.test(saved),
+      `${layout}: saving the first move puts it in Your steps (under You)`, saved);
+    // The plan itself is kept, and opens again from Your steps under You.
+    await h.evaluate(`window.Discover.close(); window.AppNav.go('you'); true`);
+    await h.wait(`[...document.querySelectorAll('.home-step-plan')].some(d => d.getClientRects().length)`, 'saved plan in Your steps');
+    const reopened = await h.evaluate(`(() => { const d = [...document.querySelectorAll('.home-step-plan')].find(d => d.getClientRects().length); d.querySelector('summary').click();
+      return JSON.stringify({ open: d.open, steps: [...d.querySelectorAll('li')].map(li => li.textContent), success: /You’ll know it worked when/.test(d.innerText) }); })()`);
+    check(/"open":true/.test(reopened) && /Ask .+ whether they’d help/.test(reopened) && /"success":true/.test(reopened),
+      `${layout}: the saved first move opens again from Your steps, with its steps`, reopened);
+    await h.evaluate(`window.AppNav.go('home'); true`);
+    await h.sleep(300);
+    await h.evaluate(`window.Discover.close(); true`);
+    await h.sleep(400);
+
     // Inbox: an empty conversation is listed only for whoever has it open.
     await h.evaluate(`window.AppNav.go('inbox'); true`);
     await h.sleep(1200);
