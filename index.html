@@ -72,7 +72,7 @@
 <link rel="stylesheet" href="dashboard.css?v=shared-nav-20261016" />
 <link rel="stylesheet" href="assets/css/quiet-mode.css" />
 <link rel="stylesheet" href="assets/css/mobile-safe-area.css?v=email-lock-20261029" />
-  <link rel="stylesheet" href="assets/css/command-dashboard.css?v=a11y-20261112-one-question-20261208" />
+  <link rel="stylesheet" href="assets/css/command-dashboard.css?v=a11y-20261112-one-question-20261208-suggested-compact" />
 <link rel="stylesheet" href="assets/css/ui-enhancements.css" />
 <link rel="stylesheet" href="assets/css/synapse-filter.css" />
 <link rel="stylesheet" href="assets/css/admin-panel.css?v=guided-campaigns-20261121-hackathon" />
@@ -226,19 +226,19 @@
         <div id="centered-search-container" class="cd-search" role="search">
           <div id="category-action-bar" style="display:none;"></div>
           <div id="search-container">
-            <label for="global-search" class="sr-only">Search your network</label>
+            <label for="global-search" class="sr-only">Search the community</label>
             <i class="fas fa-search cd-search-icon" aria-hidden="true"></i>
             <input
               type="text"
               id="global-search"
-              placeholder="Search your network"
+              placeholder="Search the community"
               autocomplete="off"
               autocapitalize="off"
               spellcheck="false"
               enterkeyhint="search"
               aria-describedby="search-suggestions"
             />
-            <button id="search-button" aria-label="Search your network">
+            <button id="search-button" aria-label="Search the community">
               <i class="fas fa-search"></i>
             </button>
             <div id="search-suggestions"></div>
@@ -1008,7 +1008,9 @@
   <!-- Daily Suggestions Engine (DEFERRED UNTIL AUTH) -->
 
   <script src="assets/js/graph-controller.js" defer></script>
-  <script src="assets/js/command-dashboard.js?v=a11y-20261112-met-follow-up-20261210-reachable" defer></script>
+  <script src="assets/js/command-dashboard.js?v=a11y-20261112-met-follow-up-20261210-reachable-search" defer></script>
+  <!-- Explore on phones: suggested for you and new in the community (the desktop rail's community part). -->
+  <script src="assets/js/explore-suggested.js?v=20261210-heading" defer></script>
 
   <script>
     window.closeStartModal = function () {

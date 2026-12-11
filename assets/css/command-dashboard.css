@@ -2210,3 +2210,22 @@ body.mobile-surface-map .synapse-workspace-title { display: none; }
 
 /* Keep secondary Explore metadata readable at phone sizes. */
 .udc-resource-meta { color: #bac4d6; opacity: 1; }
+
+/* Explore on phones: suggested for you and new in the community
+   (explore-suggested.js). Desktop keeps its side rail instead. */
+.explore-suggested { display:grid; gap:.9rem; margin:0 0 1rem; }
+.explore-suggested[hidden] { display:none; }
+@media (min-width:1024px) { .explore-suggested { display:none !important; } }
+.explore-suggested-title { margin:0 0 .35rem; font-size:.95rem; font-weight:650; color:var(--xp-ink, #fff); text-transform:none; letter-spacing:0; }
+.explore-suggested-list { margin:0; padding:0; list-style:none; display:grid; gap:.5rem; }
+.explore-suggested-row { width:100%; min-height:56px; display:grid; gap:.15rem; text-align:left; padding:.7rem .85rem; border:1px solid var(--xp-line, rgba(255,255,255,.14)); border-radius:14px; background:var(--xp-surface, rgba(255,255,255,.04)); color:var(--xp-ink, #fff); cursor:pointer; }
+.explore-suggested-row:focus-visible { outline:2px solid var(--xp-accent, #80d6a3); outline-offset:3px; }
+.explore-suggested-kind { font-size:.72rem; color:var(--xp-muted, #b7b7b7); }
+.explore-suggested-row strong { font-size:.95rem; font-weight:600; overflow-wrap:anywhere; }
+.explore-suggested-detail { font-size:.82rem; color:var(--xp-muted, #b7b7b7); overflow-wrap:anywhere; }
+.explore-suggested { margin:0 0 .75rem; }
+.explore-suggested-opener { margin-left:auto; min-height:44px; padding:0 .9rem; border:1px solid var(--xp-line, rgba(255,255,255,.14)); border-radius:999px; background:var(--xp-surface, rgba(255,255,255,.04)); color:var(--xp-ink, #fff); font-weight:600; font-size:.85rem; cursor:pointer; white-space:nowrap; }
+.explore-suggested-opener[hidden] { display:none; }
+.explore-suggested-opener[aria-expanded="true"] { border-color:var(--xp-accent, #80d6a3); }
+.explore-suggested-opener:focus-visible { outline:2px solid var(--xp-accent, #80d6a3); outline-offset:3px; }
+@media (min-width:1024px) { .explore-suggested-opener { display:none !important; } }

@@ -1958,7 +1958,7 @@ window.CommandDashboard = (() => {
       people: {
         icon: 'fa-user-plus',
         msg: 'No people here yet',
-        hint: 'Search your network to find someone relevant',
+        hint: 'Search the community to find someone relevant',
         cta: 'Find People',
         action: () => {
           const input = document.getElementById('global-search');
