@@ -25,6 +25,13 @@ const app = await appHarness();
 const run = app.evaluate, wait = app.wait;
 let passed = 0;
 const check = (ok, label, detail = '') => { assert.ok(ok, `${label} ${detail}`); console.log('PASS', label); passed++; };
+const escapeForEmbeddedJsString = (value) => JSON.stringify(value).replace(/[<>/\u2028\u2029]/g, (ch) => ({
+  '<': '\\u003C',
+  '>': '\\u003E',
+  '/': '\\u002F',
+  '\u2028': '\\u2028',
+  '\u2029': '\\u2029'
+}[ch]));
 const shot = async name => fs.writeFileSync(`${out}/${name}.png`, Buffer.from((await app.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
 // The harness is signed in; the sign-in screen is shown as auth.js shows it.
 const showDoor = `(() => { const l = document.getElementById('login-section'); l.classList.remove('hidden'); l.style.display = 'flex'; l.scrollTop = 0; return true; })()`;
@@ -123,7 +130,7 @@ try {
       `${layout}: an empty idea asks for words and keeps focus`);
     // A Nearify idea continues into Discover, with an actionable next step.
     const idea = 'I want to plant shade trees along Rivers Avenue. I need a designer to help.';
-    await run(`(() => { const i = document.getElementById('ie-door-idea-input'); i.value = ${JSON.stringify(idea)}; i.form.requestSubmit(); return true; })()`);
+    await run(`(() => { const i = document.getElementById('ie-door-idea-input'); i.value = ${escapeForEmbeddedJsString(idea)}; i.form.requestSubmit(); return true; })()`);
     const kept = await run(`({ stored: JSON.parse(sessionStorage.getItem('ie-front-door-idea') || 'null'), local: Object.keys(localStorage).filter(k => /idea/.test(k)), note: document.getElementById('ie-door-idea-note').textContent, focus: document.activeElement.id,
       signin: !!document.getElementById('ie-door-signin').getClientRects().length, label: document.getElementById('ie-door-signin-label').textContent })`);
     check(kept.stored?.text === idea && !kept.local.length && /Kept\. Sign in/.test(kept.note) && kept.focus === 'github-login'
