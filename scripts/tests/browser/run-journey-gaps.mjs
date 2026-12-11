@@ -8,6 +8,8 @@
 //     them), not on Home.
 //   - A conversation with no messages yet is never listed in the other
 //     person's Inbox; the member who opened it still sees it.
+//   - Explore → People lists members who have signed in (and so can answer)
+//     before profiles that were imported and never claimed.
 //
 //   node scripts/tests/browser/run-journey-gaps.mjs
 import { appHarness } from './helpers/app-harness.mjs';
@@ -30,7 +32,19 @@ try {
       db.conversations.push(
         { id: 'conv-empty', participant_1_id: me, participant_2_id: 'm-eli', last_message_at: new Date().toISOString(), last_message_preview: null },
         { id: 'conv-real', participant_1_id: me, participant_2_id: 'm-ana', last_message_at: new Date().toISOString(), last_message_preview: 'Hello there' });
+      // Ana's profile was imported from an event and never claimed.
+      const ana = db.community.find(p => p.id === 'm-ana'); if (ana) ana.user_id = null;
     })();` });
+
+    // Explore → People: members who have signed in come before Ana, whose
+    // profile was never claimed, though she shares the most; nothing says why.
+    await h.evaluate(`window.AppNav.go('explore'); true`);
+    await h.wait(`document.querySelector('[data-resource="people"]')`, 'people tab');
+    await h.evaluate(`document.querySelector('[data-resource="people"]').click(); true`);
+    await h.sleep(800);
+    const order = await h.evaluate(`(() => { const t = document.getElementById('main-content').innerText; return { ana: t.indexOf('Ana ('), bo: t.indexOf('Bo ('), fay: t.indexOf('Fay ('), text: /signed in|not joined|hasn.t joined|unclaimed/i.test(t) }; })()`);
+    check(order.ana > order.bo && order.ana > order.fay && order.bo >= 0 && !order.text,
+      `${layout}: Explore → People lists members who have signed in first, without saying so`, JSON.stringify(order));
 
     // Explore → Projects
     await h.evaluate(`window.AppNav.go('explore'); true`);

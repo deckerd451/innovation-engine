@@ -335,9 +335,11 @@
       if (!hits.length) continue;
       seen.add(identity);
       out.push({ kind: 'person', id: `person:${person.id}`, entityId: person.id, title: connected ? String(person.name || 'Community member').trim() : limitedName(person.name),
-        connected, why: [`Lists “${hits[0]}” as a skill`, connected ? 'You’re connected' : ''].filter(Boolean), strength: hits.length * 3 + (connected ? 1 : 0) });
+        connected, why: [`Lists “${hits[0]}” as a skill`, connected ? 'You’re connected' : ''].filter(Boolean), strength: hits.length * 3 + (connected ? 1 : 0),
+        reachable: person.user_id != null && String(person.user_id) !== '' });
     }
-    return out.sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title)).slice(0, 5);
+    // Members who have signed in (and can answer) first; nothing about it is shown.
+    return out.sort((a, b) => (Number(b.reachable) - Number(a.reachable)) || b.strength - a.strength || a.title.localeCompare(b.title)).slice(0, 5);
   }
 
   // Ways in. Each is offered only with real possibilities behind it, except
