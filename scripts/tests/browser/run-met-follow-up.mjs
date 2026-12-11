@@ -2,7 +2,7 @@
 // Nearify event, from People you met (the server applies both members'
 // Nearify choices). One row per person, at most two, after what others are
 // waiting on, with Connect (an ordinary request) and Not now (remembered).
-// Home stays the question alone. Screenshots of Inbox go to outDir.
+// Home shows the question first and a line that something is waiting. Screenshots of Inbox go to outDir.
 //
 //   node scripts/tests/browser/run-met-follow-up.mjs [outDir]
 import fs from 'node:fs';
@@ -58,7 +58,8 @@ try {
     await app.load(width, height);
     await app.evaluate(seed('met'));
     await app.sleep(1200);
-    if ((await app.evaluate(homeShown)) !== 'goal') fail(`${width}: Home is no longer the question alone`);
+    await app.wait(`(${homeShown}).split(',')[0] === 'goal' && (${homeShown}).split(',').includes('waitline')`, `${width}: Home shows the question first, then that something is waiting`, 8000)
+      .catch(async () => fail(`${width}: Home shows ${await app.evaluate(homeShown)}`));
     await app.wait(`document.getElementById('app-nav-inbox-badge')?.hidden === false`, `${width}: the Inbox badge counts the row`, 8000);
     await app.evaluate(`window.AppNav.go('inbox'); true`);
     await app.sleep(600);

@@ -3,10 +3,10 @@
 // community (test-only fake client; nothing reaches a database), with a rich
 // and a sparse project and opportunity and several open tasks. On iPhone and
 // desktop:
-//   - Home is the question alone: no ways to get involved, cards or photos
+//   - Home leads with the question: no ways to get involved, cards or photos
 //     (the idea journey itself is run-home-idea.mjs)
-//   - Your projects, in You (Your work): each opens its own page, where its
-//     tasks and actions are; no ranked task, Continue or task list
+//   - Your projects, on Home under the question: each opens its own page,
+//     where its tasks and actions are; no ranked task, Continue or task list
 //
 //   node scripts/tests/browser/run-home-community.mjs [outDir]
 import http from 'node:http';
@@ -372,15 +372,13 @@ const extra = `(() => {
   return true;
 })();`;
 
-// Your projects are in You (Your work), not on Home.
-const mineText = () => evaluate(`document.querySelector('#profile-modal [data-home="mine"]')?.innerText || ''`);
-const mineRows = () => callInPage(function () {
-  return [...document.querySelectorAll('#profile-modal [data-home="mine"] .home-mine-row')].filter(b => b.getClientRects().length).map(b => b.innerText.replace(/\s+/g, ' ').trim());
-});
-async function openYou() {
-  await evaluate(`window.AppNav.go('you'); true`);
-  await waitFor(`document.querySelector('#profile-modal .home-work')`, 'Your work in You', 8000);
-  await sleep(800);
+// Your projects are on Home, under the question.
+const MINE = `(document.querySelector(innerWidth >= 1024 ? '#cd-home' : '#mobile-you-content')?.querySelector('[data-home="mine"]'))`;
+const mineText = () => evaluate(`${MINE}?.innerText || ''`);
+const mineRows = () => evaluate(`[...(${MINE}?.querySelectorAll('.home-mine-row') || [])].filter(b => b.getClientRects().length).map(b => b.innerText.replace(/\\s+/g, ' ').trim())`);
+async function openHomeProjects() {
+  await evaluate(`window.AppNav.go('home'); true`);
+  await sleep(1200);
 }
 
 try {
@@ -396,32 +394,33 @@ try {
     await loadHome('established', VIEWPORTS[name]);
     const root = rootSel();
 
-    // ---------------------------------------------- Home is the question
-    // No ways to get involved, projects or anything else under it.
+    // ---------------------------------------------- Home leads with the question
+    // Then only the member's own things; no ways to get involved or photos.
+    await waitFor(`[...document.querySelectorAll('${root} .home-grid > [data-home]')].some(el => el.dataset.home === 'mine' && !el.hidden)`, 'Your projects on Home', 8000).catch(() => {});
     const homeParts = await evaluate(`[...document.querySelectorAll('${root} .home-grid > [data-home]')].filter(el => !el.hidden).map(el => el.dataset.home).join()`);
-    check(homeParts === 'goal' && !(await evaluate(`!!document.querySelector('${root} [data-home="happening"] .home-invite, ${root} .xp-ways, ${root} .xp-hero-art')`)),
-      `${name}: Home is the question alone, with no ways in, cards or photographs`, homeParts);
+    check(homeParts.split(',')[0] === 'goal' && homeParts.split(',').includes('mine') && !(await evaluate(`!!document.querySelector('${root} [data-home="happening"] .home-invite, ${root} .xp-ways, ${root} .xp-hero-art')`)),
+      `${name}: Home leads with the question, then the member's projects, with no ways in, cards or photographs`, homeParts);
 
-    // ---------------------------------------------- Your projects, in You
+    // ---------------------------------------------- Your projects, on Home
     await loadHome('established', VIEWPORTS[name]);
+    await openHomeProjects();
     const homeText = await evaluate(`document.querySelector('${root} .home-view')?.innerText || ''`);
-    await openYou();
     let mine = await mineText();
     let rows = await mineRows();
     check(/Your projects \(2\)/.test(mine) && rows.includes('H Harborhack 2026 prep') && rows.includes('S Startup lab'),
-      `${name}: Your work in You lists the projects the member is on`, JSON.stringify(rows));
+      `${name}: Your projects on Home lists the projects the member is on`, JSON.stringify(rows));
     // Home suggests no people (Explore is the way to people), and a member
     // hidden from discovery appears nowhere on it.
     check(!/Quinn/.test(homeText) && !/\bMeet [A-Z]/.test(homeText) && !(await evaluate(`!!document.querySelector('${root} [data-home="picked"] .home-person, ${root} .home-meet')`)),
       `${name}: no person suggestions on Home, and a hidden member appears nowhere on it`, homeText.slice(0, 300));
     check(!/Next:|Continue|open task|select speaker|Book the venue|Confirm catering|Recommended|For you/i.test(mine),
-      `${name}: no ranked task, Continue, task list or recommendation in Your work`, mine);
+      `${name}: no ranked task, Continue, task list or recommendation in Your projects`, mine);
     check(!(await evaluate(`!!document.querySelector('${root} [data-next-task], ${root} [data-home="work"]')`)), `${name}: the old “Your work” next task is gone`);
-    await evaluate(`document.querySelector('#profile-modal [data-home="mine"]').scrollIntoView({ block: 'center' }); true`);
+    await evaluate(`${MINE}.scrollIntoView({ block: 'center' }); true`);
     await sleep(300);
     await snap(`community-${name}`);
     // A project opens on its own page, where every task and action still is.
-    await press(`#profile-modal [data-home="mine"] [data-project-id]`, 'Harborhack');
+    await press(`${root} [data-home="mine"] [data-project-id]`, 'Harborhack');
     await waitFor(`document.getElementById('project-detail-overlay')`, 'project', 8000);
     await sleep(1200);
     await evaluate(`document.querySelector('#pd-tabs [data-tab="${name === 'phone' ? 'work' : 'tasks'}"]').click(); true`);
@@ -439,16 +438,16 @@ try {
 
     // ---------------------------------------------- no connections; a newcomer
     await loadHome('established&noconn=1', VIEWPORTS[name]);
-    await openYou();
+    await openHomeProjects();
     rows = await mineRows();
     check(JSON.stringify(rows) === JSON.stringify(['H Harborhack 2026 prep', 'S Startup lab']),
       `${name}: without connections, the projects stay and nothing is invented`, JSON.stringify(rows));
     await loadHome('newcomer', VIEWPORTS[name]);
+    await openHomeProjects();
     const newcomerHome = await evaluate(`[...document.querySelectorAll('${root} .home-grid > [data-home]')].filter(el => !el.hidden).map(el => el.dataset.home).join()`);
-    await openYou();
     rows = await mineRows();
     check(!rows.length && newcomerHome === 'goal',
-      `${name}: a newcomer sees the same question on Home, and no project rows in Your work`, JSON.stringify([rows, newcomerHome]));
+      `${name}: a newcomer sees the question alone on Home, with no project rows`, JSON.stringify([rows, newcomerHome]));
     await snap(`community-newcomer-${name}`);
     // Back to Home, so the next viewport starts there (the app remembers
     // the last destination).

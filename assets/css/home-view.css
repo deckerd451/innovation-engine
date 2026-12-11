@@ -352,3 +352,6 @@
 .home-step-plan > summary { cursor:pointer; min-height:44px; display:flex; align-items:center; font-weight:600; }
 .home-step-plan ol { margin:.2rem 0 .4rem 1.2rem; padding:0; display:grid; gap:.2rem; }
 .home-step-plan p { margin:.25rem 0; overflow-wrap:anywhere; }
+/* Home: one line on what's waiting, answered in Inbox. */
+.home-waitline:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.home-waitline-text{margin:0;font-weight:600;overflow-wrap:anywhere}

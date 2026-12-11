@@ -4,12 +4,13 @@
 //   1. Only the status bar is reserved at the top; the page scrolls right up
 //      to it and down to the tab bar, with no fixed bands of empty space.
 //   2. Your Network is one row: icon, words, then the chevron at the right.
-//   3. Account is a section heading the size of "Your work", holding the
-//      participation settings, Connected apps (a small label) and the
-//      account buttons, in that order.
-//   4. Your steps' choices are outlined buttons that stay inside their card.
-//   5. "View all N projects" uses the same chevron as the rows; a project
-//      typed as a sentence gets the letter of its first real word.
+//   3. Account is a section heading, holding the participation settings,
+//      Connected apps (a small label) and the account buttons, in that order.
+//      Your steps, projects and activity are on Home, not here.
+//   4. Your steps' choices (on Home) are outlined buttons that stay inside
+//      their card.
+//   5. "View all N projects" (on Home) uses the same chevron as the rows; a
+//      project typed as a sentence gets the letter of its first real word.
 //   6. A step saved with the old wording reads as what the member did.
 //   7. The current tab's highlight sits inside the bar, clear of the edge.
 //   8. Crossing to desktop width and back with You open rebuilds Home once:
@@ -52,7 +53,7 @@ try {
   await app.load(390, 844, { init: seed });
   await app.wait(`window.AppNav && document.querySelector('#app-nav')`, 'app');
   await app.evaluate(`window.AppNav.go('you'); true`);
-  await app.wait(`document.querySelector('#profile-modal .ch-profile-top > .xp-account-label') && document.querySelectorAll('#profile-modal .home-step').length === 3 && document.querySelector('#profile-modal .home-more-list')`, 'You composed', 20000);
+  await app.wait(`document.querySelector('#profile-modal .ch-profile-top > .xp-account-label') && document.querySelectorAll('#mobile-you-content .home-step').length === 3 && document.querySelector('#mobile-you-content .home-more-list')`, 'You composed, and Home has the steps and projects', 20000);
   await app.sleep(600);
 
   const page = await app.evaluate(`JSON.stringify((() => {
@@ -68,16 +69,17 @@ try {
     return {
       scroller: r(top), header: r(q('.ch-profile-header')), nav: r(nav),
       network: { icon: r(btn.querySelector('.ch-your-network-icon')), text: r(btn.querySelector('.ch-your-network-text')), chevron: r(btn.querySelector('.fa-chevron-right')) },
-      account: { font: font(q('.xp-account-label')), work: font(q('#home-work-title')), apps: font(q('.ch-network-experiences-label')),
+      homeParts: [...document.querySelectorAll('#profile-modal [data-home]')].map(el => el.dataset.home),
+      account: { font: font(q('.xp-account-label')), apps: font(q('.ch-network-experiences-label')),
         order: [at(q('.xp-account-label')), at(settings), at(q('.ch-network-experiences-card')), at(q('.ch-profile-actions'))],
         participation: settings ? [...settings.querySelectorAll(':scope > details:not([hidden]) > summary')].map(s => s.textContent.trim()) : [] },
-      steps: [...document.querySelectorAll('#profile-modal .home-step')].map(step => ({
+      steps: [...document.querySelectorAll('#mobile-you-content .home-step')].map(step => ({
         text: step.innerText,
         buttons: [...step.querySelectorAll('.home-dismiss:not([data-step-remove])')].map(b => getComputedStyle(b).borderTopWidth),
         inside: [...step.querySelectorAll('button')].every(b => { const x = b.getBoundingClientRect(), c = step.getBoundingClientRect(); return x.left >= c.left - 1 && x.right <= c.right + 1; }),
       })),
-      more: !!q('.home-more-list summary .home-more-cta svg'),
-      initials: Object.fromEntries([...document.querySelectorAll('#profile-modal .home-mine-row')].map(row => [row.querySelector('strong')?.textContent, row.querySelector('.home-mine-icon')?.textContent])),
+      more: !!document.querySelector('#mobile-you-content .home-more-list summary .home-more-cta svg'),
+      initials: Object.fromEntries([...document.querySelectorAll('#mobile-you-content .home-mine-row')].map(row => [row.querySelector('strong')?.textContent, row.querySelector('.home-mine-icon')?.textContent])),
       tab: r(active),
     };
   })())`);
@@ -89,7 +91,8 @@ try {
   check(Math.abs(p.scroller.bottom - p.nav.top) <= 1, 'bottom: the page scrolls down to the tab bar', JSON.stringify([p.scroller.bottom, p.nav.top]));
   const n = p.network;
   check(Math.abs(n.text.mid - n.chevron.mid) <= 8 && n.chevron.left >= n.text.right - 1 && n.icon.right <= n.text.left + 1, 'Your Network: icon, words and chevron in one row', JSON.stringify(n));
-  check(p.account.font === p.account.work && p.account.apps < p.account.font, 'Account: a section heading like Your work; Connected apps is a small label', JSON.stringify(p.account));
+  check(p.account.font >= 16 && p.account.apps < p.account.font, 'Account: a section heading; Connected apps is a small label', JSON.stringify(p.account));
+  check(p.homeParts.length === 0, 'You holds none of Home\'s parts (steps, projects, activity)', JSON.stringify(p.homeParts));
   const o = p.account.order;
   check(o.every(i => i >= 0) && o.every((v, i) => i === 0 || v > o[i - 1]) && p.account.participation.includes('Participation settings'), 'Account holds the settings, then Connected apps, then the buttons', JSON.stringify(p.account));
   check(p.steps.every(s => s.buttons.every(w => parseFloat(w) >= 1) && s.inside) && p.steps[0].buttons.length === 3, 'Your steps: choices are outlined buttons inside their card', JSON.stringify(p.steps.map(s => s.buttons)));

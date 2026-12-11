@@ -1,14 +1,16 @@
-// Home is one question, at every width, for returning and new members,
+// Home is about you, at every width, for returning and new members,
 // populated and empty:
-//   1. Home shows the question alone: the heading, one input and Discover,
-//      all on the first screen. No photograph, credit line, ways in, example
-//      or search links, settings or other sections.
-//   2. Waiting on you is at the top of Inbox (only when something is
-//      waiting) and counted in the Inbox badge.
-//   3. Your work is in You: your activity when there are records, your
-//      projects when there are projects; empty parts stay hidden.
+//   1. Home shows the question first (the heading, one input and Discover,
+//      on the first screen), then only what the member has: one line on
+//      what's waiting, Your projects, Your activity. A new member sees the
+//      question alone. No photograph, credit line, ways in, example or search
+//      links, or settings.
+//   2. Waiting on you itself is at the top of Inbox (only when something is
+//      waiting) and counted in the Inbox badge; Home's line opens Inbox.
+//   3. You holds the settings (under Account), not Your steps, projects or
+//      activity.
 //   4. #444 is unchanged: a proposed outcome is a Waiting on you row that
-//      opens the collaboration (now in You) with Confirm focused.
+//      opens the collaboration (in You) with Confirm focused.
 // Screenshots of Home, Inbox and You go to outDir.
 //
 //   node scripts/tests/browser/run-home-layout.mjs [outDir]
@@ -101,9 +103,10 @@ try {
       await app.load(width, height);
       await app.evaluate(seed(kind));
       await app.sleep(1200);
-      // 1. Home is the question alone.
+      // 1. Home: the question first, then only what this member has.
+      const expected = { returning: 'goal,mine,signals', 'returning-attention': 'goal,waitline,mine,signals', 'returning-empty': 'goal,mine', new: 'goal' }[kind];
+      await app.wait(`(${home}).shown.join() === ${literal(expected)}`, `${tag}: Home shows ${expected}`, 8000).catch(async () => fail(`${tag}: Home shows ${(await app.evaluate(home)).shown.join(', ')}, expected ${expected}`));
       const h = await app.evaluate(home);
-      if (h.shown.join() !== 'goal') fail(`${tag}: Home shows ${h.shown.join(', ')}`);
       if (h.extras) fail(`${tag}: ${h.extras} extra element(s) on Home`);
       if (h.inputs.join() !== 'home-idea-input') fail(`${tag}: Home inputs ${h.inputs.join(', ')}`);
       if (JSON.stringify(h.buttons) !== '["Discover"]') fail(`${tag}: form buttons ${h.buttons}`);
@@ -120,17 +123,20 @@ try {
         const text = await app.evaluate(`document.querySelector('#messages-modal [data-home=attention]').innerText`);
         if (!/^Waiting on you/.test(text)) fail(`${tag}: Waiting on you heading ${text.slice(0, 60)}`);
         await shot(`${kind}-${width}-inbox`);
+        // Home's one line opens Inbox.
+        await app.evaluate(`window.AppNav.go('home'); true`);
+        await app.sleep(300);
+        const line = await app.evaluate(`(() => { const root = document.querySelector(innerWidth >= 1024 ? '#cd-home' : '#mobile-you-content'); const w = root.querySelector('[data-home=waitline]'); return w && !w.hidden ? w.innerText : ''; })()`);
+        if (!/things? (is|are) waiting on you/.test(line) || !/Open Inbox/.test(line)) fail(`${tag}: Home's waiting line ${line}`);
+        await app.evaluate(`(innerWidth >= 1024 ? document.querySelector('#cd-home') : document.querySelector('#mobile-you-content')).querySelector('[data-open-inbox]').click(); true`);
+        await app.wait(`document.body.dataset.destination === 'inbox'`, `${tag}: Open Inbox goes to Inbox`, 4000);
       }
-      // 3. Your work in You.
+      // 3. You: the settings under Account; nothing of Home's.
       await app.evaluate(`window.AppNav.go('you'); true`);
-      await app.wait(`document.querySelector('#profile-modal .home-work')`, `${tag}: Your work in You`, 8000);
+      await app.wait(`document.querySelector('#profile-modal .ch-profile-top > .home-entry-settings')`, `${tag}: settings in You`, 8000);
       await app.sleep(600);
-      const work = await app.evaluate(`JSON.stringify({ signals: ${visible('#profile-modal [data-home=signals]')}, mine: ${visible('#profile-modal [data-home=mine]')}, title: ${visible('#profile-modal #home-work-title')} })`).then(JSON.parse);
-      if (!work.title) fail(`${tag}: Your work has no visible title`);
-      if (work.signals !== (kind === 'returning' || kind === 'returning-attention')) fail(`${tag}: Your activity ${work.signals ? 'shown' : 'hidden'}`);
-      if (work.mine !== (kind !== 'new')) fail(`${tag}: Your projects ${work.mine ? 'shown' : 'hidden'}`);
-      await app.evaluate(`document.querySelector('#profile-modal .home-work').scrollIntoView({ block: 'start' }); true`);
-      await app.sleep(200);
+      const you = await app.evaluate(`JSON.stringify({ parts: [...document.querySelectorAll('#profile-modal [data-home]')].map(el => el.dataset.home), title: !!document.querySelector('#profile-modal #home-work-title') })`).then(JSON.parse);
+      if (you.parts.length || you.title) fail(`${tag}: You still holds ${you.parts.join(', ') || 'a Your work title'}`);
       await shot(`${kind}-${width}-you`);
       // 4. #444 unchanged: from Inbox, Confirm focused in You.
       if (waiting) {
@@ -144,7 +150,7 @@ try {
       }
       await app.evaluate(`window.AppNav.go('home'); true`);
       await app.sleep(300);
-      report.push(`${tag}: Home is the question alone; Inbox ${waiting ? 'shows Waiting on you' : 'has nothing waiting'}; Your work: ${[work.signals && 'activity', work.mine && 'projects'].filter(Boolean).join(', ') || 'settings only'}`);
+      report.push(`${tag}: Home shows ${h.shown.join(', ')}; Inbox ${waiting ? 'shows Waiting on you' : 'has nothing waiting'}; You: settings`);
     }
   }
   const ours = app.errors.filter(e => /home-view\.js|start-daily-digest\.js|hpoe-collaboration\.js|app-nav\.js|profile\.js/.test(e));

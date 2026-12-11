@@ -1,7 +1,7 @@
 // The collaboration outcome workflow in the real app (headless Chrome, fake
-// backend), as both participants. Home is one question: the member's own
-// steps are in You (Your work → Your activity), and what others wait on is
-// in Inbox (Waiting on you).
+// backend), as both participants. The member's own steps are in Your
+// activity on Home; what others wait on is in Inbox (Waiting on you); the
+// collaboration itself opens in You.
 //   1. With the first action confirmed by both, Your activity shows "Record
 //      what came out of it"; it opens that collaboration's outcome form in You
 //      with the description focused, and proposing sends
@@ -60,13 +60,12 @@ const setup = `(async () => {
   window.HPOEReusableOutcomes = true;
   return true;
 })()`;
-// Rebuild Home and the brief for the current viewer (a new page visit),
-// then open You, where Your activity is.
+// Rebuild Home and the brief for the current viewer (a new page visit), and
+// stay on Home, where Your activity is.
 const visit = `(async () => {
   window.AppNav.go('home');
   window.HomeView.clear(); window.HomeView.show();
   await window.StartDailyDigest.renderNetworkReflection(window.currentUserProfile);
-  window.AppNav.go('you');
   return true;
 })()`;
 const homeAction = label => `[...document.querySelectorAll('.home-signals .ie-brief-action')].find(b => b.textContent === ${label === 'record' ? "'Record what came out of it'" : label === 'review' ? "'Review the outcome'" : "'Report that you reused it'"})`;
@@ -95,7 +94,7 @@ try {
     await app.wait(`window.__collab.outcome`, `${layout}: proposal sent`);
     const proposeCall = await app.evaluate(`JSON.stringify(window.__collab.calls.at(-1))`);
     if (proposeCall !== JSON.stringify({ viewer: 'me', p_collaboration: 'col-1', p_action: 'propose', p_kind: 'asset', p_description: 'Shared planting checklist' })) fail(`${layout}: propose call ${proposeCall}`);
-    results.push(`${layout}: member records an outcome from Your activity in You (form opened, description focused, proposed)`);
+    results.push(`${layout}: member records an outcome from Your activity on Home (the form opens in You, description focused, proposed)`);
 
     // 2. The proposer's next visit: proposed, not confirmed, no action.
     await app.evaluate(visit);

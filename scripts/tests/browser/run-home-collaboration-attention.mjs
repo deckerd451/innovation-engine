@@ -1,6 +1,6 @@
 // "Waiting on you" (at the top of Inbox): collaboration steps another member
 // is waiting on, in the real app (headless Chrome, fake backend), at desktop
-// and phone widths. Home itself is the question alone.
+// and phone widths. Home shows the question first and one line saying something is waiting.
 //   1. An outcome the collaborator proposed is a row in Waiting on you, with
 //      its button on the first screen of Inbox; the button opens that
 //      collaboration (in You) with the existing Confirm button focused;
@@ -69,7 +69,7 @@ const visit = `(async () => {
 })()`;
 const rowButton = `document.querySelector('[data-home=attention] [data-attention-collaboration]')`;
 const rowText = `(${rowButton}?.closest('.home-row')?.innerText || '')`;
-// Your activity is in You (Your work); read whether or not You is open.
+// Your activity is on Home; read whether or not Home is on screen.
 const signalsText = `(document.querySelector('.home-signals')?.hidden ? '' : (document.querySelector('.home-signals')?.textContent || ''))`;
 const scrollTop = `document.querySelector('#messages-modal .modal-content')?.scrollTo(0,0); document.querySelector('#messages-modal .home-waiting')?.scrollIntoView({block:'start'}); true`;
 const onFirstScreen = `(() => { const r = ${rowButton}?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight; })()`;
@@ -90,7 +90,7 @@ try {
     if (!/proposed an outcome of "Explore a small community garden"\. Confirm it if you agree\./.test(proposal)) fail(`${layout}: proposal text ${proposal}`);
     if (!proposal.includes('Review the outcome')) fail(`${layout}: proposal action`);
     if (/PAIR-PRIVATE/.test(proposal)) fail(`${layout}: outcome text copied into attention`);
-    if ((await app.evaluate(homeSections)) !== 'goal') fail(`${layout}: Home is not the question alone`);
+    { const shown = (await app.evaluate(homeSections)).split(','); if (shown[0] !== 'goal' || !shown.includes('waitline')) fail(`${layout}: Home shows ${shown.join(',')}, expected the question first and the waiting line`); }
     if (!await app.evaluate(`Boolean(document.querySelector('#messages-modal [data-home=attention] .home-row [data-attention-collaboration]'))`)) fail(`${layout}: the row is not in Inbox`);
     await app.evaluate(scrollTop); await app.sleep(200);
     if (!await app.evaluate(onFirstScreen)) fail(`${layout}: the action is not on the first screen`);
