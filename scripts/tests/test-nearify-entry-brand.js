@@ -6,9 +6,9 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const html = fs.readFileSync('index.html', 'utf8');
-const scriptMatch = html.match(/<script>\s*\/\/ Nearify referral handoff:[\s\S]*?<\/script>/);
+const scriptMatch = html.match(/<script\b[^>]*>\s*\/\/ Nearify referral handoff:[\s\S]*?<\/script>/i);
 assert.ok(scriptMatch, 'index.html should contain the Nearify referral handoff script');
-const script = scriptMatch[0].replace(/^<script>|<\/script>$/g, '');
+const script = scriptMatch[0].replace(/^<script\b[^>]*>|<\/script>$/gi, '');
 
 function run(search, options = {}) {
   const classes = new Set();
