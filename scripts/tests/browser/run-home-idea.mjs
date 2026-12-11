@@ -405,7 +405,7 @@ try {
     }, ROOT());
     check(/What would you like to change, create, or make possible/i.test(section.text) && section.inputs === 1 && JSON.stringify(section.buttons) === '["Discover"]',
       `${name}: one input and one action, with the plain promise`, JSON.stringify(section));
-    check(!section.resume && !/worksheet|draft|Get help|next step/i.test(section.text) && section.only === 'goal' && section.links === 0, `${name}: the question is all of Home, with no example or search links; no worksheet language or draft resume`, JSON.stringify(section));
+    check(!section.resume && !/worksheet|draft|Get help|next step/i.test(section.text) && section.only.split(',')[0] === 'goal' && section.only.split(',').every(p => ['goal', 'waitline', 'steps', 'mine', 'signals'].includes(p)) && section.links === 0, `${name}: Home leads with the question, then only the member's own things, with no example or search links; no worksheet language or draft resume`, JSON.stringify(section));
 
     // An idea about Python: members who list it, under Explore's name rules.
     let r = await askIdea('Python mentoring for teens');

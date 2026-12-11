@@ -46,14 +46,18 @@ try {
       const top = c.top - (header ? header.getBoundingClientRect().bottom : a.top);
       const bottom = Math.min(a.bottom, innerHeight) - c.bottom;
       return { spacing: getComputedStyle(title).letterSpacing, size: parseFloat(getComputedStyle(title).fontSize), arrow: getComputedStyle(button, '::after').content,
-        border: getComputedStyle(focus).borderBottomWidth, top: Math.round(top), bottom: Math.round(bottom), question: title.textContent.trim() };
+        border: getComputedStyle(focus).borderBottomWidth, top: Math.round(top), bottom: Math.round(bottom), question: title.textContent.trim(),
+        alone: [...document.querySelectorAll('.home-view .home-grid > [data-home]')].filter(el => !el.hidden && el.getClientRects().length).length === 1 };
     })()`);
     const em = parseFloat(home.spacing) / home.size;
     check(em > -0.04 && em < -0.03, `${layout}: Home's headline letters have room (${em.toFixed(3)}em)`);
     check(/→/.test(home.arrow) && !/↗/.test(home.arrow), `${layout}: Discover's arrow is a plain → (${home.arrow})`);
     if (layout === 'desktop') {
       check(home.border === '0px', `${layout}: no divider under Home's card`);
-      check(Math.abs(home.top - home.bottom) <= 48, `${layout}: the card sits in the middle of the free space (above ${home.top}px, below ${home.bottom}px)`);
+      // Alone, the card sits in the middle of the free space; with the
+      // member's own things under it, it leads from the top.
+      if (home.alone) check(Math.abs(home.top - home.bottom) <= 48, `${layout}: the card, alone, sits in the middle of the free space (above ${home.top}px, below ${home.bottom}px)`);
+      else check(home.top <= 96, `${layout}: with the member's own things under it, the card leads from the top (${home.top}px below the header)`);
     }
     await shot(`${layout}-home`);
 
