@@ -228,6 +228,7 @@ ${debug ? `
   // ----------------------------------------------------------------
   let opener = null; // focus returns here on close
   let borrowed = []; // [element, placeholder] moved in from You
+  let openedFor = null; // the member Settings was opened for
 
   // The participation pilot (only when the member is eligible) and the
   // Nearify row. Each is shown in Settings only if it exists and is meant to
@@ -261,6 +262,7 @@ ${debug ? `
   function open() {
     if (document.getElementById('settings-modal-overlay')) return; // already open
     opener = document.activeElement;
+    openedFor = window.currentUserProfile?.id || null;
     const div = document.createElement('div');
     div.innerHTML = buildModal();
     document.body.appendChild(div.firstElementChild);
@@ -356,6 +358,15 @@ ${debug ? `
     if (!document.getElementById('settings-modal-overlay')) return;
     if (e.key === 'Escape') close();
     else if (e.key === 'Tab') trapTab(e);
+  });
+
+  // Settings holds this member's controls (photo, pilot, Nearify): it never
+  // outlives their session. Sign-out, or another member signing in, closes it
+  // and the borrowed controls go back to You (or away with it).
+  window.addEventListener('user-logged-out', () => close());
+  window.addEventListener('profile-loaded', (e) => {
+    const id = e.detail?.profile?.id || window.currentUserProfile?.id || null;
+    if (document.getElementById('settings-modal-overlay') && id !== openedFor) close();
   });
 
   // ----------------------------------------------------------------

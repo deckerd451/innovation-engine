@@ -447,6 +447,12 @@ try {
     const back = await evaluate(`JSON.stringify({ rows: document.querySelectorAll('#nearify-experience-row').length, inYou: !!document.querySelector('#profile-modal #nearify-experience-row'), shownInYou: !!document.querySelector('#profile-modal #nearify-experience-row')?.getClientRects().length })`);
     check(back === '{"rows":1,"inYou":true,"shownInYou":false}', `${name}: closing gives the Nearify row back to You, where it is not shown`, back);
 
+    // Signing out (here, or in another tab) while Settings is open closes it,
+    // and none of this member's controls stay on the page.
+    await openSettings();
+    const after = await evaluate(`(() => { window.dispatchEvent(new CustomEvent('user-logged-out')); return JSON.stringify({ open: !!document.getElementById('settings-modal-overlay'), rows: document.querySelectorAll('#nearify-experience-row').length, photo: !!document.getElementById('settings-photo-visible') }); })()`);
+    check(after === '{"open":false,"rows":0,"photo":false}', `${name}: signing out closes Settings and leaves none of the member's controls`, after);
+
     // 6. Debug Mode is for developers: only while debugging is on.
     await loadHome('established', vp, '&debug=1');
     await openSettings();
