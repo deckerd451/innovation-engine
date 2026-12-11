@@ -224,6 +224,9 @@ async function loadReceivedRequests(target = null) {
   const afterChange = async () => {
     if (inline) {
       await loadReceivedRequests(target);
+      // Waiting on you (and its Inbox count) reads Home's attention data:
+      // re-read it, not only the network reflection.
+      await window.HomeView?.refreshAttention?.();
       await window.StartDailyDigest?.renderNetworkReflection?.(window.currentUserProfile || null);
     } else {
       await loadAllSections();

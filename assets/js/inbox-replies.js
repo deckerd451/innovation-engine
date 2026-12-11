@@ -14,6 +14,9 @@
   if (window.InboxReplies) return;
 
   let metOpen = false;
+  // Signing out (or a newer render) invalidates a render still loading, so a
+  // previous member's lists are never put back.
+  let generation = 0;
 
   function content() {
     return document.querySelector('#messages-modal .modal-content');
@@ -96,11 +99,19 @@
   }
 
   async function render() {
-    if (document.body.dataset.destination !== 'inbox' || !window.currentUserProfile?.id) return;
+    const memberId = window.currentUserProfile?.id;
+    if (document.body.dataset.destination !== 'inbox' || !memberId) return;
+    const mine = ++generation;
     const requests = requestsSlot();
     const met = metSlot();
     place(requests, met);
     await Promise.all([renderRequests(requests), renderMet(met)]);
+    if (mine !== generation || window.currentUserProfile?.id !== memberId) {
+      // Another member (or nobody): these lists are not theirs. A newer
+      // render for the same member reuses the same slots and finishes them.
+      if (window.currentUserProfile?.id !== memberId) { requests.remove(); met.remove(); }
+      return;
+    }
     // Waiting on you may have arrived after these; keep the order.
     place(requests, met);
   }
@@ -121,6 +132,7 @@
   });
   window.addEventListener('user-logged-out', () => {
     metOpen = false;
+    generation += 1;
     content()?.querySelectorAll('.inbox-top > .inbox-requests, .inbox-top > .inbox-met').forEach(el => el.remove());
   });
 

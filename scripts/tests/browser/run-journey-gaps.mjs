@@ -136,12 +136,34 @@ try {
     await h.sleep(600);
     check(await h.evaluate(`document.activeElement?.id === 'inbox-requests-title' && (document.getElementById('connection-requests-panel')?.classList.contains('hidden') ?? true)`),
       `${layout}: See who goes to the list in Inbox (no pop-up)`);
+    // The fake server's start data is static: once accepted, it would report
+    // no pending request, so Waiting on you must re-read it to drop the row.
+    await h.evaluate(`window.__immediate = { ...(window.__immediate || {}), pending_requests: { count: 0, items: [] } }; true`);
     await h.evaluate(`document.querySelector('#messages-modal .inbox-requests .crp-accept').click(); true`);
     await h.wait(`(() => { const r = document.querySelector('#messages-modal .inbox-requests'); return /Connection accepted/.test(r.querySelector('.inbox-requests-status')?.textContent || '') && !r.querySelector('.crp-item'); })()`, 'accepted in place', 8000)
       .then(() => check(true, `${layout}: Accept answers it in place and says so`))
       .catch(async () => check(false, `${layout}: Accept answers it in place and says so`, await h.evaluate(`document.querySelector('#messages-modal .inbox-requests')?.innerText`)));
     const db = await h.evaluate(`JSON.stringify(window.supabase.__db.connections.filter(c => c.to_user_id === window.currentUserProfile.id).map(c => c.status))`);
     check(!/pending/.test(db) && /accepted/.test(db), `${layout}: the request is accepted in the data`, db);
+    await h.wait(`!/wants to connect/.test(document.querySelector('#messages-modal .inbox-waiting')?.innerText || '')`, 'Waiting refreshed', 8000)
+      .then(() => check(true, `${layout}: Waiting on you no longer counts the answered request`))
+      .catch(async () => check(false, `${layout}: Waiting on you no longer counts the answered request`, await h.evaluate(`document.querySelector('#messages-modal .inbox-waiting')?.innerText`)));
+    // Signing out while Inbox is still loading never puts the lists back.
+    const leftovers = await h.evaluate(`(async () => {
+      const pending = window.InboxReplies.render();
+      const profile = window.currentUserProfile;
+      window.currentUserProfile = null;
+      window.dispatchEvent(new CustomEvent('user-logged-out'));
+      await pending;
+      await new Promise(r => setTimeout(r, 300));
+      const n = document.querySelectorAll('#messages-modal .inbox-requests, #messages-modal .inbox-met').length;
+      window.currentUserProfile = profile;
+      return n;
+    })()`);
+    check(leftovers === 0, `${layout}: signing out during a load leaves no connection requests or People you met behind`, String(leftovers));
+    // Sign back in, as the harness does, for the checks that follow.
+    await h.evaluate(`window.dispatchEvent(new CustomEvent('profile-loaded', { detail: { user: { id: 'auth-me' }, profile: window.currentUserProfile } })); true`);
+    await h.sleep(800);
 
     // Discover: where Your steps are.
     await h.evaluate(`window.AppNav.go('home'); true`);
