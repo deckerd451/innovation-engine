@@ -211,10 +211,26 @@ async function loadAllSections() {
 }
 
 // Load received requests
-async function loadReceivedRequests() {
-  const container = document.getElementById('crp-received');
-  if (!container) return;
-  
+// The received requests, in the panel's Received tab or (inline) in Inbox,
+// where they are answered in place. Inline, a change also refreshes Waiting
+// on you and is announced in the list's own status line.
+async function loadReceivedRequests(target = null) {
+  const container = target || document.getElementById('crp-received');
+  if (!container) return 0;
+  const inline = !!target;
+  const notify = inline
+    ? (message) => { const line = container.closest('.inbox-requests')?.querySelector('.inbox-requests-status'); if (line) line.textContent = message; }
+    : showPanelNotification;
+  const afterChange = async () => {
+    if (inline) {
+      await loadReceivedRequests(target);
+      await window.StartDailyDigest?.renderNetworkReflection?.(window.currentUserProfile || null);
+    } else {
+      await loadAllSections();
+    }
+    await refreshPendingCount();
+  };
+
   container.innerHTML = '<div class="crp-loading"><i class="fas fa-spinner fa-spin"></i> Loading...</div>';
   
   try {
@@ -223,7 +239,7 @@ async function loadReceivedRequests() {
     
     if (requests.length === 0) {
       container.innerHTML = '<div class="crp-empty">No pending requests</div>';
-      return;
+      return 0;
     }
     
     container.innerHTML = requests.map(req => {
@@ -241,10 +257,10 @@ async function loadReceivedRequests() {
           </div>
           <div class="crp-item-actions">
             <button type="button" class="crp-accept" data-id="${esc(req.id)}" title="Accept" aria-label="Accept ${esc(user.name || 'this request')}">
-              <i class="fas fa-check" aria-hidden="true"></i>
+              <i class="fas fa-check" aria-hidden="true"></i><span class="crp-btn-text">Accept</span>
             </button>
             <button type="button" class="crp-decline" data-id="${esc(req.id)}" title="Decline" aria-label="Decline ${esc(user.name || 'this request')}">
-              <i class="fas fa-times" aria-hidden="true"></i>
+              <i class="fas fa-times" aria-hidden="true"></i><span class="crp-btn-text">Decline</span>
             </button>
           </div>
         </div>
@@ -258,14 +274,16 @@ async function loadReceivedRequests() {
           btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
           const result = await acceptConnectionRequest(btn.dataset.id);
           if (!result?.success) throw new Error(connectionActionErrorMessage(result, 'Failed to accept connection request.'));
-          showPanelNotification('Connection accepted!', 'success');
-          await loadAllSections();
-          await refreshPendingCount();
+          notify('Connection accepted!', 'success');
+          await afterChange();
         } catch (err) {
-          showPanelNotification(err.message, 'error');
-          await loadReceivedRequests();
+          notify(err.message, 'error');
+          await loadReceivedRequests(target);
         }
-        if (req.context_type === 'collaboration_concierge' && await connectionWasAccepted(req.id)) {
+        // The request this button answers (`req` was never defined here, so
+        // an accepted collaboration invitation never reached the concierge).
+        const req = requests.find(item => String(item.id) === String(btn.dataset.id));
+        if (req?.context_type === 'collaboration_concierge' && await connectionWasAccepted(req.id)) {
           await window.CollaborationConcierge?.accept?.(req.id);
         }
       });
@@ -277,21 +295,26 @@ async function loadReceivedRequests() {
           btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
           const result = await declineConnectionRequest(btn.dataset.id);
           if (!result?.success) throw new Error(connectionActionErrorMessage(result, 'Failed to decline connection request.'));
-          showPanelNotification('Request declined.', 'info');
-          await loadAllSections();
-          await refreshPendingCount();
+          notify('Request declined.', 'info');
+          await afterChange();
         } catch (err) {
-          showPanelNotification(err.message, 'error');
-          await loadReceivedRequests();
+          notify(err.message, 'error');
+          await loadReceivedRequests(target);
         }
       });
     });
     
+    return requests.length;
   } catch (err) {
     console.error('Error loading received requests:', err);
     container.innerHTML = '<div class="crp-error">Error loading requests</div>';
+    return 0;
   }
 }
+
+// Inbox draws the same list in place (inbox-replies.js). Resolves to how
+// many requests are waiting.
+window.ConnectionRequestsInline = { render: (container) => loadReceivedRequests(container) };
 
 // Load sent requests
 async function loadSentRequests() {

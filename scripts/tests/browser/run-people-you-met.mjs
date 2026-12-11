@@ -1,4 +1,4 @@
-// "People you met" in Your Network, and Bluetooth messages, as members see
+// "People you met" in Inbox, and Bluetooth messages, as members see
 // them: real index.html in headless Google Chrome against the synthetic
 // community of run-home-community.mjs plus synthetic Nearify encounters
 // (test-only fake client; nothing reaches a database), on iPhone and
@@ -364,11 +364,13 @@ const metCards = () => callInPage(function () {
   });
 });
 const card = (cards, first) => cards.find(c => c.name.startsWith(first));
-const openYourNetwork = async () => {
-  await press('#app-nav [data-destination="you"]', 'You');
-  await waitFor(`document.getElementById('btn-open-your-network')`, 'Your Network entry', 8000);
-  await press('#btn-open-your-network', 'Your Network');
-  await waitFor(`document.querySelectorAll('#cd-network-history .ch-peer-card').length > 0`, 'People you met', 10000);
+// People you met is in Inbox: one row, "People you met at events · N",
+// that opens the section.
+const openPeopleYouMet = async () => {
+  await press('#app-nav [data-destination="inbox"]', 'Inbox');
+  await waitFor(`(() => { const d = document.querySelector('#messages-modal .inbox-met'); return d && !d.hidden && d.getClientRects().length > 0; })()`, 'People you met row in Inbox', 10000);
+  await evaluate(`(() => { const d = document.querySelector('#messages-modal .inbox-met'); if (!d.open) d.querySelector('summary').click(); return true; })()`);
+  await waitFor(`document.querySelectorAll('#cd-network-history .ch-peer-card').length > 0 && document.querySelector('#cd-network-history .ch-peer-card').getClientRects().length > 0`, 'People you met', 10000);
   await sleep(500);
 };
 
@@ -405,8 +407,10 @@ try {
       await evaluate(`window.__eventModeOpened = false; document.getElementById('__event-mode-anchor')?.remove(); document.getElementById('btn-event-mode')?.remove(); true`);
     }
 
-    // 2. Your Network → People you met: each person once.
-    await openYourNetwork();
+    // 2. Inbox → People you met: each person once.
+    await openPeopleYouMet();
+    check(/^People you met at events · 6$/.test(await evaluate(`document.querySelector('#messages-modal .inbox-met summary').textContent.trim()`)),
+      `${name}: Inbox shows one row, "People you met at events · 6"`, await evaluate(`document.querySelector('#messages-modal .inbox-met summary')?.textContent`));
     let cards = await metCards();
     const names = cards.map(c => c.name);
     check(JSON.stringify(names) === JSON.stringify(['Riley (fixture)', 'Dana (fixture)', 'Jordan (fixture)', 'Eli (fixture)', 'Sam (fixture)', 'Ana "A" <b>x</b> (fixture)']),
@@ -469,6 +473,13 @@ try {
     check(/Eli/.test(panel) && /Accept/i.test(panel), `${name}: Respond opens their profile, with Accept`, panel.slice(0, 240));
     await evaluate(`window.closeNodePanel?.(); true`);
     await sleep(400);
+
+    // The Network page doesn't show it any more (Inbox is its one place).
+    await evaluate(`window.AppNav.openNetwork?.(); true`);
+    await sleep(800);
+    check(!(await evaluate(`!!document.querySelector('#cd-explore-body #cd-network-history')`)), `${name}: the Network page no longer shows People you met`);
+    await press('#app-nav [data-destination="inbox"]', 'Inbox');
+    await sleep(600);
 
     // 5. Navigation and the map unchanged.
     const nav = await evaluate(`[...document.querySelectorAll('#app-nav .app-nav-btn > span:not(.app-nav-badge)')].map(s => s.textContent.trim()).join(' | ')`);

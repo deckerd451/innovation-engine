@@ -2,6 +2,8 @@
 //
 //   - Explore → Projects lists the community's active projects, the member's
 //     own first and marked "Yours", not only the member's own.
+//   - Inbox lists connection requests under Waiting on you, answered in
+//     place (See who goes there, no pop-up).
 //   - Explore on phones shows Suggested for you and New in the community
 //     above the tabs (desktop keeps its rail); the search says "Search the
 //     community".
@@ -34,6 +36,8 @@ try {
       db.conversations.push(
         { id: 'conv-empty', participant_1_id: me, participant_2_id: 'm-eli', last_message_at: new Date().toISOString(), last_message_preview: null },
         { id: 'conv-real', participant_1_id: me, participant_2_id: 'm-ana', last_message_at: new Date().toISOString(), last_message_preview: 'Hello there' });
+      // Real connection rows have ids (the fixture's don't).
+      (db.connections || []).forEach((c, i) => { if (!c.id) c.id = 'conn-' + i; });
       // Ana's profile was imported from an event and never claimed.
       const ana = db.community.find(p => p.id === 'm-ana'); if (ana) ana.user_id = null;
     })();` });
@@ -118,6 +122,26 @@ try {
     await h.sleep(1200);
     check(/1 person wants to connect with you/.test(await h.evaluate(`document.getElementById('messages-modal').innerText`)),
       `${layout}: Inbox shows the waiting request instead`);
+    // The request itself is listed in Inbox and answered in place; See who
+    // goes to it (no pop-up). People you met stays hidden: nobody met.
+    await h.wait(`(() => { const r = document.querySelector('#messages-modal .inbox-requests'); return r && !r.hidden && r.querySelectorAll('.crp-item').length === 1; })()`, 'requests in Inbox', 8000)
+      .then(() => check(true, `${layout}: Inbox lists the connection request under Waiting on you`))
+      .catch(() => check(false, `${layout}: Inbox lists the connection request under Waiting on you`));
+    const req = JSON.parse(await h.evaluate(`JSON.stringify((() => { const r = document.querySelector('#messages-modal .inbox-requests'); const b = [...r.querySelectorAll('.crp-item-actions button')];
+      return { name: r.querySelector('.crp-item-name')?.textContent, buttons: b.map(x => x.innerText.trim()), labels: b.map(x => x.getAttribute('aria-label')), sizes: b.map(x => Math.round(x.getBoundingClientRect().height)),
+        metHidden: document.querySelector('#messages-modal .inbox-met')?.hidden !== false }; })())`));
+    check(/Eli/.test(req.name) && req.buttons.join() === 'Accept,Decline' && req.labels.every(l => /Eli/.test(l)) && req.sizes.every(x => x >= 44) && req.metHidden,
+      `${layout}: each request has Accept and Decline in words (44px, named for the person); People you met hidden when nobody was met`, JSON.stringify(req));
+    await h.evaluate(`[...document.querySelectorAll('#messages-modal .inbox-waiting button')].find(b => /See who/.test(b.innerText))?.click(); true`);
+    await h.sleep(600);
+    check(await h.evaluate(`document.activeElement?.id === 'inbox-requests-title' && (document.getElementById('connection-requests-panel')?.classList.contains('hidden') ?? true)`),
+      `${layout}: See who goes to the list in Inbox (no pop-up)`);
+    await h.evaluate(`document.querySelector('#messages-modal .inbox-requests .crp-accept').click(); true`);
+    await h.wait(`(() => { const r = document.querySelector('#messages-modal .inbox-requests'); return /Connection accepted/.test(r.querySelector('.inbox-requests-status')?.textContent || '') && !r.querySelector('.crp-item'); })()`, 'accepted in place', 8000)
+      .then(() => check(true, `${layout}: Accept answers it in place and says so`))
+      .catch(async () => check(false, `${layout}: Accept answers it in place and says so`, await h.evaluate(`document.querySelector('#messages-modal .inbox-requests')?.innerText`)));
+    const db = await h.evaluate(`JSON.stringify(window.supabase.__db.connections.filter(c => c.to_user_id === window.currentUserProfile.id).map(c => c.status))`);
+    check(!/pending/.test(db) && /accepted/.test(db), `${layout}: the request is accepted in the data`, db);
 
     // Discover: where Your steps are.
     await h.evaluate(`window.AppNav.go('home'); true`);

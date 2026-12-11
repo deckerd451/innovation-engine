@@ -1327,11 +1327,19 @@
     if (event.detail?.destination !== 'inbox') return;
     const content = document.querySelector('#messages-modal .modal-content');
     if (!content) return;
-    let slot = content.querySelector(':scope > .inbox-waiting');
+    // One block above the conversations holds everything that needs a reply
+    // (inbox-replies.js adds connection requests and People you met to it).
+    let top = content.querySelector(':scope > .inbox-top');
+    if (!top) {
+      top = document.createElement('div');
+      top.className = 'inbox-top';
+      content.insertBefore(top, document.getElementById('messages-container'));
+    }
+    let slot = top.querySelector(':scope > .inbox-waiting');
     if (!slot) {
       slot = document.createElement('div');
       slot.className = 'inbox-waiting';
-      content.insertBefore(slot, document.getElementById('messages-container'));
+      top.prepend(slot);
     }
     attachWaiting(slot);
   });
