@@ -107,6 +107,14 @@ try {
     check(await run(`!!document.querySelector('.ie-door-brand-nearify').getClientRects().length && !document.querySelector('.ie-door-brand-ie').getClientRects().length && document.querySelector('.ie-door-brand-nearify').textContent.trim() === 'Nearify · CharlestonHacks'`),
       `${layout}: on a Nearify member's device the sign-in screen says Nearify`);
     await shot(`${layout}-sign-in-nearify`);
+    const anonymousReflectionCalls = await run(`(async () => {
+      const original = window.getStartSequenceData;
+      let calls = 0;
+      window.getStartSequenceData = async () => { calls++; throw new Error('User not authenticated'); };
+      try { await window.StartDailyDigest.renderNetworkReflection(null); return calls; }
+      finally { window.getStartSequenceData = original; }
+    })()`);
+    check(anonymousReflectionCalls === 0, `${layout}: signed-out front door skips authenticated reflection data`);
     await run(`document.documentElement.classList.remove('ie-door-nearify'); window.currentUserProfile = window.__member; true`);
 
     // 2. The idea before sign-in.
