@@ -526,8 +526,8 @@
     catch (_) { if (button) button.textContent = 'Copy failed — select the text and copy it'; return false; }
   }
 
-  // Back returns to where the task was opened: You (Your work) or Home.
-  function backLabel() { return document.body.dataset.destination === 'you' ? 'You' : 'My Space'; }
+  // Back returns to where the task was opened: Home (Your projects) or You.
+  function backLabel() { return document.body.dataset.destination === 'you' ? 'You' : 'Home'; }
 
   async function handleClick(event, root) {
     const session = current;

@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 'use strict';
 
-// Home is one question (checked from the source so it runs in CI; the
-// browser tests measure it):
-//  1. Home builds one section: the question, its box and its results. No
-//     photograph, example links, settings or other sections.
-//  2. Waiting on you is built for Inbox, and counted in the Inbox badge.
-//  3. Your work (steps, activity, projects, participation and collaboration
-//     settings) is built for You, which mounts it.
+// Home is about you (checked from the source so it runs in CI; the browser
+// tests measure it):
+//  1. Home builds the question first, then one line on what's waiting, Your
+//     steps, Your projects and Your activity, in that order. No photograph,
+//     example links or settings.
+//  2. Waiting on you itself is built for Inbox, and counted in the Inbox badge.
+//  3. Participation and collaboration settings are built for You, which
+//     mounts them.
 //  4. Desktop is one column.
 
 const assert = require('node:assert/strict');
@@ -24,7 +25,8 @@ const xp = fs.readFileSync(path.join(root, 'assets/js/experience-v033.js'), 'utf
 const build = js.slice(js.indexOf('function build('), js.indexOf('function attachWaiting('));
 const home = build.slice(build.indexOf('target.innerHTML'), build.indexOf('const offstage'));
 // 1
-assert.deepEqual([...home.matchAll(/data-home="([a-z]+)"/g)].map(m => m[1]), ['goal'], 'Home is the question only');
+assert.deepEqual([...home.matchAll(/data-home="([a-z]+)"/g)].map(m => m[1]), ['goal', 'waitline', 'steps', 'mine', 'signals'], 'Home: the question, what is waiting, your steps, projects, activity');
+assert.match(home, /data-home="waitline"[^>]*hidden/, 'each part after the question starts hidden (shown only with something in it)');
 assert.doesNotMatch(js, /data-idea-example|data-idea-search/, 'no example or search links under the box');
 assert.doesNotMatch(xp, /const WAYS|EditorialPhotos\.pick\('home'/, 'no photograph or ways in on Home');
 // 2
@@ -34,7 +36,7 @@ assert.match(js, /window\.AppNav\?\.setWaiting\?\.\(rows\.length\)/, 'the Inbox 
 assert.match(nav, /unreadCount \+ waitingCount/);
 // 3
 const work = build.slice(build.indexOf('workEl.innerHTML'), build.indexOf('offstage.append'));
-assert.deepEqual([...work.matchAll(/data-home="([a-z]+)"/g)].map(m => m[1]), ['steps', 'signals', 'mine'], 'Your work: steps, activity, projects');
+assert.deepEqual([...work.matchAll(/data-home="([a-z]+)"/g)].map(m => m[1]), [], 'You holds settings only; steps, activity and projects are on Home');
 assert.match(work, /data-participation-settings/);
 assert.match(work, /home-entry-settings/);
 assert.match(profile, /window\.HomeView\.attachWork\(work\)/, 'You mounts Your work');

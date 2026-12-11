@@ -1,12 +1,13 @@
-// Home is one question: what would you like to change, create, or make
-// possible? The box and what it returns are the whole page.
+// Home is about you: the question (what would you like to change, create,
+// or make possible?), then one line on what's waiting, Your steps, Your
+// projects and Your activity. Each shows only when it has something, so a
+// new member sees the question alone.
 //
-// What used to sit under it lives where it belongs, still painted from here
-// (same data, same permissions, same handlers):
-//   - Waiting on you (invitations, outcomes to confirm, requests): at the top
-//     of Inbox, counted in the Inbox badge.
-//   - Your work (your steps, your activity, your projects, participation and
-//     collaboration settings): in You.
+// Two parts live elsewhere, still painted from here (same data, same
+// permissions, same handlers):
+//   - Waiting on you itself (invitations, outcomes to confirm, requests): at
+//     the top of Inbox, counted in the Inbox badge; Home only counts them.
+//   - Participation and collaboration settings: in You.
 // Both are built with Home and kept connected (off-stage until shown), so
 // the collaboration lookup the box uses keeps working.
 (function () {
@@ -198,6 +199,10 @@
       : `<li class="home-row"><span>${esc(row.message(row.count))}</span><button type="button" class="home-action" data-attention="${esc(row.handler)}">${esc(row.action)}</button></li>`;
     setSection('attention', rows.length ? `<h2 class="home-heading" id="home-attention-title">Waiting on you</h2>
       <ul class="home-rows">${rows.slice(0, 3).map(attentionRow).join('')}</ul>${rows.length > 3 ? `<details class="home-more-list"><summary>${rows.length - 3} more</summary><ul class="home-rows">${rows.slice(3).map(attentionRow).join('')}</ul></details>` : ''}` : '');
+    // Home says how many, in one line; they are answered in Inbox.
+    setSection('waitline', rows.length ? `<p class="home-waitline-text">${rows.length === 1 ? '1 thing is' : `${rows.length} things are`} waiting on you</p>
+      <button type="button" class="home-action" data-open-inbox>Open Inbox</button>` : '');
+    part('waitline')?.querySelector('[data-open-inbox]')?.addEventListener('click', () => window.AppNav?.go?.('inbox'));
     // The Inbox badge counts these with unread messages.
     window.AppNav?.setWaiting?.(rows.length);
     part('attention')?.querySelectorAll('[data-attention]').forEach(button => button.addEventListener('click', (event) => {
@@ -566,7 +571,7 @@
     const mine = state.mine;
     arrangeHome();
     if (mine === 'error') {
-      setSection('mine', '<h3 class="home-subheading" id="home-mine-title">Your projects</h3><p class="home-muted">Your projects couldn’t be loaded.</p><button type="button" class="home-link" data-home-action="retry">Try again</button>');
+      setSection('mine', '<h2 class="home-heading" id="home-mine-title">Your projects</h2><p class="home-muted">Your projects couldn’t be loaded.</p><button type="button" class="home-link" data-home-action="retry">Try again</button>');
       part('mine')?.querySelector('[data-home-action="retry"]')?.addEventListener('click', () => refreshMine());
       return;
     }
@@ -579,7 +584,7 @@
       project.title || 'Untitled project', '');
     if (!mine.projects.length) { setSection('mine', ''); return; }
     const projects = shown.map(projectRow).join('');
-    setSection('mine', `<h3 class="home-subheading" id="home-mine-title">Your projects (${mine.projects.length})</h3>
+    setSection('mine', `<h2 class="home-heading" id="home-mine-title">Your projects (${mine.projects.length})</h2>
       <ul class="home-mine-list">${projects}</ul>
       ${more.length ? `<details class="home-more-list"><summary><span>View all ${mine.projects.length} projects</span><span class="home-more-cta" aria-hidden="true">${chevron}</span></summary><ul class="home-mine-list">${more.map(projectRow).join('')}</ul></details>` : ''}`);
     const el = part('mine');
@@ -1157,26 +1162,29 @@
       ${desktop ? '' : `<header class="home-header"><div class="home-avatar" aria-hidden="true">${avatar ? `<img src="${esc(avatar)}" alt="">` : esc((name || 'M').slice(0, 1).toUpperCase())}</div><h1 id="mobile-you-title"><span class="home-hello">Welcome,</span><span class="home-name">${esc(name || 'community member')}</span></h1></header>`}
       <div class="home-grid">
         <section class="home-section home-idea" data-home="goal" aria-labelledby="home-idea-title"></section>
+        <section class="home-section home-waitline" data-home="waitline" aria-label="Waiting on you" hidden></section>
+        <section class="home-section home-steps" data-home="steps" aria-labelledby="home-steps-title" hidden></section>
+        <section class="home-section home-mine" data-home="mine" aria-labelledby="home-mine-title" hidden></section>
+        <section class="home-section home-signals" data-home="signals" aria-labelledby="home-signals-title" hidden>
+          <h2 class="home-heading" id="home-signals-title">Your activity</h2>
+          <p class="home-signals-note">From your own records, each labelled self-reported, shared by others or confirmed. Only you see this.</p>
+          <div data-home-signals></div>
+        </section>
       </div>
       <div class="home-offstage" hidden></div>
     </div>`;
-    // Waiting on you (shown in Inbox) and Your work (shown in You). They stay
-    // connected off-stage until those screens open.
+    // Home is about you: the question, then one line on what's waiting (answered
+    // in Inbox), Your steps, Your projects and Your activity, each shown only
+    // when it has something, so a new member still sees the question alone.
+    // Waiting on you itself (shown in Inbox) and the participation settings
+    // (shown in You) stay connected off-stage until those screens open.
     const offstage = target.querySelector('.home-offstage');
     waitingEl = document.createElement('div');
     waitingEl.className = 'home-view home-moved home-waiting';
     waitingEl.innerHTML = `<section class="home-section home-attention" data-home="attention" aria-labelledby="home-attention-title" hidden></section>`;
     workEl = document.createElement('div');
     workEl.className = 'home-view home-moved home-work';
-    workEl.innerHTML = `<h2 class="home-work-title" id="home-work-title">Your work</h2>
-      <section class="home-section home-steps" data-home="steps" aria-labelledby="home-steps-title" hidden></section>
-      <section class="home-section home-signals" data-home="signals" aria-labelledby="home-signals-title" hidden>
-        <h3 class="home-heading" id="home-signals-title">Your activity</h3>
-        <p class="home-signals-note">From your own records, each labelled self-reported, shared by others or confirmed. Only you see this.</p>
-        <div data-home-signals></div>
-      </section>
-      <section class="home-section home-mine" data-home="mine" aria-labelledby="home-mine-title" hidden></section>
-      <div class="home-entry-settings">
+    workEl.innerHTML = `<div class="home-entry-settings">
         <details data-participation-settings hidden><summary>Participation settings</summary><div data-pilot-control hidden></div></details>
       </div>`;
     offstage.append(waitingEl, workEl);

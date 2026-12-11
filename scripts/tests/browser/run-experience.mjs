@@ -633,13 +633,22 @@ try {
     if (name === 'phone') await phoneShot(`xp-${name}-home`); else await shot(`xp-${name}-home`);
 
     // Focus clearance: a control scrolled under the bottom bar is brought
-    // clear when it receives focus (phones only). Home is one question and
-    // does not scroll, so this is checked in You, which does (Your work).
+    // clear when it receives focus (phones only). Checked in You, which
+    // scrolls whatever the member has, on an enabled control (a disabled one
+    // can't take focus).
     await callInPage(async function () { window.AppNav.go('you'); await new Promise(r => setTimeout(r, 600)); return true; });
     if (name !== 'desktop') {
       const focusClear = await callInPage(async function () {
+        // You may fit on one screen now that Home holds the member's own
+        // things; a spacer makes it scroll so the clearance can be checked.
+        const spacer = document.createElement('div');
+        spacer.id = '__xp-scroll-spacer';
+        spacer.style.height = '1200px';
+        spacer.style.flex = 'none'; // You is a flex column; an empty block would shrink away
+        // Above the controls, so one can be scrolled down under the bar.
+        document.querySelector('#profile-modal .ch-profile-top')?.prepend(spacer);
         const nav = document.getElementById('app-nav').getBoundingClientRect();
-        const targets = [...document.querySelectorAll('#profile-modal .ch-profile-top button, #profile-modal .ch-profile-top a[href]')].filter(el => el.getBoundingClientRect().height > 0);
+        const targets = [...document.querySelectorAll('#profile-modal .ch-profile-top button, #profile-modal .ch-profile-top a[href]')].filter(el => el.getBoundingClientRect().height > 0 && !el.disabled);
         const el = targets[Math.floor(targets.length / 2)];
         // Put it just under the bottom bar.
         const scroller = (function find(node) { for (let n = node.parentElement; n && n !== document.body; n = n.parentElement) { const s = getComputedStyle(n); if (/(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1) return n; } return document.scrollingElement; })(el);
@@ -649,12 +658,13 @@ try {
         el.focus();
         await new Promise(r => setTimeout(r, 900));
         const after = el.getBoundingClientRect();
+        spacer.remove();
         return { before, after: after.bottom, limit: nav.top, label: el.textContent.trim().slice(0, 40) };
       });
       check(focusClear.before > focusClear.limit && focusClear.after <= focusClear.limit, `${name}: a focused control under the bottom bar is brought clear`, JSON.stringify(focusClear));
     }
 
-    // Your steps (Your work, in You): the action row wraps as whole buttons
+    // Your steps (on Home): the action row wraps as whole buttons
     // and never pushes a card past its section (it did at 390–699px).
     const steps = await callInPage(async function () {
       const id = String(window.__fixtureProfile.id);

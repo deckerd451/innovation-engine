@@ -1,14 +1,14 @@
-// "Your activity" (Your work, in You) in the real app (headless Chrome, fake backend).
+// "Your activity" (on Home) in the real app (headless Chrome, fake backend).
 //
 //   node scripts/tests/browser/run-home-signals.mjs [outDir]
 //
 // Serves this repository locally with the test-only fake client (no
 // production service is contacted) and checks, at desktop and phone widths:
-//   - a member with records sees "Your activity" in You (Your work), visible,
+//   - a member with records sees "Your activity" on Home, after the question,
 //     with collaborations, Capability Memory, requests and offers and finished
-//     work, each item labelled by where it comes from
-//   - Home is the question alone, and the Next steps panel is not on screen
-//     on Home or You, so nothing is shown twice
+//     work, each item labelled by where it comes from; You doesn't repeat it
+//   - the Next steps panel is not on screen on Home or You, so nothing is
+//     shown twice
 //   - desktop Explore still shows the same sections in the Next steps panel,
 //     and Home's section is not on screen there
 //   - another member's private playbook, attempt and finished task, and a
@@ -78,9 +78,6 @@ try {
     await app.evaluate(seed(true, null));
     await app.evaluate(visibleCheck);
     await app.wait(`document.querySelector('.home-signals') && !document.querySelector('.home-signals').hidden`, `${layout}: Your activity built`);
-    if (await app.evaluate(onScreen('.home-signals'))) fail(`${layout}: Your activity is on Home`);
-    await app.evaluate(`window.AppNav.go('you'); true`);
-    await app.wait(`document.querySelector('#profile-modal .home-signals')`, `${layout}: Your activity in You`);
     await app.evaluate(`document.querySelector('.home-signals').scrollIntoView({block:'start'}); true`);
     await app.sleep(300);
     if (!await app.evaluate(onScreen('.home-signals'))) fail(`${layout}: Your activity is not on screen`);
@@ -90,10 +87,15 @@ try {
       if (!text.toLowerCase().includes(expected.toLowerCase())) fail(`${layout}: missing "${expected}"`);
     }
     for (const secret of ['SECRET keynote plan', 'SECRET investor call', 'Quinn']) if (text.includes(secret)) fail(`${layout}: ${secret} leaked into Your activity`);
-    if (await app.evaluate(onScreen('#network-reflection'))) fail(`${layout}: the Next steps panel is on screen in You (duplicate)`);
+    if (await app.evaluate(onScreen('#network-reflection'))) fail(`${layout}: the Next steps panel is on screen on Home (duplicate)`);
     const shot = await app.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(out, `home-signals-${layout}.png`), Buffer.from(shot.data, 'base64'));
-    results.push(`${layout}: You shows Your activity (4 sections, labelled); not on Home; Next steps panel not on screen`);
+    await app.evaluate(`window.AppNav.go('you'); true`);
+    await app.sleep(600);
+    if (await app.evaluate(`!!document.querySelector('#profile-modal .home-signals')`)) fail(`${layout}: You repeats Your activity`);
+    if (await app.evaluate(onScreen('#network-reflection'))) fail(`${layout}: the Next steps panel is on screen in You (duplicate)`);
+    await app.evaluate(`window.AppNav.go('home'); true`);
+    results.push(`${layout}: Home shows Your activity (4 sections, labelled); not repeated in You; Next steps panel not on screen`);
 
     if (layout === 'desktop') {
       await app.evaluate(`window.AppNav.go('explore'); true`);
@@ -112,8 +114,6 @@ try {
     await app.load(width, height);
     await app.evaluate(seed(true, 'admin'));
     await app.wait(`document.querySelector('.home-signals') && !document.querySelector('.home-signals').hidden`, `${layout}: admin Your activity`);
-    await app.evaluate(`window.AppNav.go('you'); true`);
-    await app.wait(`document.querySelector('#profile-modal .home-signals')`, `${layout}: admin Your activity in You`);
     await app.sleep(300);
     const adminText = await app.evaluate(signalsText);
     if (adminText !== text) fail(`${layout}: administrator sees different content than a member`);

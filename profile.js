@@ -553,9 +553,9 @@
       top.querySelector('.ch-profile-header').after(edit);
       top.append(actions);
     }
-    // Your work (steps, activity, projects, participation and collaboration
-    // settings): built and painted by home-view.js, moved here so Home can
-    // stay one question.
+    // Participation and collaboration settings (built by home-view.js; You
+    // shows them under Account) and Your hackathon projects. Your steps,
+    // projects and activity are on Home.
     if (top && window.HomeView?.attachWork) {
       const work = document.createElement('div');
       work.className = 'ch-your-work';

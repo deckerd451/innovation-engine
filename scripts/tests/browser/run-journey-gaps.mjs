@@ -4,8 +4,7 @@
 //     own first and marked "Yours", not only the member's own.
 //   - The lightning-bolt actions buttons are hidden: Inbox's "Waiting on you"
 //     answers the same requests.
-//   - Discover says Your steps are under You (where the presentation shows
-//     them), not on Home.
+//   - Discover says Your steps are on Home, where they are.
 //   - A conversation with no messages yet is never listed in the other
 //     person's Inbox; the member who opened it still sees it.
 //   - Explore → People lists members who have signed in (and so can answer)
@@ -101,8 +100,8 @@ try {
       await new Promise(r => setTimeout(r, 1200));
       return document.querySelector('.dsc-panel').innerText;
     })()`);
-    check(/Your steps under You/.test(joined) && !/Your steps on Home/.test(joined),
-      `${layout}: after Ask to join, Discover says the step is under You`, joined.slice(0, 300));
+    check(/Your steps on Home/.test(joined) && !/Your steps under You/.test(joined),
+      `${layout}: after Ask to join, Discover says the step is on Home`, joined.slice(0, 300));
     await h.evaluate(`window.Discover.close(); true`);
     await h.sleep(400);
 
@@ -139,12 +138,12 @@ try {
       const b = document.querySelector('[data-dsc-save-move]'); if (!b) return 'no save';
       b.click(); await new Promise(r => setTimeout(r, 500));
       const step = window.Discover.readSteps().find(s => s.action === 'Planned a first move' && /tool library/.test(s.title));
-      return JSON.stringify({ title: document.getElementById('dsc-title')?.textContent, step: !!step, under: /Your steps under You/.test(document.querySelector('.dsc-panel').innerText) });
+      return JSON.stringify({ title: document.getElementById('dsc-title')?.textContent, step: !!step, under: /Your steps on Home/.test(document.querySelector('.dsc-panel').innerText) });
     })()`);
     check(/"title":"Done: you took a real step","step":true,"under":true/.test(saved),
-      `${layout}: saving the first move puts it in Your steps (under You)`, saved);
-    // The plan itself is kept, and opens again from Your steps under You.
-    await h.evaluate(`window.Discover.close(); window.AppNav.go('you'); true`);
+      `${layout}: saving the first move puts it in Your steps (on Home)`, saved);
+    // The plan itself is kept, and opens again from Your steps on Home.
+    await h.evaluate(`window.Discover.close(); window.AppNav.go('home'); true`);
     await h.wait(`[...document.querySelectorAll('.home-step-plan')].some(d => d.getClientRects().length)`, 'saved plan in Your steps');
     const reopened = await h.evaluate(`(() => { const d = [...document.querySelectorAll('.home-step-plan')].find(d => d.getClientRects().length); d.querySelector('summary').click();
       return JSON.stringify({ open: d.open, steps: [...d.querySelectorAll('li')].map(li => li.textContent), success: /You’ll know it worked when/.test(d.innerText) }); })()`);

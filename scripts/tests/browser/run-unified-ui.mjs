@@ -543,8 +543,8 @@ try {
         headingPx: parseFloat(getComputedStyle(document.getElementById('home-idea-title')).fontSize),
       };
     });
-    check(!ed.hero && !ed.ways && !ed.photos && ed.eyebrow && ed.sections === 'goal' && ed.inputs.join() === 'home-idea-input',
-      `${name}: Home is the question alone (one input, no photograph, no ways in)`, JSON.stringify(ed));
+    check(!ed.hero && !ed.ways && !ed.photos && ed.eyebrow && ed.sections.split(',')[0] === 'goal' && ed.sections.split(',').every(p => ['goal', 'waitline', 'steps', 'mine', 'signals'].includes(p)) && ed.inputs.join() === 'home-idea-input',
+      `${name}: Home leads with the question, then only the member's own things (one input, no photograph, no ways in)`, JSON.stringify(ed));
     check(ed.headingPx >= 38, `${name}: large type for the question`, JSON.stringify({ px: ed.headingPx }));
     const axeHome = await axe('#main-content');
     check(!axeHome.filter(v => !axeOff.home.includes(v)).length, `${name}: axe finds nothing new on Home`, JSON.stringify({ on: axeHome, off: axeOff.home }));

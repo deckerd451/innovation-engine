@@ -580,7 +580,7 @@ try {
     } else check(false, `${name}: people who list a related skill are offered`, JSON.stringify(o.approaches));
     await click('[data-dsc-close]');
 
-    // (Last use of Your steps in this flow: opening You moves Your work there.)
+    // (Last use of Your steps in this flow.)
     // Build on this opens Discover for the same idea, on top of whatever screen
     // Your steps is on (on phones that's You, which sits above Home).
     await evaluate(`window.AppNav.go('you'); true`);

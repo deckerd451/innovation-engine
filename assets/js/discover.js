@@ -1341,10 +1341,9 @@
     return title.length <= 60 ? title : `${title.slice(0, 60).replace(/\s+\S*$/, '')}…`;
   }
 
-  // Where Your steps are shown: under You in the Experience presentation,
-  // on Home in the layout it replaced.
+  // Where Your steps are shown (Home, in every layout).
   function stepsPlace() {
-    return document.documentElement.classList.contains('xp-v033') ? 'under You' : 'on Home';
+    return 'on Home';
   }
 
   // "Started a project" goes into Your steps only once the project exists:

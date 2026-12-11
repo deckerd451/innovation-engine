@@ -129,7 +129,7 @@ The gated Home panel uses `HPOESharedDiscovery`. It recomputes a single open pla
 
 ## Open release (2026-12-10)
 
-**Owner decision (2026-12-10):** HPOE opens beyond the 3-account pilot to every member with an account. Members still opt in themselves under **You → Your work → Collaboration settings**, and can invite only accepted connections who have also opted in.
+**Owner decision (2026-12-10):** HPOE opens beyond the 3-account pilot to every member with an account. Members still opt in themselves under **You → Account → Participation settings**, and can invite only accepted connections who have also opted in.
 
 **Release policy,** approved by the owner for the wider audience. These are the current rules:
 - **Retention:** records are kept until either participant removes the collaboration, or leaves HPOE, which deletes their records.

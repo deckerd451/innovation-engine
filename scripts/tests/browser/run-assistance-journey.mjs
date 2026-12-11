@@ -96,34 +96,34 @@ async function openObjective(text) {
   await evaluate(`window.MobileTaskAssistance.openObjective(${JSON.stringify(text)}); true`);
 }
 
-// You (Your work) lists the member's projects rather than picking a task;
-// Home is the one question. A task opens assistance from its project's Work:
-// You, the project, Work, the task, then "Work on this or report progress".
-const MINE = '#profile-modal [data-home="mine"] [data-project-id]';
+// Home lists the member's projects under the question rather than picking a
+// task. A task opens assistance from its project's Work: Home, the project,
+// Work, the task, then "Work on this or report progress".
+const MINE = '#mobile-you-content [data-home="mine"] [data-project-id]';
 async function openSpeakerTask() {
-  if ((await evaluate(`document.body.dataset.destination`)) !== 'you') {
-    await evaluate(`document.querySelector('#app-nav [data-destination="you"]')?.click(); true`);
-    await waitFor(`document.querySelector('${MINE}')?.getClientRects().length`, 'You: Your work', 15000);
+  if ((await evaluate(`document.body.dataset.destination`)) !== 'home') {
+    await evaluate(`document.querySelector('#app-nav [data-destination="home"]')?.click(); true`);
+    await waitFor(`document.querySelector('${MINE}')?.getClientRects().length`, 'Home: Your projects', 15000);
     await sleep(400);
   }
   // Your work repaints as the day's data arrives; a tap that lands on a row
   // just being replaced does nothing, as for a person, who taps again.
-  // The row must be on top before it is tapped: right after You opens, the
+  // The row must be on top before it is tapped: right after Home opens, the
   // page under it (the network map) can still be what a tap would hit.
-  const row = '#profile-modal [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]';
-  const onTop = `(() => { const el = document.querySelector('#profile-modal [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]'); if (!el) return false; el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === el || el.contains(hit)); })()`;
+  const row = '#mobile-you-content [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]';
+  const onTop = `(() => { const el = document.querySelector('#mobile-you-content [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]'); if (!el) return false; el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === el || el.contains(hit)); })()`;
   for (let attempt = 1; ; attempt++) {
     try {
-      await waitFor(onTop, 'Harborhack in Your work on top', 8000);
+      await waitFor(onTop, 'Harborhack in Your projects on top', 8000);
     } catch (error) {
       // What is in the way, for the CI log.
-      const why = await evaluate(`(() => { const el = document.querySelector('#profile-modal [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]'); const m = document.getElementById('profile-modal');
+      const why = await evaluate(`(() => { const el = document.querySelector('#mobile-you-content [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]'); const m = document.getElementById('profile-modal');
         const r = el?.getBoundingClientRect(); const mr = m?.getBoundingClientRect(); const hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
         const chain = []; for (let n = hit; n && chain.length < 6; n = n.parentElement) chain.push(n.id || String(n.className).split(' ')[0] || n.tagName);
         return JSON.stringify({ row: r && [Math.round(r.top), Math.round(r.bottom)], modal: mr && [Math.round(mr.top), Math.round(mr.bottom), getComputedStyle(m).display, getComputedStyle(m).visibility, m.inert], hit: chain.join(' < '), view: [innerWidth, innerHeight], destination: document.body.dataset.destination }); })()`).catch(() => 'unavailable');
       throw new Error(`${error.message}: ${why}`);
     }
-    await tap(row, 'Harborhack in Your work');
+    await tap(row, 'Harborhack in Your projects');
     try { await waitFor(`document.querySelector('#pd-tabs [data-tab="work"]')`, 'project', attempt < 3 ? 4000 : 15000); break; }
     catch (error) { if (attempt >= 3) throw error; await sleep(500); }
   }
@@ -207,11 +207,9 @@ try {
   let s = await surfaceReport();
   check(s.youVisible && s.centreOwner === 'my-space', 'My Space owns the viewport', JSON.stringify(s));
   check(s.goalForms === 1, 'Exactly one objective entry is mounted', `forms=${s.goalForms}`);
-  check(!(await evaluate(`!!document.querySelector('#mobile-you-content [data-home="mine"]')?.getClientRects().length`)), 'Home is the question alone; projects are not on it');
-  await evaluate(`document.querySelector('#app-nav [data-destination="you"]')?.click(); true`);
-  await waitFor(`document.querySelector('${MINE}')?.getClientRects().length`, 'You: Your work', 15000);
-  const mine = await evaluate(`document.querySelector('#profile-modal [data-home="mine"]')?.textContent || ''`);
-  check(/Harborhack 2026 prep/.test(mine) && !(await evaluate(`!!document.querySelector('#profile-modal [data-next-task], #mobile-you-content [data-next-task]')`)), 'Scenario A: You (Your work) lists the member’s projects, without ranking a task', mine);
+  await waitFor(`document.querySelector('${MINE}')?.getClientRects().length`, 'Home: Your projects', 15000);
+  const mine = await evaluate(`document.querySelector('#mobile-you-content [data-home="mine"]')?.textContent || ''`);
+  check(/Harborhack 2026 prep/.test(mine) && !(await evaluate(`!!document.querySelector('#profile-modal [data-next-task], #mobile-you-content [data-next-task]')`)), 'Scenario A: Home lists the member’s projects under the question, without ranking a task', mine);
   check(!(await evaluate(`/Python/.test(document.getElementById('mobile-you-content').textContent)`)), 'Profile details are not shown as the objective');
 
   // Scenario A: from the project's Work to substantive help.
@@ -261,13 +259,13 @@ try {
   check(primary.bottom <= primary.barTop, 'Primary action is fully above the bottom navigation', JSON.stringify(primary));
   await shot('05-primary-above-tabbar');
 
-  // Return to You (where the task was opened, from Your work) without losing
-  // context.
-  check((await evaluate(`document.querySelector('[data-mta-back]').textContent`)) === '‹ You', 'Back names where the task was opened (You)');
-  await tap('[data-mta-back]', 'Back to You');
-  await waitFor(`!document.getElementById('mobile-task-assistance') && document.querySelector('${MINE}')?.getClientRects().length`, 'You');
+  // Return to Home (where the task was opened, from Your projects) without
+  // losing context.
+  check((await evaluate(`document.querySelector('[data-mta-back]').textContent`)) === '‹ Home', 'Back names where the task was opened (Home)', await evaluate(`document.querySelector('[data-mta-back]').textContent`));
+  await tap('[data-mta-back]', 'Back to Home');
+  await waitFor(`!document.getElementById('mobile-task-assistance') && document.querySelector('${MINE}')?.getClientRects().length`, 'Home');
   s = await surfaceReport();
-  check(s.overlays === 0 && (await evaluate(`document.body.dataset.destination === 'you' && !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('#profile-modal')`)), 'Back returns to You; no leftover overlay', JSON.stringify(s));
+  check(s.overlays === 0 && s.centreOwner === 'my-space' && (await evaluate(`document.body.dataset.destination === 'home'`)), 'Back returns to Home; no leftover overlay', JSON.stringify(s));
   await shot('06-my-space-after-progress');
   await openSpeakerTask();
   await waitFor(`document.querySelector('#mta-next-title')?.textContent === 'Invite your top choices'`, 'resumed step');
