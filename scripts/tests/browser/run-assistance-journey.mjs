@@ -111,8 +111,18 @@ async function openSpeakerTask() {
   // The row must be on top before it is tapped: right after You opens, the
   // page under it (the network map) can still be what a tap would hit.
   const row = '#profile-modal [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]';
+  const onTop = `(() => { const el = document.querySelector('#profile-modal [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]'); if (!el) return false; el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === el || el.contains(hit)); })()`;
   for (let attempt = 1; ; attempt++) {
-    await waitFor(`(() => { const el = document.querySelector(${JSON.stringify(row)}); if (!el) return false; el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === el || el.contains(hit)); })()`, 'Harborhack in Your work on top', 8000);
+    try {
+      await waitFor(onTop, 'Harborhack in Your work on top', 8000);
+    } catch (error) {
+      // What is in the way, for the CI log.
+      const why = await evaluate(`(() => { const el = document.querySelector('#profile-modal [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]'); const m = document.getElementById('profile-modal');
+        const r = el?.getBoundingClientRect(); const mr = m?.getBoundingClientRect(); const hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+        const chain = []; for (let n = hit; n && chain.length < 6; n = n.parentElement) chain.push(n.id || String(n.className).split(' ')[0] || n.tagName);
+        return JSON.stringify({ row: r && [Math.round(r.top), Math.round(r.bottom)], modal: mr && [Math.round(mr.top), Math.round(mr.bottom), getComputedStyle(m).display, getComputedStyle(m).visibility, m.inert], hit: chain.join(' < '), view: [innerWidth, innerHeight], destination: document.body.dataset.destination }); })()`).catch(() => 'unavailable');
+      throw new Error(`${error.message}: ${why}`);
+    }
     await tap(row, 'Harborhack in Your work');
     try { await waitFor(`document.querySelector('#pd-tabs [data-tab="work"]')`, 'project', attempt < 3 ? 4000 : 15000); break; }
     catch (error) { if (attempt >= 3) throw error; await sleep(500); }
