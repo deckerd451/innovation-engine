@@ -2,13 +2,17 @@
 // against the synthetic community of run-home-community.mjs (test-only fake
 // client; nothing reaches a database), on iPhone (notched and small) and
 // desktop, with real taps and clicks.
-//   - Only what works is shown: Map suggestions and Privacy. No Quiet Mode,
-//     language, email or push; what they stored is left alone.
+//   - Every setting on one screen: Your photo, Map suggestions, the
+//     participation pilot (when offered) and Connected apps (Nearify). No
+//     Quiet Mode, language, email or push; what they stored is left alone.
 //   - Debug Mode only while debugging is on (?debug=1 or DEBUG=1).
 //   - Close discards, Save stores and confirms, and it survives a reload.
-//   - Privacy goes to the existing choices in You (photo visibility in Edit
-//     Profile, the Nearify connection) and changes nothing by itself.
-//   - The dialog fits the screen, clear of the notch and home indicator.
+//   - Your photo is the server choice (set_my_photo_visibility), the same
+//     one Edit Profile shows; a failed save keeps Settings open and says so.
+//   - The Nearify row is You's own (same element and handlers), shown here
+//     while Settings is open and given back on close; You no longer shows it.
+//   - The dialog fits the screen, clear of the notch and home indicator;
+//     the body scrolls, Close and Save stay in view.
 //
 //   node scripts/tests/browser/run-settings.mjs [outDir]
 import http from 'node:http';
@@ -206,6 +210,11 @@ const boot = `${fixtures}\n${fake}\n(() => {
   window.supabase = window.createFakeSupabase(seed, { session: { access_token: 'fixture', user: { id: 'auth-me', email: 'member@example.test' } } });
   const rpc = window.supabase.rpc;
   window.supabase.rpc = async (name, args) => {
+    if (name === 'set_my_photo_visibility') {
+      (window.__photoCalls = window.__photoCalls || []).push(args);
+      if (window.__photoFail) return { data: null, error: { message: 'fixture failure' } };
+      return { data: { photo_visible: args.p_visible === true, photo_consent_at: args.p_visible === true ? new Date().toISOString() : null }, error: null };
+    }
     if (name === 'get_unread_count') return { data: Number(window.__immediate?.unread_messages?.count || 0), error: null };
     if (name === 'get_start_sequence_data') return { data: { has_profile: true, immediate_actions: window.__immediate || {} }, error: null };
     return rpc(name, args);
@@ -306,9 +315,16 @@ const settings = () => callInPage(function () {
   const owns = el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === el || el.contains(hit) || !!el.closest('label')?.contains(hit)); };
   const modal = document.getElementById('settings-modal');
   const body = document.getElementById('settings-modal-body');
-  const controls = [...modal.querySelectorAll('button, input')].map(el => ({ id: el.id, box: box(el.closest('label') || el), usable: owns(el) }));
+  // Each control as a member reaches it: scrolled into the body's view.
+  // Not what a closed disclosure holds (only its summary).
+  const hidden = el => { for (let d = el.closest('details'); d; d = d.parentElement?.closest('details')) { if (!d.open && !el.closest('summary')?.parentElement?.isSameNode(d)) return true; } return false; };
+  const controls = [...modal.querySelectorAll('button, input, summary')].filter(el => el.getClientRects().length && !hidden(el)).map(el => {
+    (el.closest('label') || el).scrollIntoView({ block: 'nearest' });
+    return { id: el.id || el.textContent.trim().slice(0, 30), box: box(el.closest('label') || el), usable: owns(el) };
+  });
+  body.scrollTop = 0;
   return {
-    sections: [...body.querySelectorAll('section')].map(s => s.firstElementChild.textContent.trim()),
+    sections: [...body.querySelectorAll('section:not([hidden])')].map(s => s.firstElementChild.textContent.trim()),
     text: modal.innerText.replace(/\s+/g, ' ').trim(),
     modal: box(modal), bodyScrolls: body.scrollHeight > body.clientHeight + 1, controls,
     discovery: document.getElementById('settings-discovery-suggestions')?.checked,
@@ -335,17 +351,22 @@ try {
     // 1. Only what works, in a dialog that fits the screen.
     await openSettings();
     let s = await settings();
-    check(JSON.stringify(s.sections) === '["Network","Privacy"]' && !/Quiet Mode|Coming soon|Language|Notifications|Email|Push|Debug/.test(s.text),
-      `${name}: Settings shows Network and Privacy only (no Quiet Mode, language, email, push or Debug Mode)`, JSON.stringify(s.sections) + ' ' + s.text);
+    // Participation shows only while the member is offered the pilot.
+    check(/^\["Your photo","Network map",("Participation",)?"Connected apps"\]$/.test(JSON.stringify(s.sections)) && !/Quiet Mode|Coming soon|Language|Notifications|Email|Push|Debug/.test(s.text),
+      `${name}: Settings shows Your photo, Network map and Connected apps (no Quiet Mode, language, email, push or Debug Mode)`, JSON.stringify(s.sections) + ' ' + s.text);
     check(/Map suggestions Now and then, the Network Map highlights up to 3 people or projects outside your network you might want to meet\. Turn off to stop these\./.test(s.text) && s.discovery === true,
       `${name}: Map suggestions says what it does and is on by default`, s.text);
-    check(/Who sees your photo/.test(s.text) && /Nearify/.test(s.text), `${name}: Privacy names the photo and Nearify choices`, s.text);
+    check(/Show my photo to other signed-in members Off by default\./.test(s.text) && /Connected apps Nearify/.test(s.text), `${name}: Your photo and Nearify are here, in words`, s.text);
     const safeTop = Math.max(16, vp.top), safeBottom = vp.height - Math.max(16, vp.bottom);
-    check(s.modal.top >= safeTop - 1 && s.modal.bottom <= safeBottom + 1 && s.modal.left >= 0 && s.modal.right <= vp.width && !s.bodyScrolls,
-      `${name}: the whole dialog fits, clear of the status bar and home indicator, with nothing to scroll`, JSON.stringify({ modal: s.modal, safeTop, safeBottom, bodyScrolls: s.bodyScrolls }));
+    check(s.modal.top >= safeTop - 1 && s.modal.bottom <= safeBottom + 1 && s.modal.left >= 0 && s.modal.right <= vp.width,
+      `${name}: the dialog fits, clear of the status bar and home indicator`, JSON.stringify({ modal: s.modal, safeTop, safeBottom, bodyScrolls: s.bodyScrolls }));
     const small = s.controls.filter(c => !c.usable || c.box.h < (vp.mobile ? 43.5 : 30) || (vp.mobile && c.id === 'settings-close-btn' && c.box.w < 43.5));
-    check(JSON.stringify(s.controls.map(c => c.id)) === '["settings-close-btn","settings-discovery-suggestions","settings-privacy-photo","settings-privacy-nearify","settings-save-btn"]' && !small.length && s.focusInside,
+    const ids = s.controls.map(c => c.id);
+    check(ids[0] === 'settings-close-btn' && ids.includes('settings-photo-visible') && ids.includes('settings-discovery-suggestions') && ids.at(-1) === 'settings-save-btn' && !small.length && s.focusInside,
       `${name}: every control is usable${vp.mobile ? ' and at least 44px' : ''}, and focus moves into Settings`, JSON.stringify(s.controls));
+    // You keeps no copy: the Nearify row is here, in Settings, and goes back.
+    const where = await evaluate(`JSON.stringify({ rows: document.querySelectorAll('#nearify-experience-row').length, inSettings: !!document.querySelector('#settings-modal #nearify-experience-row') })`);
+    check(where === '{"rows":1,"inSettings":true}', `${name}: the Nearify row is You's own, shown in Settings (one copy)`, where);
     await snap(`settings-${name}`);
 
     // 2. Close discards; Save stores, confirms, tells the map and survives a reload.
@@ -388,53 +409,55 @@ try {
     await closeWith('#settings-save-btn', 'Save');
     check((await stored(Object.keys(kept))) === JSON.stringify(kept), `${name}: Save leaves the stored Quiet Mode, language, email and push values alone`, await stored(Object.keys(kept)));
 
-    // 4. Privacy → photo: Edit Profile, at "Show my photo…", unchanged.
-    const photoBefore = await evaluate(`window.__fixtureProfile.photo_visible === true`);
+    // 4. Your photo: the server choice, on Save; Close discards it; a
+    // failure keeps Settings open and says so; Edit Profile shows the same.
     await openSettings();
-    await press('#settings-privacy-photo', 'Who sees your photo');
+    await press('#settings-photo-visible', 'Show my photo');
+    await closeWith('#settings-close-btn', 'Close');
+    check(!(await evaluate(`(window.__photoCalls || []).length`)), `${name}: closing without Save leaves the photo choice alone`);
+    await openSettings();
+    check(await evaluate(`document.getElementById('settings-photo-visible').checked === false`), `${name}: Your photo shows the stored choice (off)`);
+    await evaluate(`window.__photoFail = true; true`);
+    await press('#settings-photo-visible', 'Show my photo');
+    await press('#settings-save-btn', 'Save');
+    await waitFor(`/couldn’t be saved/.test(document.getElementById('settings-status')?.textContent || '')`, 'photo error', 4000);
+    check(await evaluate(isOpen), `${name}: a failed photo save keeps Settings open and says so`);
+    await evaluate(`window.__photoFail = false; true`);
+    await press('#settings-save-btn', 'Save');
+    await waitFor(`!${isOpen}`, 'Settings to close', 4000);
+    const photo = await evaluate(`JSON.stringify({ calls: window.__photoCalls.map(c => c.p_visible), visible: window.currentUserProfile.photo_visible, consent: !!window.currentUserProfile.photo_consent_at })`);
+    check(photo === '{"calls":[true,true],"visible":true,"consent":true}', `${name}: Save records "show my photo" on the server and in the profile`, photo);
+    await press('#btn-open-profile-editor', 'Edit Profile');
     await waitFor(`document.getElementById('edit-photo-visible')?.getClientRects().length`, 'Edit Profile', 6000);
-    await sleep(700);
-    const photo = await callInPage(function () {
-      // On screen and not covered (on phones, You's actions are pinned along the bottom).
-      const uncovered = el => { const r = el.getBoundingClientRect(); const x = r.left + Math.min(24, r.width / 2); return [r.top + 4, r.bottom - 4].every(y => { const hit = document.elementFromPoint(x, y); return y >= 0 && y <= innerHeight && !!hit && (hit === el || el.contains(hit)); }); };
-      const box = document.getElementById('edit-photo-visible');
-      return { settings: !!document.getElementById('settings-modal-overlay'), focused: document.activeElement === box, inView: uncovered(box.closest('.ch-form-group')), checked: box.checked, label: box.closest('label').textContent.trim(), hint: box.closest('.ch-form-group').querySelector('.ch-uploader-hint')?.textContent.trim() };
-    });
-    check(!photo.settings && photo.focused && photo.inView && photo.checked === photoBefore && photo.label === 'Show my photo to other signed-in members',
-      `${name}: "Who sees your photo" opens Edit Profile at the existing photo choice, changing nothing`, JSON.stringify(photo));
-    await snap(`settings-${name}-photo`);
+    check(await evaluate(`document.getElementById('edit-photo-visible').checked`), `${name}: Edit Profile shows the same choice`);
+    await waitFor(toastGone, 'the Settings saved notice to go', 10000);
+    await sleep(300);
     await press('#edit-cancel', 'Cancel');
     await sleep(500);
+    // Back to off for the next layout.
+    await openSettings();
+    await press('#settings-photo-visible', 'Show my photo');
+    await press('#settings-save-btn', 'Save');
+    await waitFor(`!${isOpen}`, 'Settings to close', 4000);
+    await evaluate(`window.__photoCalls = []; true`);
 
-    // 5. Privacy → Nearify: the existing Nearify row in You.
+    // 5. Connected apps: the Nearify row goes back to You (hidden there) on close.
     await openSettings();
-    await press('#settings-privacy-nearify', 'Nearify');
-    await sleep(1300);
-    const nearify = await callInPage(function () {
-      // On screen and not covered (on phones, You's actions are pinned along the bottom).
-      const uncovered = el => { const r = el.getBoundingClientRect(); const x = r.left + Math.min(24, r.width / 2); return [r.top + 4, r.bottom - 4].every(y => { const hit = document.elementFromPoint(x, y); return y >= 0 && y <= innerHeight && !!hit && (hit === el || el.contains(hit)); }); };
-      const row = document.getElementById('nearify-experience-row');
-      return { settings: !!document.getElementById('settings-modal-overlay'), focused: document.activeElement === row, inView: uncovered(row), text: row.innerText.replace(/\s+/g, ' ') };
-    });
-    check(!nearify.settings && nearify.focused && nearify.inView && /^Nearify/.test(nearify.text),
-      `${name}: "Nearify" shows the existing Nearify choice in You`, JSON.stringify(nearify));
-    await snap(`settings-${name}-nearify`);
-    // Moving on straight away keeps focus where the member put it.
+    await closeWith('#settings-close-btn', 'Close');
+    const back = await evaluate(`JSON.stringify({ rows: document.querySelectorAll('#nearify-experience-row').length, inYou: !!document.querySelector('#profile-modal #nearify-experience-row'), shownInYou: !!document.querySelector('#profile-modal #nearify-experience-row')?.getClientRects().length })`);
+    check(back === '{"rows":1,"inYou":true,"shownInYou":false}', `${name}: closing gives the Nearify row back to You, where it is not shown`, back);
+
+    // Signing out (here, or in another tab) while Settings is open closes it,
+    // and none of this member's controls stay on the page.
     await openSettings();
-    await press('#settings-privacy-nearify', 'Nearify');
-    await sleep(150);
-    await key('Tab', 9);
-    const movedTo = await evaluate(`document.activeElement?.id || document.activeElement?.className || ''`);
-    await sleep(1300);
-    const stillThere = await evaluate(`document.activeElement?.id || document.activeElement?.className || ''`);
-    check(movedTo && movedTo !== 'nearify-experience-row' && stillThere === movedTo,
-      `${name}: tabbing away right after opening keeps focus where the member moved it`, JSON.stringify({ movedTo, stillThere }));
+    const after = await evaluate(`(() => { window.dispatchEvent(new CustomEvent('user-logged-out')); return JSON.stringify({ open: !!document.getElementById('settings-modal-overlay'), rows: document.querySelectorAll('#nearify-experience-row').length, photo: !!document.getElementById('settings-photo-visible') }); })()`);
+    check(after === '{"open":false,"rows":0,"photo":false}', `${name}: signing out closes Settings and leaves none of the member's controls`, after);
 
     // 6. Debug Mode is for developers: only while debugging is on.
     await loadHome('established', vp, '&debug=1');
     await openSettings();
     s = await settings();
-    check(JSON.stringify(s.sections) === '["Network","Privacy","Developer"]' && s.debug === false && !s.bodyScrolls || (vp.height < 700 && s.debug === false),
+    check(/^\["Your photo","Network map",("Participation",)?"Connected apps","Developer"\]$/.test(JSON.stringify(s.sections)) && s.debug === false,
       `${name}: with ?debug=1, Debug Mode is offered (off)`, JSON.stringify({ sections: s.sections, debug: s.debug }));
     if (name === 'desktop') await shot('settings-desktop-debug');
     await press('#settings-debug-mode', 'Debug Mode');

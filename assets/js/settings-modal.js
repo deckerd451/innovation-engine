@@ -1,10 +1,15 @@
 // ================================================================
 // SETTINGS MODAL
 // ================================================================
-// What a member can actually change, and where the rest lives:
-//   - Map discovery suggestions (unified-network-integration.js applies it)
-//   - Privacy: routes to the existing choices in You (photo visibility in
-//     Edit Profile, the Nearify connection); no switches of its own
+// Every setting, on one screen:
+//   - Your photo: who sees it (the same server choice as Edit Profile's
+//     checkbox, through profile.js's ProfilePhotoChoice); applied on Save
+//   - Map suggestions (unified-network-integration.js applies it); on Save
+//   - Participation: the local pilot (home-view.js builds it) and
+//   - Connected apps: Nearify (profile.js builds the row)
+//     These two act with their own buttons, as before. Their elements live
+//     in You (hidden there) and move here while Settings is open, keeping
+//     their state and handlers, then go back.
 //   - Debug mode, only while debugging is already on (?debug=1 or DEBUG=1),
 //     so a developer can turn it off; admins also have it in the admin panel
 // Quiet Mode, language, email and push had no effect and are not shown.
@@ -74,17 +79,8 @@
                 display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
                 background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
                 border-radius: 10px; padding: 0.75rem 1rem;`;
-    // A row that goes to where a choice already lives (no setting here).
-    const route = (id, title, desc) => `
-                <button type="button" id="${id}" class="settings-route" style="${row}
-                  width: 100%; min-height: 44px; cursor: pointer; text-align: left; font: inherit; color: inherit;
-                ">
-                  <span>
-                    <span style="display: block; color: #fff; font-size: 0.95rem; font-weight: 600;">${title}</span>
-                    <span style="display: block; color: rgba(255,255,255,0.6); font-size: 0.8rem; margin-top: 0.15rem;">${desc}</span>
-                  </span>
-                  <i class="fas fa-chevron-right" aria-hidden="true" style="color: rgba(255,255,255,0.45); flex-shrink: 0;"></i>
-                </button>`;
+    const photoKnown = !!window.ProfilePhotoChoice;
+    const photo = photoKnown && window.ProfilePhotoChoice.current();
 
     // The overlay's padding keeps the dialog clear of the notch, the status
     // bar and the home indicator (viewport-fit=cover).
@@ -98,8 +94,16 @@
       ">
         <style>
           #settings-close-btn { width: 34px; height: 34px; }
-          #settings-modal .settings-route:hover,
-          #settings-modal .settings-route:focus-visible { border-color: rgba(0,224,255,0.45); }
+          #settings-modal .settings-moved .settings-slot {
+            background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+            border-radius: 10px; padding: 0.75rem 1rem;
+          }
+          #settings-modal .settings-moved .settings-slot > * { margin: 0; padding: 0; border: 0; background: none; }
+          /* The section heading names it; the pilot's own heading is not repeated. */
+          #settings-modal [data-participation-settings] > summary { display: none; }
+          #settings-modal [data-participation-settings] { margin: 0; }
+          #settings-modal [data-pilot-control] summary { min-height: 44px; padding-block: .6rem; box-sizing: border-box; cursor: pointer; }
+          #settings-modal #settings-status:empty { display: none; }
           @media (pointer: coarse) {
             #settings-close-btn { width: 44px; height: 44px; }
             #settings-save-btn { min-height: 44px; }
@@ -110,7 +114,7 @@
           background: linear-gradient(135deg, #0a0f1e 0%, #0d1529 100%);
           border: 1px solid rgba(0,224,255,0.25);
           border-radius: 16px; width: 100%; max-width: 440px;
-          max-height: 90vh; max-height: 90dvh; overflow: hidden;
+          max-height: 90vh; max-height: min(90dvh, 100%); overflow: hidden;
           display: flex; flex-direction: column; outline: none;
           box-shadow: 0 24px 80px rgba(0,0,0,0.6), 0 0 0 1px rgba(0,224,255,0.1);
         ">
@@ -144,8 +148,24 @@
             overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
           ">
 
-            <!-- Network -->
-            <section>${heading('fa-project-diagram', 'Network')}
+${photoKnown ? `
+            <!-- Your photo -->
+            <section>${heading('fa-user-circle', 'Your photo')}
+              <label style="${row} cursor: pointer;">
+                <div>
+                  <div style="color: #fff; font-size: 0.95rem; font-weight: 600;">Show my photo to other signed-in members</div>
+                  <div style="color: rgba(255,255,255,0.6); font-size: 0.8rem; margin-top: 0.15rem;">
+                    Off by default. You and admins can still see your photo. Accepting a connection or uploading a photo does not change this setting.
+                  </div>
+                </div>
+                <input type="checkbox" id="settings-photo-visible" ${photo ? 'checked' : ''} style="
+                  width: 20px; height: 20px; accent-color: #00e0ff; cursor: pointer; flex-shrink: 0;
+                ">
+              </label>
+            </section>
+` : ''}
+            <!-- Network map -->
+            <section>${heading('fa-project-diagram', 'Network map')}
               <label style="${row} cursor: pointer;">
                 <div>
                   <div style="color: #fff; font-size: 0.95rem; font-weight: 600;">Map suggestions</div>
@@ -159,11 +179,14 @@
               </label>
             </section>
 
-            <!-- Privacy: the existing choices, in You -->
-            <section>${heading('fa-user-shield', 'Privacy')}
-              <div style="display: grid; gap: 0.5rem;">${route('settings-privacy-photo', 'Who sees your photo', 'Edit Profile → Show my photo to other signed-in members')}${route('settings-privacy-nearify', 'Nearify', 'Connect or disconnect Nearify in You')}
-              </div>
+            <!-- Participation and connected apps: their own buttons act right away -->
+            <section class="settings-moved" id="settings-participation" hidden>${heading('fa-hands-helping', 'Participation')}
+              <div class="settings-slot"></div>
             </section>
+            <section class="settings-moved" id="settings-apps" hidden>${heading('fa-plug', 'Connected apps')}
+              <div class="settings-slot"></div>
+            </section>
+            <p id="settings-status" role="status" aria-live="polite" style="margin: 0; color: #ffb4b4; font-size: 0.85rem;"></p>
 ${debug ? `
             <!-- Developer (only while debugging is on) -->
             <section>${heading('fa-code', 'Developer', 'rgba(255,255,255,0.45)')}
@@ -204,13 +227,46 @@ ${debug ? `
   // Open / Close
   // ----------------------------------------------------------------
   let opener = null; // focus returns here on close
+  let borrowed = []; // [element, placeholder] moved in from You
+  let openedFor = null; // the member Settings was opened for
+
+  // The participation pilot (only when the member is eligible) and the
+  // Nearify row. Each is shown in Settings only if it exists and is meant to
+  // be shown.
+  function borrow() {
+    const parts = [
+      ['settings-participation', document.querySelector('.home-entry-settings [data-participation-settings]'), el => !el.hidden],
+      ['settings-apps', document.querySelector('#nearify-experience-row'), el => !!el.textContent.trim()],
+    ];
+    for (const [sectionId, el, show] of parts) {
+      const section = document.getElementById(sectionId);
+      if (!section || !el || !show(el)) continue;
+      const placeholder = document.createComment('settings: moved while open');
+      el.before(placeholder);
+      section.querySelector('.settings-slot').append(el);
+      if (el.matches('[data-participation-settings]')) el.open = true;
+      section.hidden = false;
+      borrowed.push([el, placeholder]);
+    }
+  }
+  function giveBack() {
+    for (const [el, placeholder] of borrowed) {
+      // Its owner removed it meanwhile (sign-out), or You was rebuilt and has
+      // its own: it does not come back.
+      if (placeholder.isConnected && el.isConnected) placeholder.replaceWith(el);
+      else { el.remove(); placeholder.remove(); }
+    }
+    borrowed = [];
+  }
 
   function open() {
     if (document.getElementById('settings-modal-overlay')) return; // already open
     opener = document.activeElement;
+    openedFor = window.currentUserProfile?.id || null;
     const div = document.createElement('div');
     div.innerHTML = buildModal();
     document.body.appendChild(div.firstElementChild);
+    borrow();
     wireEvents();
     document.getElementById('settings-modal')?.focus({ preventScroll: true });
   }
@@ -218,6 +274,7 @@ ${debug ? `
   function close() {
     const overlay = document.getElementById('settings-modal-overlay');
     if (!overlay) return;
+    giveBack();
     overlay.remove();
     if (opener && opener.isConnected && typeof opener.focus === 'function') {
       opener.focus({ preventScroll: true });
@@ -250,51 +307,29 @@ ${debug ? `
       if (e.target.id === 'settings-modal-overlay') close();
     });
     document.getElementById('settings-save-btn')?.addEventListener('click', save);
-    document.getElementById('settings-privacy-photo')?.addEventListener('click', () => showInYou('#edit-photo-visible', true));
-    document.getElementById('settings-privacy-nearify')?.addEventListener('click', () => showInYou('#nearify-experience-row', false));
   }
 
-  // Privacy rows go to the choice where it already lives, in You (Edit
-  // Profile, or the profile itself). Settings closes as with Close: nothing
-  // unsaved is kept.
-  function showInYou(selector, editor) {
-    close();
-    if (editor) window.openProfileEditor?.();
-    else window.openProfileModal?.();
-    let tries = 0;
-    (function find() {
-      const el = document.querySelector(selector);
-      if (el && el.getClientRects().length) {
-        if (!el.matches('input, button, a, [tabindex]')) el.setAttribute('tabindex', '-1');
-        // To the top: on phones You's actions are pinned along the bottom.
-        // The Nearify row fills in when Nearify answers, so look again.
-        // The Experience Presentation may recompose You just after it opens,
-        // which can move the row and drop focus: settle it again.
-        // Only when focus was displaced (it fell to the page), and never once
-        // the member has moved on by key or pointer.
-        let moved = false;
-        const onMove = () => { moved = true; };
-        document.addEventListener('pointerdown', onMove, { capture: true, once: true });
-        document.addEventListener('keydown', onMove, { capture: true, once: true });
-        const show = (first) => {
-          if (moved) return;
-          const now = document.querySelector(selector) || el;
-          const displaced = !document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected;
-          if (!first && !displaced && document.activeElement !== now) return;
-          if (!now.matches('input, button, a, [tabindex]')) now.setAttribute('tabindex', '-1');
-          now.scrollIntoView({ block: 'start' });
-          if (document.activeElement !== now) now.focus({ preventScroll: true });
-        };
-        show(true);
-        setTimeout(() => show(false), 400);
-        setTimeout(() => { show(false); document.removeEventListener('pointerdown', onMove, true); document.removeEventListener('keydown', onMove, true); }, 1000);
-      } else if (++tries < 40) {
-        setTimeout(find, 100);
+  let saving = false;
+  async function save() {
+    if (saving) return;
+    // Your photo: the server records the choice; on failure nothing closes.
+    const photoEl = document.getElementById('settings-photo-visible');
+    const status = document.getElementById('settings-status');
+    if (photoEl && window.ProfilePhotoChoice && photoEl.checked !== window.ProfilePhotoChoice.current()) {
+      const btn = document.getElementById('settings-save-btn');
+      saving = true;
+      if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+      if (status) status.textContent = '';
+      const result = await window.ProfilePhotoChoice.set(photoEl.checked).catch(() => ({ success: false }));
+      saving = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Save'; }
+      if (!result?.success) {
+        if (status) status.textContent = 'Your photo choice couldn’t be saved. Try again.';
+        return;
       }
-    })();
-  }
+    }
+    if (!document.getElementById('settings-modal-overlay')) return; // closed meanwhile
 
-  function save() {
     // Map discovery suggestions
     const discoveryEl = document.getElementById('settings-discovery-suggestions');
     if (discoveryEl) applyDiscoverySuggestions(discoveryEl.checked);
@@ -323,6 +358,15 @@ ${debug ? `
     if (!document.getElementById('settings-modal-overlay')) return;
     if (e.key === 'Escape') close();
     else if (e.key === 'Tab') trapTab(e);
+  });
+
+  // Settings holds this member's controls (photo, pilot, Nearify): it never
+  // outlives their session. Sign-out, or another member signing in, closes it
+  // and the borrowed controls go back to You (or away with it).
+  window.addEventListener('user-logged-out', () => close());
+  window.addEventListener('profile-loaded', (e) => {
+    const id = e.detail?.profile?.id || window.currentUserProfile?.id || null;
+    if (document.getElementById('settings-modal-overlay') && id !== openedFor) close();
   });
 
   // ----------------------------------------------------------------

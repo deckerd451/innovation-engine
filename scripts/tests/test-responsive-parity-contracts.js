@@ -163,15 +163,22 @@ assert.doesNotMatch(mobileNav, /data-discover-mode|cd-mobile-discover-mode/);
   assert.match(settingsJs, /id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title"/);
   assert.match(settingsJs, /<h2 id="settings-modal-title"[^>]*>Settings<\/h2>/);
   assert.match(settingsJs, /id="settings-close-btn" aria-label="Close settings"/);
-  assert.match(settingsJs, /max-height: 90vh; max-height: 90dvh; overflow: hidden;\s*display: flex; flex-direction: column;/);
+  assert.match(settingsJs, /max-height: 90vh; max-height: min\(90dvh, 100%\); overflow: hidden;\s*display: flex; flex-direction: column;/);
   assert.match(settingsJs, /id="settings-modal-body" style="[^"]*min-height: 0; overflow-y: auto;/);
   assert.match(settingsJs, /@media \(pointer: coarse\) \{\s*#settings-close-btn \{ width: 44px; height: 44px; \}\s*#settings-save-btn \{ min-height: 44px; \}/);
   assert.match(settingsJs, /padding: max\(1rem, env\(safe-area-inset-top\)\) max\(1rem, env\(safe-area-inset-right\)\)\s*max\(1rem, env\(safe-area-inset-bottom\)\) max\(1rem, env\(safe-area-inset-left\)\);/);
   assert.doesNotMatch(settingsJs, /id="settings-(quiet-mode|language|email-notif|push-notif)"|Coming soon/);
   assert.match(settingsJs, /\$\{debug \? `[\s\S]*id="settings-debug-mode"[\s\S]*` : ''\}/);
-  assert.match(settingsJs, /getElementById\('settings-privacy-photo'\)\?\.addEventListener\('click', \(\) => showInYou\('#edit-photo-visible', true\)\)/);
-  assert.match(settingsJs, /getElementById\('settings-privacy-nearify'\)\?\.addEventListener\('click', \(\) => showInYou\('#nearify-experience-row', false\)\)/);
-  const save = settingsJs.slice(settingsJs.indexOf('  function save() {'), settingsJs.indexOf('  // Keyboard:'));
+  // One screen: your photo (the server choice, through profile.js), map
+  // suggestions, and the participation pilot and Nearify row moved in from
+  // You while open and given back on close.
+  assert.match(settingsJs, /id="settings-photo-visible"/);
+  assert.match(settingsJs, /window\.ProfilePhotoChoice\.set\(photoEl\.checked\)/);
+  assert.match(settingsJs, /id="settings-participation" hidden/);
+  assert.match(settingsJs, /id="settings-apps" hidden/);
+  assert.match(settingsJs, /function close\(\) \{[\s\S]*?giveBack\(\);/);
+  assert.doesNotMatch(settingsJs, /showInYou|settings-privacy-/);
+  const save = settingsJs.slice(settingsJs.indexOf('  async function save() {'), settingsJs.indexOf('  // Keyboard:'));
   assert.doesNotMatch(save, /quiet-mode-enabled|email-notifications-enabled|push-notifications-enabled|preferred_language|setLanguage|removeItem\(|photo_visible/);
   assert.match(save, /window\.showToast\('Settings saved', 'success'\)/);
   assert.doesNotMatch(settingsJs, /addEventListener\('change'|addEventListener\('input'/);

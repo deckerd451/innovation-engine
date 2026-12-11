@@ -384,3 +384,10 @@
 @media (max-height:500px){#messages-modal>.modal-content>.inbox-top{max-height:30%}}
 @media (min-width:1024px){#messages-modal .inbox-top>.inbox-waiting{padding-right:4.5rem}}
 #messages-modal>.modal-content:has(.chat-panel.mobile-show)>.inbox-top{display:none!important}
+
+/* You: the participation pilot and Nearify live on the one Settings screen
+   (settings-modal.js moves them there while it is open); You keeps them,
+   hidden, as their home. Collaborations stay in You. */
+#profile-modal [data-participation-settings],#profile-modal #network-experiences-card[hidden]{display:none!important}
+/* Edit Profile keeps its own height when You is shorter than the screen. */
+#profile-modal .ch-profile-top>.ch-profile-edit-action{flex:0 0 auto}

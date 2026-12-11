@@ -343,11 +343,17 @@ const nearifyRow = () => callInPage(function () {
     width: Math.round(r.width), overflow: row.scrollWidth > row.clientWidth + 1, clear,
   };
 });
+// The Nearify row is You's own, shown on the one Settings screen (You → Settings).
 async function openYou() {
-  await evaluate(`(() => { window.closeNodePanel?.(); return true; })()`);
+  await evaluate(`(() => { window.closeNodePanel?.(); document.getElementById('settings-close-btn')?.click(); return true; })()`);
   await press('#app-nav [data-destination="you"]', 'You');
   await waitFor(`document.querySelector('#nearify-experience-row .ch-experience-desc')`, 'the Nearify row', 8000);
   await sleep(600);
+  const inYou = await evaluate(`!!document.querySelector('#profile-modal #nearify-experience-row')?.getClientRects().length`);
+  if (inYou) check(false, 'You no longer shows the Nearify row (it is in Settings)');
+  await press('#btn-profile-settings', 'Settings');
+  await waitFor(`document.querySelector('#settings-modal #nearify-experience-row .ch-experience-desc')`, 'the Nearify row in Settings', 4000);
+  await sleep(300);
 }
 async function showRow() {
   await evaluate(`document.getElementById('nearify-experience-row').scrollIntoView({ block: 'start' }); true`);
@@ -408,15 +414,9 @@ try {
     check(row.clear && !row.overflow, `${name}: the Nearify row is readable, uncovered and fits`, JSON.stringify(row));
     await snap(`consent-${name}-connected`);
 
-    // Settings → Nearify lands on this row; Settings has no switch of its own.
-    await press('#btn-profile-settings', 'Settings');
-    await waitFor(`document.getElementById('settings-modal-overlay')`, 'Settings', 4000);
-    const switches = await evaluate(`[...document.querySelectorAll('#settings-modal input[type=checkbox]')].map(i => i.id).join(',')`);
-    check(switches === 'settings-discovery-suggestions', `${name}: Settings has no Nearify switch`, switches);
-    await press('#settings-privacy-nearify', 'Settings → Nearify');
-    await sleep(1300);
-    check(await evaluate(`!document.getElementById('settings-modal-overlay') && document.activeElement?.id === 'nearify-experience-row'`) && (await nearifyRow()).clear,
-      `${name}: Settings → Nearify shows this row`);
+    // Settings' own Save does not touch the Nearify choices (they have theirs).
+    const switches = await evaluate(`[...document.querySelectorAll('#settings-modal input[type=checkbox]')].map(i => i.id).filter(Boolean).join(',')`);
+    check(switches === 'settings-photo-visible,settings-discovery-suggestions,nearify-perm-context,nearify-perm-share,nearify-perm-discoverable', `${name}: Settings holds the Nearify choices beside its own`, switches);
 
     // Disconnect works as before.
     await press('#nearify-unlink-btn', 'Disconnect');
@@ -426,6 +426,9 @@ try {
       `${name}: Disconnect unlinks this account and the row shows the not-connected wording`, JSON.stringify(row));
 
     // 4. People you met (in Inbox): what the server returns, with the usual actions.
+    await press('#settings-close-btn', 'Close Settings');
+    check(await evaluate(`!!document.querySelector('#profile-modal #nearify-experience-row') && document.querySelectorAll('#nearify-experience-row').length === 1`),
+      `${name}: closing Settings gives the Nearify row back to You (one copy)`);
     await evaluate(`window.AppNav.go('inbox'); true`);
     await waitFor(`(() => { const d = document.querySelector('#messages-modal .inbox-met'); return d && !d.hidden && d.getClientRects().length > 0; })()`, 'People you met row in Inbox', 10000);
     await evaluate(`(() => { const d = document.querySelector('#messages-modal .inbox-met'); if (!d.open) d.querySelector('summary').click(); return true; })()`);

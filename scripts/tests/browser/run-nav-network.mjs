@@ -316,7 +316,8 @@ try {
     check(n.current === 'home', `${name}: Home is marked current`, n.current);
     await snap(`nav-${name}-home`);
 
-    // You → Your Network, prominent, near the top of You.
+    // You → Your network: one entry, prominent, near the top of You. The map
+    // is inside it (no second entry).
     await tab('you');
     await waitFor(`document.getElementById('btn-open-your-network')`, 'Your Network entry', 8000);
     const entry = await callInPage(function () {
@@ -325,8 +326,8 @@ try {
       const r = b.getBoundingClientRect();
       return { text: b.innerText.replace(/\s+/g, ' ').trim(), map: m?.innerText.trim(), top: Math.round(r.top), height: Math.round(r.height), vh: innerHeight, edit: !!document.getElementById('btn-open-profile-editor'), settings: !!document.getElementById('btn-profile-settings'), logout: !!document.getElementById('btn-profile-logout'), intents: !!document.getElementById('community-intent-card') };
     });
-    check(/^Your Network Your connections and pending requests$/.test(entry.text) && entry.map === 'View Network Map' && entry.top + entry.height <= entry.vh - 90 && entry.height >= 44,
-      `${name}: You shows “Your Network” and “View Network Map” in the first screenful, above the navigation`, JSON.stringify(entry));
+    check(/^Your network Your connections, requests you sent, and the map$/.test(entry.text) && entry.map === undefined && entry.top + entry.height <= entry.vh - 90 && entry.height >= 44,
+      `${name}: You shows one “Your network” entry in the first screenful, above the navigation`, JSON.stringify(entry));
     check(entry.edit && entry.settings && entry.logout && entry.intents, `${name}: You keeps Edit Profile, Settings, Log out and Right now`, JSON.stringify(entry));
     await snap(`nav-${name}-you`);
 
@@ -358,10 +359,11 @@ try {
     n = await navState();
     check((await youShown()) && n.current === 'you' && n.destination === 'you', `${name}: “‹ You” goes back to You`, JSON.stringify(n));
 
-    // View Network Map: the existing map.
-    await press('#btn-view-network-map', 'View Network Map');
+    // The map, inside Your network: beside the list on desktop, View map on phones.
+    await press('#btn-open-your-network', 'Your network');
     await waitFor(`document.body.dataset.destination === 'network'`, 'Network', 6000);
     await sleep(1200);
+    if (phone) { await press('#cd-mobile-view-map', 'View map'); await sleep(1200); }
     const map = await callInPage(function () {
       const graph = document.getElementById('synapse-main-view');
       const back = document.getElementById('network-map-back');
@@ -371,7 +373,7 @@ try {
         back: !!back && !back.hidden && back.getClientRects().length > 0, title: getComputedStyle(document.querySelector('.synapse-workspace-title')).display,
       };
     });
-    check(map.network && map.graph && (phone ? map.surface && map.back : !map.back), `${name}: View Network Map opens the existing map${phone ? ', with “‹ Your Network”' : ''}`, JSON.stringify(map));
+    check(map.network && map.graph && (phone ? map.surface && map.back : !map.back), `${name}: Your network ${phone ? '→ View map opens the existing map, with “‹ Your Network”' : 'shows the existing map'}`, JSON.stringify(map));
     await snap(`nav-${name}-map`);
     if (phone) {
       await press('#network-map-back', '‹ Your Network');
@@ -380,8 +382,7 @@ try {
       check(list.heading === 'Your Network' && list.rows.some(r => /\bDana/.test(r)) && !(await evaluate(`document.body.classList.contains('mobile-surface-map')`)) && (await evaluate(`document.getElementById('network-map-back').hidden`)),
         `${name}: “‹ Your Network” returns from the map to the list`, JSON.stringify(list));
       // Your Network from You shows the list, even when the map was left open.
-      await tab('you');
-      await press('#btn-view-network-map', 'View Network Map');
+      await press('#cd-mobile-view-map', 'View map');
       await sleep(800);
       await tab('you');
       await press('#btn-open-your-network', 'Your Network');

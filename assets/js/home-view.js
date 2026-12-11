@@ -24,6 +24,9 @@
   // Participation and collaboration settings start in Your work; You may
   // move them to its Account section, so keep the element, not its place.
   let entrySettings = null;
+  // The participation pilot's own element: Settings (settings-modal.js) shows
+  // it while open, so it is found through this reference, not its place.
+  let pilotEl = null;
   const settingsEl = () => entrySettings || workEl?.querySelector('.home-entry-settings') || null;
   // A project's avatar letter: the first word that names something, so a
   // title typed as a sentence ("I want to design…") doesn't show "I".
@@ -817,7 +820,7 @@
     } finally {
       if (current()) {
         pilotStorageBusy = false;
-        const slot = settingsEl()?.querySelector('[data-pilot-control]');
+        const slot = pilotEl?.querySelector('[data-pilot-control]');
         const restoreFocus = slot?.contains(document.activeElement) ||
           document.activeElement === document.body && action !== 'load';
         if (slot) delete slot.dataset.mode;
@@ -900,7 +903,7 @@
   }
 
   function paintPilotControl() {
-    const slot = settingsEl()?.querySelector('[data-pilot-control]');
+    const slot = pilotEl?.querySelector('[data-pilot-control]');
     if (!slot) return;
     const enabled = window.HPEParticipationPilot === true && !!profile()?.id;
     slot.hidden = !enabled;
@@ -1189,6 +1192,7 @@
       </div>`;
     offstage.append(waitingEl, workEl);
     entrySettings = workEl.querySelector('.home-entry-settings');
+    pilotEl = entrySettings.querySelector('[data-participation-settings]');
   }
 
   // Inbox and You call these when they open; the parts move, keeping their
@@ -1256,9 +1260,11 @@
     workEl?.remove();
     // The settings may live in You's Account section; they belong to this member.
     entrySettings?.remove();
+    pilotEl?.remove();
     waitingEl = null;
     workEl = null;
     entrySettings = null;
+    pilotEl = null;
     window.AppNav?.setWaiting?.(0);
     host = null;
     state.memberId = null;
@@ -1287,7 +1293,9 @@
       workEl?.remove();
       // You may have moved the settings under Account; the rebuild makes new ones.
       entrySettings?.remove();
+      pilotEl?.remove();
       entrySettings = null;
+      pilotEl = null;
       host = target;
       state.personId = null;
       build(target, desktop);

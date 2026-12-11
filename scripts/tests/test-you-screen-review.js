@@ -54,7 +54,9 @@ assert.match(home, /<span class="home-more-cta" aria-hidden="true">\$\{chevron\}
 
 // Settings by reference; removed on sign-out.
 assert.equal((home.match(/workEl\?\.querySelector\('\[data-pilot-control\]'\)/g) || []).length, 0);
-assert.equal((home.match(/settingsEl\(\)\?\.querySelector\('\[data-pilot-control\]'\)/g) || []).length, 2);
+// The pilot is found by its own reference (Settings shows it while open).
+assert.equal((home.match(/pilotEl\?\.querySelector\('\[data-pilot-control\]'\)/g) || []).length, 2);
+assert.equal((home.match(/pilotEl\?\.remove\(\);/g) || []).length, 2, 'the pilot leaves on sign-out and on a rebuild');
 assert.match(home, /const settings = settingsEl\(\);/);
 assert.match(home, /entrySettings = workEl\.querySelector\('\.home-entry-settings'\);/);
 assert.equal((home.match(/entrySettings\?\.remove\(\);/g) || []).length, 2, 'settings leave on sign-out and on a rebuild for another width');

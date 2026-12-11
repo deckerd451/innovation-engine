@@ -485,10 +485,11 @@ try {
     const nav = await evaluate(`[...document.querySelectorAll('#app-nav .app-nav-btn > span:not(.app-nav-badge)')].map(s => s.textContent.trim()).join(' | ')`);
     check(nav === 'Home | Explore | Inbox | You', `${name}: four tabs as before`, nav);
     await press('#app-nav [data-destination="you"]', 'You');
-    await press('#btn-view-network-map', 'View Network Map');
+    await press('#btn-open-your-network', 'Your network');
     await sleep(1000);
+    if (await evaluate(`!!document.getElementById('cd-mobile-view-map')?.getClientRects().length`)) { await press('#cd-mobile-view-map', 'View map'); await sleep(1000); }
     check(await evaluate(`document.body.classList.contains('buildspace-view-network') && getComputedStyle(document.getElementById('synapse-main-view')).display !== 'none'`),
-      `${name}: View Network Map works as before`);
+      `${name}: the map, inside Your network, works as before`);
     check(!(await evaluate(`JSON.stringify(window.__bleNotices)`)).includes('unprompted'), `${name}: no Bluetooth notice anywhere unprompted`, await evaluate(`JSON.stringify(window.__bleNotices)`));
   }
 } catch (error) {
