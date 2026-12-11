@@ -355,3 +355,32 @@
 /* Home: one line on what's waiting, answered in Inbox. */
 .home-waitline:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
 .home-waitline-text{margin:0;font-weight:600;overflow-wrap:anywhere}
+/* Inbox: connection requests answered in place, and People you met at
+   events (inbox-replies.js). Under Waiting on you, before the conversations. */
+.inbox-requests,.inbox-met{margin:.75rem 1rem 0}
+.inbox-requests[hidden],.inbox-met[hidden]{display:none}
+.inbox-requests-title{margin:0 0 .4rem;font-size:1rem;font-weight:650}
+.inbox-requests-title:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.inbox-requests-status{margin:0;min-height:0;font-size:.85rem;opacity:.8}
+.inbox-requests-status:empty{display:none}
+.inbox-requests .crp-item{display:grid;grid-template-columns:auto 1fr auto;gap:.6rem;align-items:start;padding:.6rem 0;border-top:1px solid rgba(255,255,255,.12)}
+.inbox-requests .crp-item-avatar img,.inbox-requests .crp-avatar-fallback{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;object-fit:cover;background:rgba(255,255,255,.08)}
+.inbox-requests .crp-item-name{font-weight:600;overflow-wrap:anywhere}
+.inbox-requests .crp-item-meta{font-size:.8rem;opacity:.75}
+.inbox-requests .crp-item-actions{display:flex;gap:.4rem}
+.inbox-requests .crp-item-actions button{min-width:44px;min-height:44px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;cursor:pointer}
+.inbox-met>summary{min-height:44px;display:flex;align-items:center;padding:0 .85rem;border:1px solid rgba(255,255,255,.16);border-radius:12px;font-weight:600;cursor:pointer;list-style:none}
+.inbox-met>summary::-webkit-details-marker{display:none}
+.inbox-met>summary:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.inbox-met .ch-nearify-events-header{display:none}
+/* What needs a reply (Waiting on you, Connection requests, People you met)
+   sits in one block above the conversations. The block takes what it needs
+   up to 45% of Inbox (30% on a very short screen) and scrolls inside past
+   that, so the conversations always keep the rest. An open chat on a phone
+   hides it. */
+#messages-modal>.modal-content{display:flex!important;flex-direction:column!important;overflow:hidden!important}
+#messages-modal>.modal-content>#messages-container{flex:1 1 0!important;min-height:0!important}
+#messages-modal>.modal-content>.inbox-top{flex:0 1 auto;min-height:0;max-height:45%;overflow-y:auto;overscroll-behavior:contain}
+@media (max-height:500px){#messages-modal>.modal-content>.inbox-top{max-height:30%}}
+@media (min-width:1024px){#messages-modal .inbox-top>.inbox-waiting{padding-right:4.5rem}}
+#messages-modal>.modal-content:has(.chat-panel.mobile-show)>.inbox-top{display:none!important}

@@ -18,7 +18,8 @@
 //     and notification links opening panels over any page
 //   - what Home, Explore and Network each show (and do not show), including
 //     after resizing across the breakpoint
-//   - Network: people, requests, search, the map and "People you met"
+//   - Network: people, requests, search and the map
+//   - Inbox: "People you met" (moved from Network)
 //     (event names and dates, consented photos at card size, Connect)
 //   - search from Network: people stay in Network, anything else opens in
 //     Explore
@@ -455,6 +456,7 @@ const contentState = () => callInPage(function () {
     heading: $('#cd-explore-toggle span')?.textContent || '',
     listText: shown($('#udc-resource-list')) ? $('#udc-resource-list').innerText : '',
     histories: document.querySelectorAll('#cd-network-history').length,
+    metInInbox: !!history?.closest('#messages-modal .inbox-met'),
     history: shown(history),
     historyText: history ? history.innerText : '',
     photos: photos.map(img => ({ w: Math.round(rect(img).width), h: Math.round(rect(img).height), src: img.getAttribute('src') })),
@@ -468,12 +470,12 @@ const contentState = () => callInPage(function () {
 });
 
 // Each destination has one purpose: Home its own content, Explore the
-// categories, Network your people with "People you met" (and the map on
-// desktop). Nothing from one leaks into another.
+// categories, Network your people (and the map on desktop). People you met
+// is in Inbox only. Nothing from one leaks into another.
 async function expectPage(P, page, label = `${P}: ${page} shows only its own content`) {
   await waitForPage(page);
   if (page === 'network') {
-    await waitFor(`/Charleston Founders Meetup/.test(document.getElementById('cd-network-history')?.innerText || '')`, 'People you met', 8000);
+    await waitFor(`/Dana \\(fixture\\)/.test(document.getElementById('udc-resource-list')?.innerText || '')`, 'your people', 8000);
   } else {
     await sleep(300);
   }
@@ -505,19 +507,38 @@ async function expectPage(P, page, label = `${P}: ${page} shows only its own con
     want(!c.focus && !c.homeScreen, 'no Home content');
     want(desktop ? c.map : !c.map, desktop ? 'the map beside the list' : 'the list (map behind View map)');
   }
-  if (page === 'network') {
-    want(c.histories === 1 && c.history, 'People you met, once');
-    for (const text of ['PEOPLE YOU MET', 'Charleston Founders Meetup', 'Oct 10, 2026', 'HCD Event', 'Sam (fixture)', 'Frontend engineer', 'Riley (fixture)', 'Dana (fixture)', 'Connected']) {
+  want(!c.history, 'no People you met (it is in Inbox)');
+  if (desktop) want(!c.mobileState && !c.dashboardInert, `no phone layout state (${c.mobileState}${c.dashboardInert ? ' inert' : ''})`);
+  check(problems.length === 0, label, problems.join('; '));
+  return c;
+}
+
+// People you met, in Inbox: one row that opens the section, with the same
+// content, consent and card layout as before.
+async function openMet() {
+  if ((await destination()) !== 'inbox') await press(NAV('inbox'), 'Inbox');
+  await waitFor(`(() => { const d = document.querySelector('#messages-modal .inbox-met'); return d && !d.hidden && d.getClientRects().length > 0; })()`, 'People you met row in Inbox', 10000);
+  await evaluate(`(() => { const d = document.querySelector('#messages-modal .inbox-met'); if (!d.open) d.querySelector('summary').click(); return true; })()`);
+  await waitFor(`/Charleston Founders Meetup/.test(document.querySelector('#messages-modal .inbox-met #cd-network-history')?.innerText || '')`, 'People you met', 8000);
+  await sleep(300);
+}
+async function expectMet(P, label = `${P}: Inbox → People you met shows its content`) {
+  await openMet();
+  const c = await contentState();
+  const problems = [];
+  const want = (ok, what) => { if (!ok) problems.push(what); };
+  {
+    want(c.histories === 1 && c.history && c.metInInbox, 'People you met, once, in Inbox');
+    const summary = await evaluate(`document.querySelector('#messages-modal .inbox-met summary')?.textContent.trim()`);
+    want(/^People you met at events · 3$/.test(summary), `one row, People you met at events · 3 (${summary})`);
+    for (const text of ['Charleston Founders Meetup', 'Oct 10, 2026', 'HCD Event', 'Sam (fixture)', 'Frontend engineer', 'Riley (fixture)', 'Dana (fixture)', 'Connected']) {
       want(c.historyText.toUpperCase().includes(text.toUpperCase()), `People you met: ${text}`);
     }
     // Sam consented to a photo; Riley did not and Dana has none: initials.
     want(c.photos.length === 1 && c.photos[0].src === '/images/bubbleh512.png' && c.initials === 2, `consented photo only (${JSON.stringify(c.photos)}, ${c.initials} initials)`);
     want(c.photos.every(p => p.w > 0 && p.w <= 40 && p.h <= 40), `avatar at card size (${JSON.stringify(c.photos)})`);
     want(c.fits && c.tallestCard <= 140, `cards fit the width (fits ${c.fits}, tallest ${c.tallestCard}px)`);
-  } else {
-    want(c.histories === 0, 'no People you met');
   }
-  if (desktop) want(!c.mobileState && !c.dashboardInert, `no phone layout state (${c.mobileState}${c.dashboardInert ? ' inert' : ''})`);
   check(problems.length === 0, label, problems.join('; '));
   return c;
 }
@@ -535,11 +556,16 @@ async function contentChecks(P) {
     await press('#udc-resource-tabs [data-resource="opportunities"]', 'Opportunities tab');
     await go('network');
     await expectPage(P, 'network', `${P}: Network lists people after another Explore category`);
-    await shot(`${P}-network-people-you-met`);
   });
-  // Network is the only home of People you met: opening You over Network
-  // adds no second copy and no second load of the event data.
-  await step(`${P}: You over Network adds no second People you met`, async () => {
+  await step(`${P}: Inbox → People you met`, async () => {
+    await expectMet(P);
+    await shot(`${P}-inbox-people-you-met`);
+  });
+  // Inbox is the only home of People you met: opening You over it adds no
+  // second copy and no load of the event data (reopening Inbox refreshes it
+  // once).
+  await step(`${P}: You over Inbox adds no second People you met`, async () => {
+    await openMet();
     const before = await evaluate(`window.__eventPeerLoads`);
     await press(NAV('you'), 'You');
     await waitFor(`(() => { const m = document.getElementById('profile-modal'); return m && getComputedStyle(m).display !== 'none' && m.getClientRects().length; })()`, 'profile', 6000);
@@ -547,21 +573,24 @@ async function contentChecks(P) {
     const state = await evaluate(`({
       inYou: document.querySelectorAll('#profile-modal .ch-nearify-events-panel').length,
       copies: document.querySelectorAll('.ch-nearify-events-panel').length,
-      network: /Charleston Founders Meetup/.test(document.getElementById('cd-network-history')?.innerText || ''),
+      network: /Charleston Founders Meetup/.test(document.querySelector('#messages-modal .inbox-met #cd-network-history')?.innerText || ''),
       ids: document.querySelectorAll('[id^="nearify-events"]').length,
       loads: window.__eventPeerLoads,
     })`);
     await evaluate(`window.closeProfileModal?.(); true`);
     await sleep(400);
+    await openMet();
     const after = await evaluate(`({ dest: document.body.dataset.destination, copies: document.querySelectorAll('.ch-nearify-events-panel').length, loads: window.__eventPeerLoads })`);
     check(state.inYou === 0 && state.copies === 1 && state.network && state.ids === 0 && state.loads === before
-      && after.dest === 'network' && after.copies === 1 && after.loads === before,
-      `${P}: You over Network adds no second People you met`, JSON.stringify({ before, state, after }));
+      && after.dest === 'inbox' && after.copies === 1 && after.loads <= before + 1,
+      `${P}: You over Inbox adds no second People you met`, JSON.stringify({ before, state, after }));
   });
   await step(`${P}: People you met → Connect sends a request`, async () => {
+    await openMet();
     await press('#cd-network-history .ch-btn-peer-connect[data-edge-id="e1000000-0000-4000-8000-000000000003"]', 'Connect (Riley)');
     await waitFor(`/Request sent/.test(document.querySelector('#cd-network-history .ch-peer-card[data-edge-id="e1000000-0000-4000-8000-000000000003"]')?.innerText || '')`, 'request sent', 4000);
     check(await evaluate(`window.__promoted.join() === 'e1000000-0000-4000-8000-000000000003'`), `${P}: People you met → Connect sends a request`);
+    await closeMessages();
   });
   if (current.mobile) {
     await step(`${P}: Network → View map opens the map`, async () => {
@@ -609,7 +638,7 @@ async function networkSearchChecks(P) {
       await waitForPage('explore');
       await waitFor(`${isOpen.panel} && ${panelText}.test(document.getElementById('node-side-panel').innerText)`, `${kind} panel`, 6000);
       const c = await contentState();
-      check((await current_()) === 'explore' && c.activeTab === tab && c.tabs.length === 5 && c.histories === 0 && c.explore,
+      check((await current_()) === 'explore' && c.activeTab === tab && c.tabs.length === 5 && !c.history && c.explore,
         `${P}: Network search → ${kind} opens in Explore`, JSON.stringify({ tab: c.activeTab, tabs: c.tabs, histories: c.histories }));
       await shot(`${P}-network-search-${tab}`);
       await closePanel();
@@ -704,7 +733,8 @@ async function expectReach(label, selector, { mustScroll = false } = {}) {
 
 const LAST = {
   explore: '#udc-resource-list .udc-resource-item:last-child',
-  network: '#cd-network-history .ch-peer-card:last-child .ch-btn-peer-connect',
+  network: '#udc-resource-list .udc-resource-item:last-child',
+  met: '#messages-modal .inbox-met .ch-peer-card:last-child .ch-btn-peer-connect',
   inbox: '#conversations-list .conversation-item:last-child',
   you: '#btn-open-profile-editor',
 };
@@ -724,10 +754,15 @@ async function scrollChecks(P) {
     await waitFor(`document.querySelectorAll('#udc-resource-list .udc-resource-item').length === 15`, 'Skills', 6000);
     await expectReach(`${P}: Explore scrolls to the last Skill`, LAST.explore, { mustScroll: phoneLayout() });
   });
-  await step(`${P}: Network scrolls to the last person you met`, async () => {
+  await step(`${P}: Network scrolls to its last person`, async () => {
     await go('network');
-    await waitFor(`/HCD Event/.test(document.getElementById('cd-network-history')?.innerText || '')`, 'People you met', 8000);
-    await expectReach(`${P}: Network scrolls to the last person you met`, LAST.network);
+    await waitFor(`document.querySelector('${LAST.network}')`, 'your people', 8000);
+    await expectReach(`${P}: Network scrolls to its last person`, LAST.network);
+  });
+  await step(`${P}: Inbox scrolls to the last person you met`, async () => {
+    await openMet();
+    await expectReach(`${P}: Inbox scrolls to the last person you met`, LAST.met);
+    await closeMessages();
   });
   await step(`${P}: Inbox scrolls to the last conversation`, async () => {
     await press(NAV('inbox'), 'Inbox');
@@ -764,12 +799,12 @@ async function scrollScenarioChecks() {
     await waitFor(`document.querySelectorAll('#udc-resource-list .udc-resource-item').length === 15`, 'Skills', 6000);
     await expectReach('scroll: Explore after closing a panel', LAST.explore, { mustScroll: true });
     await go('network');
-    await waitFor(`/HCD Event/.test(document.getElementById('cd-network-history')?.innerText || '')`, 'People you met', 8000);
+    await waitFor(`document.querySelector('${LAST.network}')`, 'your people', 8000);
     await press(NAV('you'), 'You');
     await sleep(800);
     await evaluate(`window.closeProfileModal?.(); true`);
     await sleep(400);
-    await expectReach('scroll: Network after closing You', LAST.network, { mustScroll: true });
+    await expectReach('scroll: Network after closing You', LAST.network);
   });
   await step('scroll: after resizing', async () => {
     for (const w of [WIDTHS[2], { ...WIDTHS[0], name: 'phone-again' }, { ...WIDTHS[2], name: 'desktop-chrome-820', width: 820, height: 700, mobile: false }]) {

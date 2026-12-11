@@ -38,7 +38,7 @@ for (const { action, call } of handlers) {
 // The old bug: showing a success/info notification unconditionally right
 // after the call, with no result captured and no success check in between.
 for (const { action, call } of handlers) {
-  const blindSuccess = new RegExp(`await ${call}\\(btn\\.dataset\\.id\\);\\s*\\n\\s*showPanelNotification\\([^)]*'(?:success|info)'\\)`);
+  const blindSuccess = new RegExp(`await ${call}\\(btn\\.dataset\\.id\\);\\s*\\n\\s*(?:showPanelNotification|notify)\\([^)]*'(?:success|info)'\\)`);
   assert.doesNotMatch(src, blindSuccess,
     `the ${action} handler must not show a success notification without first checking ${call}()'s result`);
 }
@@ -46,7 +46,12 @@ for (const { action, call } of handlers) {
 // Every catch block must also re-render its own section so a failed action
 // leaves the button in its normal state instead of stuck showing a spinner
 // forever (the result-check throw above routes failures through here too).
-assert.match(src, /if \(!result\?\.success\) throw new Error\(connectionActionErrorMessage\(result, 'Failed to accept connection request\.'\)\);\s*\n\s*showPanelNotification\('Connection accepted!', 'success'\);\s*\n\s*await loadAllSections\(\);\s*\n\s*await refreshPendingCount\(\);\s*\n\s*\} catch \(err\) \{\s*\n\s*showPanelNotification\(err\.message, 'error'\);\s*\n\s*await loadReceivedRequests\(\);/,
+// The received list is drawn in the panel or inline in Inbox; \`notify\` is
+// the panel's notification or the Inbox list's status line, and
+// \`afterChange\` re-renders (and refreshes the count) either way.
+assert.match(src, /const notify = inline\s*\n?\s*\? [\s\S]*?: showPanelNotification;/);
+assert.match(src, /const afterChange = async \(\) => \{[\s\S]*?await loadReceivedRequests\(target\);[\s\S]*?await loadAllSections\(\);[\s\S]*?await refreshPendingCount\(\);/);
+assert.match(src, /if \(!result\?\.success\) throw new Error\(connectionActionErrorMessage\(result, 'Failed to accept connection request\.'\)\);\s*\n\s*notify\('Connection accepted!', 'success'\);\s*\n\s*await afterChange\(\);\s*\n\s*\} catch \(err\) \{\s*\n\s*notify\(err\.message, 'error'\);\s*\n\s*await loadReceivedRequests\(target\);/,
   'a failed accept must show an accurate error and restore the button via a re-render, not leave it stuck mid-spin');
 assert.match(src, /if \(!result\?\.success\) throw new Error\(connectionActionErrorMessage\(result, 'Failed to cancel connection request\.'\)\);\s*\n\s*showPanelNotification\('Request cancelled\.', 'info'\);\s*\n\s*await loadSentRequests\(\);\s*\n\s*\} catch \(err\) \{\s*\n\s*showPanelNotification\(err\.message, 'error'\);\s*\n\s*await loadSentRequests\(\);/,
   'a failed cancel must show an accurate error and restore the button via a re-render, not leave it stuck mid-spin');

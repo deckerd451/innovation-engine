@@ -124,21 +124,9 @@
     }, 0);
   }
 
-  // "People you met" (nearify-events-panel.js) belongs to Network: the same
-  // section under the people list on phones, tablets and desktop.
-  async function syncNetworkHistory(page) {
-    if (page !== 'network') {
-      window.NearifyEventsPanel?.unmount?.();
-      return;
-    }
-    if (!window.NearifyEventsPanel?.mount) {
-      try { await import('./nearify-events-panel.js?v=met-once-20261027'); } catch (error) {
-        console.warn('[AppNav] People you met is unavailable:', error);
-      }
-    }
-    if (current !== 'network') return;
-    await window.NearifyEventsPanel?.mount?.(document.getElementById('cd-explore-body'));
-  }
+  // "People you met" (nearify-events-panel.js) is in Inbox now, with the
+  // follow-ups and requests (inbox-replies.js); the Network page no longer
+  // shows it.
 
   function showPage(page) {
     const exploreToggle = document.getElementById('cd-explore-toggle');
@@ -167,7 +155,6 @@
     } else {
       window.MobileNav?.show?.(page);
     }
-    syncNetworkHistory(page);
   }
 
   function go(destination) {

@@ -557,8 +557,10 @@ class EnhancedStartUI {
     setTimeout(() => {
       const handlers = {
         openConnectionRequests: () => {
-          // Open the connection requests panel
-          if (typeof window.toggleConnectionsPanel === 'function') {
+          // The requests are listed in Inbox, answered in place.
+          if (window.InboxReplies?.openRequests) {
+            window.InboxReplies.openRequests();
+          } else if (typeof window.toggleConnectionsPanel === 'function') {
             window.toggleConnectionsPanel();
           } else {
             // Fallback: Filter synapse to show only people with pending requests

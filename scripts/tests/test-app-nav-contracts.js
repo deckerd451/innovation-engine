@@ -148,24 +148,26 @@ assert.match(appNav, /if \(page === 'network'\) window\.CommandDashboard\?\.sele
 assert.match(appNav, /if \(isDesktop\(\)\) \{\s*window\.MobileNav\?\.reset\?\.\(\);/);
 assert.match(mobileNav, /function reset\(\) \{[\s\S]*?mobile-network-list[\s\S]*?cd-mobile-panel[\s\S]*?inert = false/);
 
-// "People you met" is one section, mounted by the router on Network at every
-// width and removed elsewhere; it brings its own card styles.
+// "People you met" is one section, in Inbox (inbox-replies.js) at every
+// width, with the follow-ups and requests; it brings its own card styles.
+// The Network page no longer mounts it.
 const events = read('assets/js/nearify-events-panel.js');
 assert.match(events, /export async function mountNearifyEventsPanel\(container\) \{[\s\S]*?ensureNearifyEventsPanelStyles\(\);[\s\S]*?renderNearifyEventsPanel\(\)[\s\S]*?initNearifyEventsPanel\(section\)/);
-assert.match(appNav, /if \(page !== 'network'\) \{\s*window\.NearifyEventsPanel\?\.unmount\?\.\(\);/);
-assert.match(appNav, /window\.NearifyEventsPanel\?\.mount\?\.\(document\.getElementById\('cd-explore-body'\)\)/);
-assert.match(appNav, /\n    syncNetworkHistory\(page\);\n  \}/, 'every layout runs it');
+assert.doesNotMatch(appNav, /NearifyEventsPanel\??\.mount|syncNetworkHistory/, 'the Network page does not mount People you met');
+const inboxReplies = read('assets/js/inbox-replies.js');
+assert.match(inboxReplies, /await window\.NearifyEventsPanel\.mount\(body\);/);
+assert.match(inboxReplies, /slot\.hidden = !people;/, 'shown only when the member has met someone');
 const mounters = jsFiles.filter(file => !file.endsWith('nearify-events-panel.js') && /NearifyEventsPanel\??\.(render|init|mount)\b/.test(read(file)));
-assert.deepEqual(mounters.map(f => path.basename(f)), ['app-nav.js']);
-// Network is its only home: the profile (You) no longer renders or loads it.
+assert.deepEqual(mounters.map(f => path.basename(f)), ['inbox-replies.js']);
+// Inbox is its only home: the profile (You) doesn't render or load it.
 assert.doesNotMatch(read('profile.js'), /NearifyEventsPanel/);
 assert.doesNotMatch(commandCss, /#profile-modal \.ch-nearify-events-panel/);
 assert.doesNotMatch(events, /id="nearify-events/);
 // The desktop list heading names the page.
 assert.match(appNav, /heading\.textContent = page === 'network' \? 'Your Network' : 'Explore';/);
-// One module instance: the router's fallback import matches the page's.
+// One module instance: Inbox's fallback import matches the page's.
 const eventsTag = (index.match(/nearify-events-panel\.js\?v=([a-z0-9-]+)/) || [])[1];
-assert.ok(eventsTag && appNav.includes(`import('./nearify-events-panel.js?v=${eventsTag}')`));
+assert.ok(eventsTag && inboxReplies.includes(`import('./nearify-events-panel.js?v=${eventsTag}')`));
 
 // Network → View map (phones and tablets) is its own surface; the Network
 // list surface hides the map.

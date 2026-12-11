@@ -849,3 +849,14 @@
     font-size: 1.3rem;
   }
 }
+
+/* Accept/Decline say so in words where the list is drawn in Inbox; the
+   floating panel keeps its icon buttons. */
+.crp-btn-text { display:none; }
+.inbox-requests .crp-btn-text { display:inline; margin-left:.35rem; }
+.inbox-requests .crp-item-actions button { padding:0 .8rem; }
+.inbox-requests .crp-accept { border-color:rgba(128,214,163,.6); }
+.inbox-requests .crp-accept, .inbox-requests .crp-decline { width:auto; height:auto; min-width:44px; min-height:44px; border-radius:999px; font-size:.9rem; font-weight:600; display:inline-flex; align-items:center; justify-content:center; }
+.inbox-requests .crp-item { background:transparent; border-radius:0; padding:.6rem 0; margin:0; }
+.inbox-requests .crp-item-actions { align-self:center; }
+@media (max-width:420px) { .inbox-requests .crp-item { grid-template-columns:auto 1fr; } .inbox-requests .crp-item-actions { grid-column:1 / -1; justify-content:flex-end; } }

@@ -425,15 +425,17 @@ try {
     check((await evaluate(`JSON.stringify(window.__nearify.unlinked)`)) === '[{"p_expected_nearify_user_id":"nearify-fixture"}]' && JSON.stringify(row.desc) === JSON.stringify([WORDS.none]),
       `${name}: Disconnect unlinks this account and the row shows the not-connected wording`, JSON.stringify(row));
 
-    // 4. People you met: what the server returns, with the usual actions.
-    await press('#btn-open-your-network', 'Your Network');
-    await waitFor(`document.querySelectorAll('#cd-network-history .ch-peer-card').length > 0`, 'People you met', 10000);
+    // 4. People you met (in Inbox): what the server returns, with the usual actions.
+    await evaluate(`window.AppNav.go('inbox'); true`);
+    await waitFor(`(() => { const d = document.querySelector('#messages-modal .inbox-met'); return d && !d.hidden && d.getClientRects().length > 0; })()`, 'People you met row in Inbox', 10000);
+    await evaluate(`(() => { const d = document.querySelector('#messages-modal .inbox-met'); if (!d.open) d.querySelector('summary').click(); return true; })()`);
+    await waitFor(`document.querySelectorAll('#messages-modal .inbox-met .ch-peer-card').length > 0`, 'People you met', 10000);
     await sleep(600);
     const met = await callInPage(function () {
-      const cards = [...document.querySelectorAll('#cd-network-history .ch-peer-card')];
+      const cards = [...document.querySelectorAll('#messages-modal .inbox-met .ch-peer-card')];
       return {
         names: cards.map(c => c.querySelector('.ch-peer-name')?.textContent.trim()),
-        count: document.querySelector('#cd-network-history .ch-nearify-events-status')?.textContent.trim(),
+        count: document.querySelector('#messages-modal .inbox-met .ch-nearify-events-status')?.textContent.trim(),
         quinn: cards.find(c => c.dataset.communityId === 'm-quinn')?.querySelector('.ch-peer-action')?.innerText.trim() || '',
         text: document.body.innerText,
       };
@@ -442,10 +444,10 @@ try {
       `${name}: People you met lists the people the server returned, and counts only them`, JSON.stringify({ names: met.names, count: met.count }));
     check(met.quinn === 'Connected', `${name}: a hidden member who is an accepted connection stays, as Connected`, met.quinn);
     check(!/Vale/.test(met.text), `${name}: a hidden member who is not a connection appears nowhere`);
-    await press('#cd-network-history .ch-btn-peer-connect[data-edge-id="e1"]', 'Connect Riley');
+    await press('#messages-modal .inbox-met .ch-btn-peer-connect[data-edge-id="e1"]', 'Connect Riley');
     await waitFor(`(window.__promoted || []).includes('e1')`, 'Connect', 4000);
     check(true, `${name}: Connect works as before`);
-    await press('#cd-network-history .ch-peer-card[data-community-id="m-quinn"] .ch-peer-profile', 'Quinn');
+    await press('#messages-modal .inbox-met .ch-peer-card[data-community-id="m-quinn"] .ch-peer-profile', 'Quinn');
     await waitFor(`/Quinn/.test(document.getElementById('node-side-panel')?.innerText || '')`, 'Quinn’s profile', 8000).catch(() => {});
     check(/Quinn/.test(await evaluate(`document.getElementById('node-side-panel')?.innerText || ''`)), `${name}: a connection’s name opens their profile`);
     await snap(`consent-${name}-people`);

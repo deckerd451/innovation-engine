@@ -1224,10 +1224,11 @@
     calmly(paintHappening);
   }
 
-  async function refreshAttention() {
+  // force: re-read after a change (an answered request), not the cached data.
+  async function refreshAttention(force = false) {
     const memberId = state.memberId;
     try {
-      const data = await window.getStartSequenceData?.(false);
+      const data = await window.getStartSequenceData?.(force === true);
       if (memberId !== state.memberId) return;
       state.attention = data || null;
     } catch (_) {
@@ -1321,17 +1322,25 @@
 
   // chooseNextTask: the rule a project's own overview uses for its next step
   // (node-panel.js); Home itself no longer picks a task.
-  window.HomeView = { show, clear, focusGoal, chooseNextTask, enrollPilot, withdrawPilot, attachWaiting, attachWork };
+  window.HomeView = { show, clear, focusGoal, chooseNextTask, enrollPilot, withdrawPilot, attachWaiting, attachWork, refreshAttention: () => refreshAttention(true) };
   // Inbox shows Waiting on you above the messages.
   window.addEventListener('app-destination-changed', (event) => {
     if (event.detail?.destination !== 'inbox') return;
     const content = document.querySelector('#messages-modal .modal-content');
     if (!content) return;
-    let slot = content.querySelector(':scope > .inbox-waiting');
+    // One block above the conversations holds everything that needs a reply
+    // (inbox-replies.js adds connection requests and People you met to it).
+    let top = content.querySelector(':scope > .inbox-top');
+    if (!top) {
+      top = document.createElement('div');
+      top.className = 'inbox-top';
+      content.insertBefore(top, document.getElementById('messages-container'));
+    }
+    let slot = top.querySelector(':scope > .inbox-waiting');
     if (!slot) {
       slot = document.createElement('div');
       slot.className = 'inbox-waiting';
-      content.insertBefore(slot, document.getElementById('messages-container'));
+      top.prepend(slot);
     }
     attachWaiting(slot);
   });
