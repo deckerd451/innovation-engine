@@ -24,12 +24,12 @@ const order = [...index.matchAll(/class="app-nav-btn" data-destination="([a-z]+)
 assert.deepEqual(order, ['home', 'explore', 'inbox', 'you']);
 assert.match(appNav, /const PAGES = \['home', 'explore', 'network'\];/);
 assert.match(appNav, /function mark\(page\) \{\s*if \(page === 'network'\) page = 'you';/);
-// You → Your Network and View Network Map; Your Network → ‹ You; on phones,
-// the map → ‹ Your Network.
+// You → Your network (one entry; the map is inside it); Your network → ‹ You;
+// on phones, the map → ‹ Your Network.
 const profileJs = read('profile.js');
-assert.match(profileJs, /id="btn-open-your-network"[\s\S]*?Your Network[\s\S]*?id="btn-view-network-map"[\s\S]*?View Network Map/);
+assert.match(profileJs, /id="btn-open-your-network"[\s\S]*?Your network[\s\S]*?and the map/);
+assert.doesNotMatch(profileJs, /btn-view-network-map/);
 assert.match(profileJs, /\$\("btn-open-your-network"\)\?\.addEventListener\("click", \(\) => window\.AppNav\?\.openNetwork\?\.\(\)\);/);
-assert.match(profileJs, /\$\("btn-view-network-map"\)\?\.addEventListener\("click", \(\) => window\.AppNav\?\.openNetwork\?\.\(\{ map: true \}\)\);/);
 assert.match(appNav, /function openNetwork\(\{ map = false \} = \{\}\) \{\s*go\('network'\);/);
 assert.match(appNav, /if \(map\) window\.MobileNav\?\.showMap\?\.\(\);/);
 assert.match(index, /id="cd-network-back" aria-label="Back to You"/);

@@ -481,13 +481,10 @@
             <button type="button" id="btn-open-your-network" class="ch-your-network-open">
               <i class="fas fa-users ch-your-network-icon" aria-hidden="true"></i>
               <span class="ch-your-network-text">
-                <strong id="ch-your-network-title">Your Network</strong>
-                <span>Your connections and pending requests</span>
+                <strong id="ch-your-network-title">Your network</strong>
+                <span>Your connections, requests you sent, and the map</span>
               </span>
               <i class="fas fa-chevron-right" aria-hidden="true"></i>
-            </button>
-            <button type="button" id="btn-view-network-map" class="ch-your-network-map">
-              <i class="fas fa-project-diagram" aria-hidden="true"></i> View Network Map
             </button>
           </div>
 
@@ -504,7 +501,7 @@
             </div>
           </div>
 
-          <div class="ch-network-experiences-card" id="network-experiences-card">
+          <div class="ch-network-experiences-card" id="network-experiences-card" hidden>
             <div class="ch-network-experiences-label">Connected apps</div>
             <div class="ch-experience-row" id="nearify-experience-row">
               <div class="ch-experience-name">Nearify: checking…</div>
@@ -569,7 +566,6 @@
 
     $("btn-open-profile-editor")?.addEventListener("click", () => window.openProfileEditor?.(), { once: true });
     $("btn-open-your-network")?.addEventListener("click", () => window.AppNav?.openNetwork?.());
-    $("btn-view-network-map")?.addEventListener("click", () => window.AppNav?.openNetwork?.({ map: true }));
     $("btn-profile-settings")?.addEventListener("click", () => window.SettingsModal?.open?.());
     $("btn-profile-admin")?.addEventListener("click", () => {
       if (window.isAdminUser?.() === true) window.openAdminPanel?.();
@@ -582,6 +578,25 @@
     _loadNearifyExperienceRow(content);
     _loadCommunityIntents(content);
   }
+
+  // Who sees your photo, from Settings: the same server choice as Edit
+  // Profile's checkbox (set_my_photo_visibility records consent server-side).
+  window.ProfilePhotoChoice = {
+    current() {
+      const p = state.profile || window.currentUserProfile || {};
+      return p.photo_visible === true && !!p.photo_consent_at;
+    },
+    async set(visible) {
+      const supabase = ensureSupabase();
+      if (!supabase) return { success: false };
+      const { data, error } = await supabase.rpc('set_my_photo_visibility', { p_visible: visible === true });
+      if (error || !data) return { success: false };
+      for (const p of [state.profile, window.currentUserProfile]) {
+        if (p) { p.photo_visible = data.photo_visible; p.photo_consent_at = data.photo_consent_at; }
+      }
+      return { success: true, visible: data.photo_visible === true && !!data.photo_consent_at };
+    },
+  };
 
   window.openProfileModal = function openProfileModal() {
     const modal = profileModal();
@@ -605,8 +620,15 @@
   // "not connected" only ever points back to the Nearify app.
   // ================================================================
   async function _loadNearifyExperienceRow(content) {
-    const rowEl = content.querySelector("#nearify-experience-row");
+    return _fillNearifyRow(content.querySelector("#nearify-experience-row"));
+  }
+
+  // Everything below is scoped to the row itself: Settings shows the row
+  // (settings-modal.js moves it there while open), so its buttons must not
+  // look it up through You's content.
+  async function _fillNearifyRow(rowEl) {
     if (!rowEl || !window.NearifyLink) return;
+    const content = rowEl;
 
     try {
       const [{ linked, linkedAt }, { status }] = await Promise.all([
@@ -637,7 +659,7 @@
           btn.textContent = "Continuing…";
           const result = await window.NearifyLink.reconfirmAuthorization();
           if (result?.success) {
-            _loadNearifyExperienceRow(content);
+            _fillNearifyRow(rowEl);
           } else {
             btn.disabled = false;
             btn.textContent = "Continue";
@@ -704,10 +726,10 @@
             discoverable: !!content.querySelector("#nearify-perm-discoverable")?.checked,
           });
           if (result?.success) {
-            await _loadNearifyExperienceRow(content);
-            const saved = content.querySelector("#nearify-save-status");
+            await _fillNearifyRow(rowEl);
+            const saved = rowEl.querySelector("#nearify-save-status");
             if (saved) saved.textContent = "Saved";
-            content.querySelector("#nearify-experience-row details")?.setAttribute("open", "");
+            rowEl.querySelector("details")?.setAttribute("open", "");
           } else {
             btn.disabled = false;
             btn.textContent = "Save choices";
@@ -721,7 +743,7 @@
         btn.textContent = "Disconnecting…";
         const result = await window.NearifyLink.unlinkAccount();
         if (result?.success) {
-          _loadNearifyExperienceRow(content);
+          _fillNearifyRow(rowEl);
         } else {
           btn.disabled = false;
           btn.textContent = "Disconnect";

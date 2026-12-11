@@ -381,12 +381,12 @@ html.xp-v033 :is(#cd-network-back, #cd-mobile-view-map, .mobile-back-btn, #netwo
 html.xp-v033 #messages-container #message-input-container:is(.message-input-container, .keyboard-open) { background: var(--xp-canvas) !important; backdrop-filter: none !important; box-shadow: none !important; border-top: 1px solid #1f1f1f !important; }
 html.xp-v033 #message-input-container { border-top-color: #1f1f1f !important; background: var(--xp-canvas) !important; background-image: none !important; }
 html.xp-v033 .modal#profile-modal, html.xp-v033 .modal#messages-modal { background-image: none !important; }
-html.xp-v033 .home-attention [class*="unread"], html.xp-v033 :is(.home-view, #profile-modal .home-entry-settings) [class*="unread"] { color: var(--xp-ink) !important; }
+html.xp-v033 .home-attention [class*="unread"], html.xp-v033 :is(.home-view, #profile-modal .home-entry-settings, #settings-modal [data-participation-settings]) [class*="unread"] { color: var(--xp-ink) !important; }
 
 /* ================================================================ remaining surfaces */
 
 /* Settings moved from Your work to Account keep Your work's controls. */
-html.xp-v033 :is(.home-view, #profile-modal .home-entry-settings) .home-action {
+html.xp-v033 :is(.home-view, #profile-modal .home-entry-settings, #settings-modal [data-participation-settings]) .home-action {
   background: transparent !important; background-image: none !important; color: var(--xp-ink) !important;
   border: 1px solid var(--xp-field) !important; border-radius: 999px !important; box-shadow: none !important;
 }

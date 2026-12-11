@@ -73,7 +73,11 @@ try {
       return true;
     })()`);
     await app.wait(`${join}?.disabled`, 'explicit consent required');
-    await run("window.AppNav.go('you');document.querySelector('[data-participation-settings]').open=true;true"); // Participation settings are in You (Your work).
+    // The pilot is on the one Settings screen (You → Settings).
+    await run("window.AppNav.go('you');true");
+    await app.wait(`document.getElementById('btn-profile-settings')?.getClientRects().length`, 'You');
+    await run("document.getElementById('btn-profile-settings').click();true");
+    await app.wait(`document.querySelector('#settings-modal [data-pilot-control]')`, 'the pilot in Settings');
     assert.equal(await run(`!!${suggestion}`), false);
     assert.ok(await run(`${pilot}.querySelector('summary').getBoundingClientRect().height >= 24`),
       'pilot invitation meets the minimum target height');
@@ -97,7 +101,7 @@ try {
     await run('window.__release();true');
     await app.sleep(150);
     assert.equal(await run(`!!${leave} || !!${suggestion}`), false);
-    await run('window.HomeView.clear();true');
+    await run('window.HomeView.clear();window.SettingsModal.close();true');
     assert.equal(await run(`!!${pilot}`), false);
     console.log(`HPE consent, withdrawal, isolation and accessibility passed at ${width}px`);
   }

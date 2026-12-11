@@ -1058,8 +1058,9 @@ async function closeDialogChecks(P, safeTop, safeBottom) {
           `${P}: the profile X is below the top safe area, at least 44px and clear of the header`, JSON.stringify({ safeTop, ...g }));
       }
       // Scroll the profile; the header area and the way out stay in place.
-      // The last section shown at every width ("Right now" is hidden on phones).
-      const target = '#profile-modal #nearify-experience-row';
+      // The last thing shown at every width (settings are on the Settings
+      // screen; "Right now" is hidden on phones).
+      const target = '#profile-modal #btn-profile-logout';
       const r = await scrollToReach(target, current.mobile ? 'touch' : 'wheel');
       if (fullScreen) {
         check(r.ok && await usable(NAV(page)), `${P}: the profile scrolls and the navigation stays usable`, JSON.stringify({ reached: r.ok }));
@@ -1385,7 +1386,8 @@ const settingsLayout = () => callInPage(function () {
   const title = document.getElementById(modal.getAttribute('aria-labelledby') || '');
   const save = document.getElementById('settings-save-btn');
   const close = document.getElementById('settings-close-btn');
-  const rows = [...modal.querySelectorAll('#settings-modal-body label')].map(l => box(l).h);
+  // Settings' own rows (not what a closed disclosure, like the pilot's, holds).
+  const rows = [...modal.querySelectorAll('#settings-modal-body label')].filter(l => !l.closest('details:not([open])')).map(l => box(l).h);
   return {
     modal: box(modal), body: { scrollable: body.scrollHeight > body.clientHeight + 1, scrollTop: body.scrollTop },
     pageScrolls: modal.scrollHeight > modal.clientHeight + 1,
@@ -1455,8 +1457,8 @@ async function settingsLayoutChecks(P) {
       const m = document.getElementById('settings-modal');
       return { text: m.innerText, gone: ['settings-quiet-mode', 'settings-language', 'settings-email-notif', 'settings-push-notif', 'settings-debug-mode'].filter(id => document.getElementById(id)) };
     });
-    check(!shown.gone.length && !/Quiet Mode|Coming soon|Language|Notifications|Debug Mode/.test(shown.text) && /Map suggestions/.test(shown.text) && /privacy/i.test(shown.text),
-      `${P}: Settings shows Map suggestions and Privacy, with no Quiet Mode, language, email, push or Debug Mode`, JSON.stringify(shown));
+    check(!shown.gone.length && !/Quiet Mode|Coming soon|Language|Notifications|Debug Mode/.test(shown.text) && /Map suggestions/.test(shown.text) && /Your photo/.test(shown.text) && /Connected apps/.test(shown.text),
+      `${P}: Settings shows Your photo, Map suggestions and Connected apps, with no Quiet Mode, language, email, push or Debug Mode`, JSON.stringify(shown));
     await press('#settings-save-btn', 'Save');
     await waitFor(`!${isOpen.settings}`, 'settings to close', 3000);
     const stored = await callInPage(function (keys) { return JSON.stringify(Object.fromEntries(keys.map(k => [k, localStorage.getItem(k)]))); }, Object.keys(kept));
@@ -1499,11 +1501,11 @@ async function settingsLayoutChecks(P) {
       };
       const focused = () => evaluate(`(() => { const m = document.getElementById('settings-modal'); return { inside: !!m && m.contains(document.activeElement), id: document.activeElement?.id || document.activeElement?.tagName }; })()`);
       const seen = [];
-      for (let i = 0; i < 9; i++) { await tab(); seen.push(await focused()); }
+      for (let i = 0; i < 16; i++) { await tab(); seen.push(await focused()); }
       await tab(true);
       const back = await focused();
       check(seen.every(f => f.inside) && seen.some(f => f.id === 'settings-save-btn') && seen.filter(f => f.id === 'settings-close-btn').length >= 2 && back.inside
-        && ['settings-discovery-suggestions', 'settings-privacy-photo', 'settings-privacy-nearify'].every(id => seen.some(f => f.id === id)),
+        && ['settings-photo-visible', 'settings-discovery-suggestions'].every(id => seen.some(f => f.id === id)),
         `${P}: Tab and Shift+Tab cycle through Settings only, reaching every control`, JSON.stringify(seen.map(f => f.id)));
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });

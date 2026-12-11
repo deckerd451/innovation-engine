@@ -42,7 +42,7 @@ html.xp-v033 body.app-nav-visible .home-view {
 
 /* Focus: 2px accent, 3px offset, everywhere this presentation reaches. */
 html.xp-v033 .app-nav-btn:focus-visible,
-html.xp-v033 :is(.home-view, #profile-modal .home-entry-settings) :is(button, a, input, textarea, select, summary):focus-visible,
+html.xp-v033 :is(.home-view, #profile-modal .home-entry-settings, #settings-modal [data-participation-settings]) :is(button, a, input, textarea, select, summary):focus-visible,
 html.xp-v033 #cd-explore :is(button, a, input, select, [tabindex]):focus-visible,
 html.xp-v033 .dsc-overlay :is(button, a, input, textarea, select, summary):focus-visible {
   outline: 2px solid var(--xp-accent) !important;
