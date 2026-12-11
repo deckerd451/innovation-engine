@@ -2,6 +2,9 @@
 //
 //   - Explore → Projects lists the community's active projects, the member's
 //     own first and marked "Yours", not only the member's own.
+//   - Explore on phones shows Suggested for you and New in the community
+//     above the tabs (desktop keeps its rail); the search says "Search the
+//     community".
 //   - The lightning-bolt actions buttons are hidden: Inbox's "Waiting on you"
 //     answers the same requests.
 //   - Discover says Your steps are on Home, where they are.
@@ -52,14 +55,16 @@ try {
     await h.sleep(800);
     const projects = JSON.parse(await h.evaluate(`JSON.stringify((() => {
       const root = document.getElementById('main-content');
-      const text = root.innerText;
+      // The list itself (the phone's suggestions above the tabs name projects too).
+      const text = (document.getElementById('udc-resource-list')?.closest('.cd-section-body') || root).querySelector('#udc-resource-list').innerText;
+      const heading = root.innerText;
       const titles = ${JSON.stringify(['HCD Event: redesigning the library card', 'Flood map for West Ashley', 'Community fridge network', 'Finished archive project'])};
       const db = window.supabase.__db;
       const me = window.currentUserProfile.id;
       const own = db.projects.filter(p => p.creator_id === me).map(p => p.title);
       const pos = t => text.indexOf(t);
       return {
-        heading: /Your Projects/.test(text), plainHeading: /(^|\\n)Projects(\\n|$)/.test(text),
+        heading: /Your Projects/.test(heading), plainHeading: /(^|\\n)Projects(\\n|$)/.test(heading),
         community: titles.slice(0, 3).filter(t => pos(t) >= 0), finished: pos(titles[3]) >= 0,
         ownFirst: own.length > 0 && own.every(t => pos(t) >= 0 && titles.slice(0, 3).every(c => pos(c) < 0 || pos(t) < pos(c))),
         yours: (text.match(/Yours/g) || []).length, ownCount: own.length,
@@ -71,6 +76,34 @@ try {
       `${layout}: the member's own projects come first, marked Yours`, JSON.stringify(projects));
     check(!projects.heading && projects.count >= projects.community.length + projects.ownCount,
       `${layout}: the list isn't titled "Your Projects" and its count covers the whole list`, JSON.stringify(projects));
+    // Phones get the desktop rail's community part above the tabs: suggested
+    // for you (with reasons) and new projects; desktop keeps its rail. The
+    // search says what it searches.
+    const suggested = JSON.parse(await h.evaluate(`JSON.stringify((() => { const s = document.getElementById('explore-suggested'); const tabs = document.getElementById('udc-resource-tabs'); const o = document.querySelector('.explore-suggested-opener');
+      const row = document.querySelector('#cd-explore .cd-section-toggle-row');
+      return { opener: !!o && !o.hidden && o.getClientRects().length > 0, label: o?.textContent || '', inHeading: !!o && !!row && row.contains(o), expanded: o?.getAttribute('aria-expanded'),
+        listShown: !!s && !s.hidden, above: !!s && !!tabs && !!(s.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING),
+        search: document.getElementById('global-search')?.placeholder, searchLabel: document.getElementById('search-button')?.getAttribute('aria-label') }; })())`));
+    if (width < 1024) {
+      check(suggested.opener && suggested.inHeading && /^Suggested · [1-4]$/.test(suggested.label) && suggested.expanded === 'false' && !suggested.listShown && suggested.above,
+        `${layout}: "Suggested · N" sits on the Explore heading's line, closed, so the list keeps its place`, JSON.stringify(suggested));
+      await h.evaluate(`document.querySelector('.explore-suggested-opener').click(); true`); await h.sleep(300);
+      const opened = JSON.parse(await h.evaluate(`JSON.stringify((() => { const s = document.getElementById('explore-suggested'); return { shown: !s.hidden, rows: s.querySelectorAll('.explore-suggested-row').length, text: s.innerText, expanded: document.querySelector('.explore-suggested-opener').getAttribute('aria-expanded') }; })())`));
+      check(opened.shown && opened.expanded === 'true' && opened.rows >= 1 && opened.rows <= 4 && /Suggested for you/.test(opened.text) && /New in the community/.test(opened.text),
+        `${layout}: opened, it shows Suggested for you and New in the community above the tabs (at most four rows)`, JSON.stringify(opened));
+      await h.evaluate(`document.querySelector('#explore-suggested .explore-suggested-row').click(); true`);
+      await h.wait(`document.body.classList.contains('node-panel-open') || document.getElementById('node-side-panel')?.classList.contains('open') || !!document.querySelector('#node-side-panel:not([hidden])')?.getClientRects().length`, 'suggested row opens its panel', 6000)
+        .then(() => check(true, `${layout}: a suggested row opens the project or opportunity`))
+        .catch(() => check(false, `${layout}: a suggested row opens the project or opportunity`));
+      await h.key('Escape'); await h.sleep(400);
+      await h.evaluate(`window.closeNodePanel?.(); true`); await h.sleep(300);
+      await h.evaluate(`window.AppNav.openNetwork?.(); true`); await h.sleep(800);
+      check(await h.evaluate(`!document.getElementById('explore-suggested') || document.getElementById('explore-suggested').hidden`), `${layout}: the Network page doesn't show it`);
+      await h.evaluate(`window.AppNav.go('explore'); true`); await h.sleep(600);
+    } else {
+      check(!suggested.opener && !suggested.listShown, `${layout}: desktop keeps its side rail instead`, JSON.stringify(suggested));
+    }
+    check(suggested.search === 'Search the community' && suggested.searchLabel === 'Search the community', `${layout}: the search says it searches the community`, JSON.stringify([suggested.search, suggested.searchLabel]));
     await h.evaluate(`document.querySelector('[data-resource="opportunities"]').click(); true`);
     await h.sleep(600);
     check(!/Your Opportunities/.test(await h.evaluate(`document.getElementById('main-content').innerText`)),
