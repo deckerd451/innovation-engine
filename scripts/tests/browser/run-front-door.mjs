@@ -25,6 +25,13 @@ const app = await appHarness();
 const run = app.evaluate, wait = app.wait;
 let passed = 0;
 const check = (ok, label, detail = '') => { assert.ok(ok, `${label} ${detail}`); console.log('PASS', label); passed++; };
+const escapeForEmbeddedJsString = (value) => JSON.stringify(value).replace(/[<>/\u2028\u2029]/g, (ch) => ({
+  '<': '\\u003C',
+  '>': '\\u003E',
+  '/': '\\u002F',
+  '\u2028': '\\u2028',
+  '\u2029': '\\u2029'
+}[ch]));
 const shot = async name => fs.writeFileSync(`${out}/${name}.png`, Buffer.from((await app.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
 // The harness is signed in; the sign-in screen is shown as auth.js shows it.
 const showDoor = `(() => { const l = document.getElementById('login-section'); l.classList.remove('hidden'); l.style.display = 'flex'; l.scrollTop = 0; return true; })()`;
@@ -107,17 +114,26 @@ try {
     check(await run(`!!document.querySelector('.ie-door-brand-nearify').getClientRects().length && !document.querySelector('.ie-door-brand-ie').getClientRects().length && document.querySelector('.ie-door-brand-nearify').textContent.trim() === 'Nearify · CharlestonHacks'`),
       `${layout}: on a Nearify member's device the sign-in screen says Nearify`);
     await shot(`${layout}-sign-in-nearify`);
+    const anonymousReflectionCalls = await run(`(async () => {
+      const original = window.getStartSequenceData;
+      let calls = 0;
+      window.getStartSequenceData = async () => { calls++; throw new Error('User not authenticated'); };
+      try { await window.StartDailyDigest.renderNetworkReflection(null); return calls; }
+      finally { window.getStartSequenceData = original; }
+    })()`);
+    check(anonymousReflectionCalls === 0, `${layout}: signed-out front door skips authenticated reflection data`);
     await run(`document.documentElement.classList.remove('ie-door-nearify'); window.currentUserProfile = window.__member; true`);
 
     // 2. The idea before sign-in.
     await run(`(() => { sessionStorage.removeItem('ie-front-door-idea'); document.getElementById('ie-door-idea').requestSubmit(); return true; })()`);
     check(await run(`/Type what/.test(document.getElementById('ie-door-idea-note').textContent) && document.activeElement.id === 'ie-door-idea-input' && !sessionStorage.getItem('ie-front-door-idea')`),
       `${layout}: an empty idea asks for words and keeps focus`);
-    // "Find …" is Home's search command; a front-door idea still goes to Discover.
-    await run(`(() => { const i = document.getElementById('ie-door-idea-input'); i.value = '  Find a co-founder to plant shade trees along Rivers Avenue  '; i.form.requestSubmit(); return true; })()`);
+    // A Nearify idea continues into Discover, with an actionable next step.
+    const idea = 'I want to plant shade trees along Rivers Avenue. I need a designer to help.';
+    await run(`(() => { const i = document.getElementById('ie-door-idea-input'); i.value = ${escapeForEmbeddedJsString(idea)}; i.form.requestSubmit(); return true; })()`);
     const kept = await run(`({ stored: JSON.parse(sessionStorage.getItem('ie-front-door-idea') || 'null'), local: Object.keys(localStorage).filter(k => /idea/.test(k)), note: document.getElementById('ie-door-idea-note').textContent, focus: document.activeElement.id,
       signin: !!document.getElementById('ie-door-signin').getClientRects().length, label: document.getElementById('ie-door-signin-label').textContent })`);
-    check(kept.stored?.text === 'Find a co-founder to plant shade trees along Rivers Avenue' && !kept.local.length && /Kept\. Sign in/.test(kept.note) && kept.focus === 'github-login'
+    check(kept.stored?.text === idea && !kept.local.length && /Kept\. Sign in/.test(kept.note) && kept.focus === 'github-login'
       && kept.signin && kept.label === 'Sign in or join to see who can help with it.',
       `${layout}: the idea is kept in this tab only; the sign-in buttons appear, focused`, JSON.stringify(kept));
     await shot(`${layout}-sign-in-after-discover`);
@@ -126,9 +142,25 @@ try {
     await run(`window.AppNav.go('you'); window.FrontDoor.open(); true`);
     await wait(`document.querySelector('.dsc-overlay')`, 'Discover opened');
     const opened = await run(`({ text: document.querySelector('.dsc-overlay')?.innerText || '', left: sessionStorage.getItem('ie-front-door-idea'), dest: document.body.dataset.destination })`);
-    check(/Find a co-founder to plant shade trees along Rivers Avenue/.test(opened.text) && !opened.left, `${layout}: signed in, the idea opens Discover (even one starting "Find") and is forgotten`, JSON.stringify({ left: opened.left, dest: opened.dest }));
+    check(opened.text.includes(idea) && !opened.left && /Who could help/.test(opened.text) && /Ask to connect/.test(opened.text), `${layout}: signed in, the idea opens Discover with a relevant person and a clear connection action`, JSON.stringify({ left: opened.left, dest: opened.dest, preview: opened.text.slice(0, 260) }));
+    const projectsBefore = await run('window.supabase.__db.projects.length');
+    check(await run(`!!document.querySelector('.dsc-overlay [data-dsc-start-project]')`), `${layout}: Discover offers an explicit project path`);
+    await run(`document.querySelector('.dsc-overlay [data-dsc-start-project]').click(); true`);
+    await wait(`document.getElementById('project-description')?.value.startsWith(${JSON.stringify(idea)})`, 'project proposal opened with the idea');
+    const proposal = await run(`({ description: document.getElementById('project-description')?.value || '', count: window.supabase.__db.projects.length })`);
+    check(proposal.description.startsWith(idea) && proposal.count === projectsBefore, `${layout}: project proposal carries the idea and waits for the user's explicit Create Project action`);
+    await run(`document.querySelector('#project-form button[type="submit"]')?.click(); true`);
+    await wait(`window.supabase.__db.projects.some(project => project.description?.startsWith(${JSON.stringify(idea)}))`, 'the member-created project');
+    const created = await run(`(() => {
+      const project = window.supabase.__db.projects.find(row => row.description?.startsWith(${JSON.stringify(idea)}));
+      const step = project && window.Discover.readSteps().find(row => row.entityId === project.id);
+      return { title: project?.title || '', description: project?.description || '', started: step?.action === 'Started a project' };
+    })()`);
+    check(created.description.startsWith(idea) && !!created.title && created.started, `${layout}: submitting the project form creates the idea and records the next step`, JSON.stringify(created));
+    await run(`(() => { ['project-name','project-description','project-skills'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; }); window.hideCreateProjectForm?.(); window.closeProjectsModal?.(); return true; })()`);
+    await app.sleep(300);
     check(!/Matches for|Discover ways to act on/.test(await run(`document.querySelector('.home-view:not(.home-moved) [data-home=goal]')?.innerText || ''`)), `${layout}: not Home's search results`);
-    check((await run(`document.querySelector('#home-idea-input')?.value`)) === 'Find a co-founder to plant shade trees along Rivers Avenue', `${layout}: Home's box shows the idea`);
+    check((await run(`document.querySelector('#home-idea-input')?.value`)) === idea, `${layout}: Home's box shows the idea`);
     check(await run(`document.getElementById('ie-door-idea-input').value === '' && document.getElementById('ie-door-idea-note').textContent === ''`),
       `${layout}: once used, the idea is cleared from the sign-in screen too`);
     await run(`document.querySelector('[data-dsc-close]')?.click(); true`);
