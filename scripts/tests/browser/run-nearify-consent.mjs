@@ -332,7 +332,13 @@ const nearifyRow = () => callInPage(function () {
   if (!row) return null;
   const r = row.getBoundingClientRect();
   const x = r.left + 24;
-  const clear = [r.top + 4, r.bottom - 4].every(y => { const hit = document.elementFromPoint(x, y); return y >= 0 && y <= innerHeight && !!hit && row.contains(hit); });
+  // On a phone, the expanded consent choices can make the row taller than
+  // the viewport. Its Settings container scrolls vertically; only require
+  // the visible top edge to be on-screen and unobscured. Horizontal overflow
+  // is checked separately below.
+  const visibleTop = Math.max(0, r.top + 4);
+  const clear = r.bottom > 0 && r.top < innerHeight && visibleTop < innerHeight
+    && (() => { const hit = document.elementFromPoint(x, visibleTop); return !!hit && row.contains(hit); })();
   return {
     name: row.querySelector('.ch-experience-name')?.textContent.trim() || '',
     desc: [...row.querySelectorAll('.ch-experience-desc')].map(d => d.textContent.trim()),
@@ -411,7 +417,7 @@ try {
       `${name}: Save sends exactly the four choices; the ask goes away`, JSON.stringify(row));
     await showRow();
     row = await nearifyRow();
-    check(row.clear && !row.overflow, `${name}: the Nearify row is readable, uncovered and fits`, JSON.stringify(row));
+    check(row.clear && !row.overflow, `${name}: the visible Nearify row is readable, uncovered and fits the screen width`, JSON.stringify(row));
     await snap(`consent-${name}-connected`);
 
     // Settings' own Save does not touch the Nearify choices (they have theirs).
