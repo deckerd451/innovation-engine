@@ -29,7 +29,7 @@ BEGIN
     RAISE EXCEPTION 'Clients must not write relationship context directly';
   END IF;
 
-  SELECT has_function_privilege('anon','public.sync_nearify_relationship_context(jsonb)','EXECUTE')
+  SELECT has_function_privilege('anon','public.sync_nearify_relationship_context(text,jsonb)','EXECUTE')
     INTO v_anon_exec;
   SELECT has_function_privilege('authenticated','public.sync_nearify_relationship_context(jsonb)','EXECUTE')
     INTO v_auth_exec;
