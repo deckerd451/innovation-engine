@@ -2,9 +2,9 @@
 
 **Draft for cross-team review · 13 December 2026**
 
-**Proposed hybrid model.** CharlestonHacks would operate one BBS with two clearly marked audiences. A new public lobby starts empty and allows limited guest participation. Only active CharlestonHacks members may read or contribute to protected community conversations, including all existing history. [Owner approval](https://github.com/deckerd451/innovation-engine/pull/542#issuecomment-7677181275) is conditional on impact testing and applies to the member audience only. The lobby, controls and rollout below are proposals. No production change is authorized.
+**Owner-approved target design.** CharlestonHacks would operate one BBS with two clearly marked audiences. A new public lobby starts empty and allows limited guest participation. Only active CharlestonHacks members may read or contribute to protected community conversations, including all existing history. [Owner approval](https://github.com/deckerd451/innovation-engine/pull/542#issuecomment-7677181275) is conditional on impact testing and applies to the member audience only. The owner subsequently approved both audiences as the target design. Implementation details remain proposals. No production change is authorized.
 
-[Impact assessment](#member-access-impact) · [Hybrid design](#proposed-hybrid-design) · [Permissions](#proposed-permissions) · [Threat model](#threat-model-and-safeguards) · [Roadmap](#implementation-and-rollback) · [Tests](#hybrid-acceptance-tests)
+[Implementation plan](#implementation-plan-for-review) · [Impact assessment](#member-access-impact) · [Hybrid design](#proposed-hybrid-design) · [Permissions](#proposed-permissions) · [Threat model](#threat-model-and-safeguards) · [Roadmap](#implementation-and-rollback) · [Tests](#hybrid-acceptance-tests)
 
 ## Evidence and limits
 
@@ -111,7 +111,7 @@ A missing ID does not establish guest authorship. The user foreign key can also 
 
 ### Acceptance matrix for owner review
 
-All staging cases below are pending. Use isolated synthetic fixtures and two independent clients. Record revision, role, expected and observed IDs, timing, result and reviewer without private payloads. Do not run write scenarios against production.
+Full staging cases below remain pending. Use isolated synthetic fixtures and two independent clients. Record revision, role, expected and observed IDs, timing, result and reviewer without private payloads. Do not run write scenarios against production.
 
 | ID | Scenario | Release criterion |
 | --- | --- | --- |
@@ -227,9 +227,92 @@ Pending isolated tests with synthetic data, including null authors, identical la
 | H11 | Cancel sign-up, complete profile, switch accounts and return as member. Decline Nearify linking. | No automatic promotion or public identity correlation. Historical guest labels stay unchanged. Membership works independently. |
 | H12 | Follow links from both Nearify clients and Innovation Engine, then withdraw context or disable links. | No contact, relationship, private project, attendance or session data travels. Source visibility and independent rollback hold. |
 
-## Decisions still requiring approval
+## Implementation plan for review
 
-- **Community owners** — Confirm impact testing and onboarding before enforcing the conditionally approved member boundary. Approve whether to pilot a public lobby, its visibility period, public labels and guest-to-member experience.
-- **Moderation owners** — Name on-call reviewers, appeals authority and emergency operators. Set response deadlines, sanction scope, retention and reopening criteria.
-- **Engineering owners** — Verify hosting, session transport, existing quotas and safe operating limits. Approve any storage, code, policy, publication or deployment work separately. Decide whether shared channel storage is ever worthwhile.
-- **Workstream leads** — Agree on identity assurance, staged evidence and launch order. Deployment parity, live peer delivery, restore readiness, capacity and all hybrid runtime behavior remain unverified. Keep PR #542 in draft.
+**Decision record · 13 December 2026.** Adopt the two audiences. Follow the latest cross-workstream recommendation to open with a read-only public welcome, then trial guest posts during staffed hours. The member-history fixes can proceed independently of the guest service. The review units below are proposed future PRs. Merging this document does not enable a feature or authorize database work.
+
+### Free isolated test environment
+
+Use the Innovation Engine [disposable PostgreSQL runner](https://github.com/deckerd451/innovation-engine/blob/6726ba9b/scripts/tests/run-db-tests.sh#L1-L36) on a trusted developer machine. It creates a temporary cluster on loopback, runs SQL with stop-on-error and cleans up on exit. [Existing CI](https://github.com/deckerd451/innovation-engine/blob/6726ba9b/.github/workflows/ci.yml#L158-L167) already calls it. Prefer local runs and use CI only within existing included minutes. No hosted branch, purchased plan or production clone is needed.
+
+1. Use an isolated user or disposable container with no other users on the test network because the runner uses local trust authentication. Start with an empty environment except for local tools. Reject hosted endpoints and remote database URLs. Supply no production keys, dumps, OAuth credentials or real message text.
+2. Create a dedicated synthetic database using minimal roles and distinct auth/profile IDs. Include 147 historical fixtures with 141 null owners, a separate channel sentinel, and visitor, profileless, disabled, active and admin scenarios. Save a local fixture dump, restore into a second empty database and compare ordered field digests including nulls before and after the candidate change. Delete fixtures on exit.
+3. For browser tests serve an isolated copy with local configuration injected before any application scripts. Block non-loopback traffic and fail on external requests. Use two clean browser contexts and a third denied observer. Exercise the standalone page, portal frame and older dashboard path. Never use the live website as a fixture.
+4. PostgreSQL alone cannot test Auth or Realtime. For R1/R2 run a disposable local Supabase CLI stack on a Docker host with sufficient memory, local credentials, loopback-only ports and synthetic seed data. No remote linking. Compare publication off and on locally, including a missed deletion and membership revocation. Record sanitized outcomes, stop the stack and discard local volumes. Until this passes, claim no live peer delivery. If unavailable, keep the gate open.
+
+**Checks performed in this preparation pass.** The workspace lacked native PostgreSQL binaries. An isolated in-memory PGlite 0.6.3 scratch test used the CharlestonHacks active-profile helper, simulated auth UID, minimal tables and non-owner roles. No project dependency was added. The baseline returned 148 rows to each authenticated fixture. The candidate below returned 147 to each of two active identities and zero to anonymous, disabled and profileless identities. Newly disabling an active profile reduced its next read to zero. The 301 synthetic inserts sharing one timestamp were recovered in 150, 150 and 1 rows by the proposed SQL cursor. The unchanged client simulation reproduced the earlier 149-of-301 result. These component checks do not exercise actual admin rights, browser state, production policy composition, restore or transport.
+
+### Phase 1 review specification
+
+**Policy candidate for a disposable fixture only.** The first release supports the unchannelled member transcript only. Recheck channel use, policy names, helper semantics, grants and all other SELECT/ALL policies before review. Stop if any historical channel association needs an audience decision. The policy below narrows the existing rule without rewriting history or adding grants.
+
+```sql
+ALTER POLICY bbs_messages_member_read ON public.bbs_messages
+  TO authenticated
+  USING (
+    channel_id IS NULL
+    AND (SELECT private.current_active_community_id()) IS NOT NULL
+  );
+```
+
+Keep the existing identity, length and admin checks. Confirm column grants still prevent channel/reply assignment. Include negative tests for stale clients, alternate read functions and effective combined policies. Review presence independently and suppress it until active-member checks hold. The helper currently treats a null disabled flag as active. Require a decision if that population changes. Compare policy eligibility with the 8-of-32 baseline and provide onboarding before enforcement.
+
+**Client changes for review.** In CharlestonHacks `assets/js/bbs.js`, associate each request and subscription with an identity generation. On auth loss or change, invalidate it before clearing protected UI, unsubscribe and discard late responses. Revalidate before rendering after tab return or browser restoration. Detect server-side disablement with a fresh profile check on resume and a bounded active-tab check, proposed every 60 seconds. Clear on failed validation. Test the maximum stale-display window with owners. Keep Zork saves independent.
+
+Use database ordering by (created_at, id) in both directions, preserving timestamp precision and bigint IDs losslessly. Older pages use strict less-than descending. Forward recovery uses strict greater-than ascending, draining until a short page. Keep the last reconciled cursor separate from incoming events. Buffer notifications while refreshing, deduplicate by ID and reconcile again after subscription establishment. Re-read the loaded range on reconnect for missed removals and delayed commits. If a range is too large, invalidate it and reload the newest page with older history available. Never interpret a failed query as an empty transcript. Recheck for null timestamps before adoption.
+
+Use events as refresh hints only after verifying authorization, including deletion metadata. If raw changes disclose protected identifiers, leave publication off and use authenticated refresh instead. Provide a visible refresh action and an honest connection state. No broad publication change belongs in the read-policy PR.
+
+### Small review units
+
+| Order | Repository and single review scope | Dependency and evidence | Independent backout |
+| --- | --- | --- | --- |
+| 1A | Innovation Engine · synthetic BBS role and restore fixtures | Local suite and negative baseline, H1–H2 | Revert test files only |
+| 1B | CharlestonHacks · audience labels, onboarding and session clearing | 1A fixtures, A1 and H3 across portal and standalone | Disable affected route if previous client caches history |
+| 1C | Innovation Engine · protected read policy and tests only | 1A, deployment waits for 1B, A1/A2 and C1/C2 denial cases | Close reads pending safe policy review, never restore broader access |
+| 1D | CharlestonHacks · cursor, reconnect and deletion reconciliation | Local fake transport, tied pages and R2 | Fall back to authorized manual refresh |
+| 1E | Innovation Engine · two-client delivery evidence | 1C–D, R1/R2 with denied observer | Keep publication unchanged. Submit any publication change separately |
+| 1F | Innovation Engine · redirect confirmed legacy controls only | L1 after member gates | Disable links independently |
+| 2A | CharlestonHacks · read-only public welcome and separate navigation | Owner approval, no database reads or forms, H2/H10 | Remove public link |
+| 2B | Innovation Engine · isolated lobby data and atomic moderation operations | Synthetic tests only, H4–H10, default off | Deny service access, retain restricted evidence |
+| 2C | Innovation Engine · session endpoint and origin checks | 2B, hosting proof and quota review | Stop issuance and revoke sessions |
+| 2D | CharlestonHacks · moderator queue, reports and emergency control | 2C, staffed rehearsal H6–H9 | Keep submissions closed |
+| 2E | CharlestonHacks · guest composer and voluntary onboarding | 2D, H2–H12, separate pilot decision | Stop guest writes first, then hide composer |
+| 3 | One opt-in navigation PR per Nearify client and Innovation Engine | Prior identity and delivery gates, L1/H12 | Remove individual links |
+
+Review and release separately. No changes to Nearify identity, private messaging, existing channel types or project comments are bundled here.
+
+### Minimum hosting and operating budget
+
+**Read-only pilot.** Serve a small static welcome and community rules from the existing CharlestonHacks host. Collect no guest data and issue no session on page view. This stage needs no live feed, new service or database grant.
+
+**Staffed pilot.** Use one existing-project server function if plan capacity and a safe session transport are proven. Keep lobby posts, session digests, abuse counters, moderation cases and switch state separate from member history. Reuse an existing server identity only if its privileges can be limited to the necessary lobby operations. No browser service keys. The public reader must have no path to member tables. One transaction checks switch, expiry, sanction, idempotency, quota and queue capacity before accepting a post. Approval rechecks applicable controls under the same switch lock. Use request-time expiry checks and bounded cleanup with an existing maintenance job where available. No new worker or message broker.
+
+**Transport gate.** The static site cannot issue HttpOnly cookies. A default Supabase endpoint and CharlestonHacks are cross-site. Do not assume a SameSite cookie will travel between them. Verify an already available HTTPS same-site route or reverse proxy, strict origin allowlisting, host-only Secure HttpOnly cookie, SameSite protection, anti-CSRF token and rejection of unexpected origins on writes. Test Safari and portal contexts. If no safe free route exists, stay read-only. Do not work around this by placing credentials in links or browser storage.
+
+**Proposed pilot ceilings, not provider entitlements**
+
+| Resource | Initial limit and action |
+| --- | --- |
+| Guest traffic | Retain the earlier per-guest limits and impose a tighter pilot cap of 60 accepted submissions per staffed hour. Limit session creation to 5 per network bucket per 10 minutes before extra review. Account for shared venues. |
+| Public feed | 25 approved entries per request, manual refresh, no guest sockets or presence polling. Limit refresh to once per 15 seconds per session or anonymous bucket. |
+| Review backlog | 10 pending items or oldest over 15 minutes pauses submissions. Reports remain open and deduplicated. |
+| Storage | Propose 30 days of public lobby text, 24 hours for network counters, 30 days after closure for restricted case evidence subject to appeal holds. Expire sessions as above. Never apply lobby cleanup to BBS history. |
+| Hosting | Before release record current free allowance and baseline consumption for functions, requests, database size, egress and concurrent connections. Allocate at most 10% of remaining monthly headroom to the pilot. Stop dynamic traffic at 80% of that allocation or earlier on service degradation. |
+
+Example budget for one hour with 20 visitors, each reading four times and requesting one session, plus 60 submissions and 60 decisions, is 220 endpoint calls before reports, retries and other overhead. Measure actual response bytes and rejected traffic too. Database throttling cannot prevent billed or metered function invocations before request handling. Verify existing upstream limits and spend protection. If exposure cannot be bounded within the free allowance, do not enable dynamic access. No plan upgrade is assumed.
+
+### Small-community moderation and recovery
+
+- Start with one announced 60-minute event, one duty moderator and one named backup for escalations and appeals. Use one queue with approve, hide, mute and escalate actions. Review every guest submission during the first pilot. Defer automatic trust promotion until workload is measured.
+- Close posting automatically at shift end or loss of moderator coverage. During the shift triage urgent safety reports within 5 minutes and ordinary submissions within 15 minutes. After hours retain reporting and review within 24 hours. Aim for an independent appeal response within 72 hours. Publish the staffed hours and limits of coverage.
+- For spam or overload, the operator turns off guest posting, confirms rejection from an already open client and leaves safe reads and reports available. For suspected disclosure, close affected reads too, purge affected caches, freeze releases and restrict incident evidence. Fall back to the static welcome. A named administrator verifies isolation, budget and staffing before explicit reopening.
+- Before any approved database release capture the current policy definitions and a verified recovery point under existing access controls. Rehearse restoration in isolation and compare attribution and IDs. Prefer reverting the specific configuration over restoring data. Never overwrite intervening legitimate messages. Require separate owner approval for any production restore.
+
+## Remaining owner decisions
+
+1. Authorize the first test-only PR, then separately authorize each application or database change. Confirm the profileless onboarding path and acceptable stale-display window before member enforcement.
+2. Name the pilot moderator, backup and emergency administrator. Approve the proposed hours, response targets, retention and appeal periods or amend them.
+3. Decide whether to open the static welcome after member gates pass. Guest posting requires a later decision based on the hosting, budget, abuse and recovery evidence. No paid fallback is proposed.
+
+**Status.** The target is approved. Implementation, production permissions, hosting changes and rollout remain unapproved. Keep #542 in draft. Local component results do not certify a deployment.
