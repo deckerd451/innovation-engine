@@ -204,7 +204,7 @@ REVOKE ALL ON FUNCTION public.nearify_try_timestamptz(text) FROM PUBLIC, anon, a
 
 -- Snapshot sync. The owner is resolved only from auth.uid(). Every
 -- counterpart must independently be linked, authorized and discoverable.
-CREATE OR REPLACE FUNCTION public.sync_nearify_relationship_context(p_context jsonb)
+CREATE OR REPLACE FUNCTION public.sync_nearify_relationship_context(p_nearify_user_id text, p_context jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -217,6 +217,13 @@ BEGIN
   SELECT id INTO v_community_id FROM public.community WHERE user_id = auth.uid() LIMIT 1;
   IF v_community_id IS NULL THEN
     RETURN jsonb_build_object('success', false, 'error', 'No community profile found');
+  END IF;
+
+  IF p_nearify_user_id IS NULL OR NOT EXISTS (
+    SELECT 1 FROM public.nearify_identity_map
+    WHERE community_id = v_community_id AND nearify_user_id = p_nearify_user_id
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Nearify identity does not match this Innovation Engine session');
   END IF;
 
   IF NOT EXISTS (
@@ -301,7 +308,7 @@ BEGIN
   RETURN jsonb_build_object('success', true, 'stored', v_count);
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.sync_nearify_relationship_context(jsonb) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.sync_nearify_relationship_context(jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.sync_nearify_relationship_context(text, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.sync_nearify_relationship_context(text, jsonb) TO authenticated;
 
 COMMIT;
