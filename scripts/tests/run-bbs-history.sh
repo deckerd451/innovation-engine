@@ -136,7 +136,7 @@ write_contract() {
 SELECT relacl FROM pg_class WHERE oid = 'public.bbs_messages'::regclass;
 SELECT attname, attacl FROM pg_attribute WHERE attrelid = 'public.bbs_messages'::regclass ORDER BY attnum;
 SELECT policyname, roles, cmd, qual, with_check FROM pg_policies
-WHERE schemaname='public' AND tablename='bbs_messages' AND cmd <> 'SELECT' ORDER BY policyname;
+WHERE schemaname='public' AND tablename='bbs_messages' AND cmd <> 'SELECT' AND permissive='PERMISSIVE' ORDER BY policyname;
 SQL
 }
 write_contract ie_bbs_fixture > "$WORK/contract"
@@ -177,7 +177,7 @@ for op in SELECT ALL; do
     echo "FAIL: extra $op policy went undetected"
     exit 1
   fi
-  grep -Fq 'BBS denied role read fixture 2' "$WORK/control" || { cat "$WORK/control"; exit 1; }
+  grep -Fq 'wrong member history for fixture 1' "$WORK/control" || { cat "$WORK/control"; exit 1; }
   echo "   detected permissive $op"
 done
 history_digest ie_bbs_fixture > "$WORK/after"
@@ -191,10 +191,39 @@ history_digest ie_bbs_restore > "$WORK/restored"
 cmp "$WORK/before" "$WORK/restored"
 echo '   ok: five roles before and after restore, 147 identical seven-field digests'
 
+# Each incomplete state denies reads and blind posts, including a legacy admin.
+"${fixture[@]}" <<'SQL'
+BEGIN;
+DO $$
+DECLARE n int; v int; uid uuid;
+BEGIN
+  FOREACH n IN ARRAY ARRAY[1,3] LOOP
+    uid := md5('auth-' || n)::uuid;
+    PERFORM set_config('request.jwt.claim.sub',uid::text,true);
+    FOR v IN 1..5 LOOP
+      UPDATE public.community SET onboarding_completed = CASE WHEN v=4 THEN NULL ELSE v<>1 END,
+        profile_completed = CASE WHEN v=5 THEN NULL ELSE v<>2 END,
+        name = CASE WHEN v=3 THEN U&'\00a0\feff' ELSE 'Person ' || n END WHERE user_id=uid;
+      SET LOCAL ROLE authenticated;
+      IF EXISTS (SELECT FROM public.bbs_messages) THEN RAISE EXCEPTION 'incomplete read'; END IF;
+      BEGIN
+        INSERT INTO public.bbs_messages(user_id,username,text)
+        VALUES (uid,private.current_active_community_name(),'probe');
+        RAISE EXCEPTION 'incomplete insert';
+      EXCEPTION WHEN insufficient_privilege THEN NULL;
+      END;
+      RESET ROLE;
+    END LOOP;
+  END LOOP;
+END $$;
+ROLLBACK;
+SQL
+
 # Onboarding and loss of membership should affect the next statement.
 "${fixture[@]}" <<'SQL'
 BEGIN;
 INSERT INTO community(id,user_id,name) VALUES (md5('profile-4')::uuid,md5('auth-4')::uuid,'Person 4');
+UPDATE community SET onboarding_completed=true,profile_completed=true WHERE user_id=md5('auth-4')::uuid;
 SET LOCAL ROLE authenticated;
 DO $$ BEGIN
   PERFORM set_config('request.jwt.claim.sub',md5('auth-4')::uuid::text,true);
@@ -311,8 +340,16 @@ expect_guard "$resume" 'Unexpected BBS grants'
 "${fixture[@]}" -c 'REVOKE UPDATE ON public.bbs_messages FROM authenticated'
 paused_matrix 147
 "${fixture[@]}" -f "$resume"
-"${fixture[@]}" -c 'REVOKE ALL ON public.bbs_messages FROM bbs_fixture_writer; DROP ROLE bbs_fixture_writer'
+"${fixture[@]}" -c 'REVOKE ALL ON public.bbs_messages FROM bbs_fixture_writer'
 history_matrix ie_bbs_fixture ''
 write_contract ie_bbs_fixture | cmp "$WORK/contract" -
 history_digest ie_bbs_fixture | cmp "$WORK/before" -
+"${fixture[@]}" -f "$pause"
+"${fixture[@]}" -c "GRANT ALL ON public.bbs_messages TO bbs_fixture_writer"
+"${fixture[@]}" -c 'ALTER POLICY bbs_complete_read ON public.bbs_messages USING (true)'
+expect_guard "$resume" 'Unexpected BBS completion policies'
+expect_guard "$migration" 'Unexpected BBS completion policies'
+"${fixture[@]}" -f "$rollback"
+paused_matrix 0
+"${fixture[@]}" -c "REVOKE ALL ON public.bbs_messages FROM bbs_fixture_writer; DROP ROLE bbs_fixture_writer"
 echo '   ok: write pause, independent read closure, drift refusal, privileged denial and guarded recovery'

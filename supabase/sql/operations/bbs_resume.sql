@@ -12,9 +12,9 @@ BEGIN
   IF to_regclass('public.event_attendees') IS NOT NULL
      OR NOT EXISTS (SELECT FROM pg_class WHERE oid = target AND relrowsecurity
        AND relkind = 'r' AND relowner = current_user::regrole AND NOT relhassubclass)
-     OR (SELECT count(*) FROM pg_policy WHERE polrelid = target) <> 3
-     OR EXISTS (SELECT FROM pg_policy WHERE polrelid = target AND (
-       NOT polpermissive OR polroles <> ARRAY['authenticated'::regrole::oid]
+     OR (SELECT count(*) FROM pg_policy WHERE polrelid = target AND polpermissive) <> 3
+     OR EXISTS (SELECT FROM pg_policy WHERE polrelid = target AND polpermissive AND (
+       polroles <> ARRAY['authenticated'::regrole::oid]
        OR (polname, polcmd::text) NOT IN (
          ('bbs_messages_member_read','r'),
          ('bbs_messages_active_member_insert','a'),
@@ -70,6 +70,17 @@ BEGIN
 
   IF EXISTS (SELECT FROM public.bbs_messages WHERE channel_id IS NOT NULL) THEN
     RAISE EXCEPTION 'Review existing channel history before narrowing access';
+  END IF;
+  -- Only the reviewed pair may restrict the existing permissive policies.
+  -- The character set mirrors JavaScript trim(), independent of database locale.
+  IF (SELECT count(*) FROM pg_policy WHERE polrelid = target AND NOT polpermissive) <> 2
+     OR (SELECT count(*) FROM pg_policies
+         WHERE schemaname = 'public' AND tablename = 'bbs_messages'
+         AND permissive = 'RESTRICTIVE' AND roles = ARRAY['authenticated']::name[]
+         AND (policyname, cmd) IN (('bbs_complete_read','SELECT'),('bbs_complete_insert','INSERT'))
+         AND regexp_replace(coalesce(qual, with_check), '[[:space:]]+', ' ', 'g') =
+           $expr$(EXISTS ( SELECT 1 FROM public.community c WHERE ((c.id = ( SELECT private.current_active_community_id() AS current_active_community_id)) AND (c.onboarding_completed IS TRUE) AND (c.profile_completed IS TRUE) AND (c.name ~ '[^\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]'::text))))$expr$) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected BBS completion policies';
   END IF;
 END
 $guard$;
