@@ -150,6 +150,21 @@ GRANT EXECUTE ON FUNCTION public.get_nearify_permissions() TO authenticated;
 -- Snapshot sync: the caller is resolved only from auth.uid(); each other
 -- person must independently be linked, authorized, and discoverable.
 -- No caller-supplied owner ID is accepted. Upsert is scoped to the caller.
+CREATE OR REPLACE FUNCTION public.nearify_try_timestamptz(p_value text)
+RETURNS timestamptz
+LANGUAGE plpgsql
+IMMUTABLE
+SET search_path TO 'pg_catalog'
+AS $function$
+BEGIN
+  IF p_value IS NULL OR length(p_value) > 64 THEN RETURN NULL; END IF;
+  RETURN p_value::timestamptz;
+EXCEPTION WHEN others THEN
+  RETURN NULL;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.nearify_try_timestamptz(text) FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.sync_nearify_relationship_context(p_context jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -216,9 +231,9 @@ BEGIN
                  FROM (SELECT value FROM jsonb_array_elements_text(x.item->'shared_interests') WITH ORDINALITY e(value, ord)
                        WHERE length(trim(value)) > 0 ORDER BY ord LIMIT 10) s)
            ELSE '[]'::jsonb END AS shared_interests,
-      CASE WHEN x.item->>'first_encounter_at' ~ '^\\d{4}-\\d{2}-\\d{2}T' THEN (x.item->>'first_encounter_at')::timestamptz ELSE NULL END AS first_encounter_at,
-      CASE WHEN x.item->>'last_encounter_at' ~ '^\\d{4}-\\d{2}-\\d{2}T' THEN (x.item->>'last_encounter_at')::timestamptz ELSE NULL END AS last_encounter_at,
-      COALESCE((x.item->>'has_conversation')::boolean, false) AS has_conversation
+      public.nearify_try_timestamptz(x.item->>'first_encounter_at') AS first_encounter_at,
+      public.nearify_try_timestamptz(x.item->>'last_encounter_at') AS last_encounter_at,
+      COALESCE(x.item->>'has_conversation', 'false') IN ('true', 't', '1') AS has_conversation
     FROM jsonb_array_elements(p_context) AS x(item)
     CROSS JOIN LATERAL (SELECT NULLIF(trim(x.item->>'nearify_profile_id'), '') AS nearify_profile_id) ids
     WHERE ids.nearify_profile_id IS NOT NULL
