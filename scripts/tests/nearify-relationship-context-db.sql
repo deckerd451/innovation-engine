@@ -31,7 +31,7 @@ BEGIN
 
   SELECT has_function_privilege('anon','public.sync_nearify_relationship_context(text,jsonb)','EXECUTE')
     INTO v_anon_exec;
-  SELECT has_function_privilege('authenticated','public.sync_nearify_relationship_context(jsonb)','EXECUTE')
+  SELECT has_function_privilege('authenticated','public.sync_nearify_relationship_context(text,jsonb)','EXECUTE')
     INTO v_auth_exec;
   IF COALESCE(v_anon_exec,true) OR NOT COALESCE(v_auth_exec,false) THEN
     RAISE EXCEPTION 'Sync RPC grants are incorrect';
