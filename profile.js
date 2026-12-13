@@ -691,7 +691,7 @@
         </details>
       `;
       } else {
-        // Three separate choices. Until the member has chosen once, the
+        // Four separate choices. Until the member has chosen once, the
         // row opens itself and says that nothing more is shared yet.
         const choice = (id, checked, title, desc) => `
           <label class="ch-nearify-choice" for="${id}">
@@ -705,6 +705,7 @@
           ${choice("nearify-perm-context", permissions.useContext, "Use my profile to help me in Nearify", "Nearify can suggest who to meet at your event and say why, from your skills, projects and organizations.")}
           ${choice("nearify-perm-share", permissions.sharePresence, "Share my Nearify activity here", "Your event check-ins are kept in Innovation Engine, and you see People you met. Turning this off deletes your check-ins here.")}
           ${choice("nearify-perm-discoverable", permissions.discoverable, "Let Nearify show me to other members", "People at your event and people you met see your first name and last initial, the events you were both at, and what you have in common. Your connections also see your full name, photo and short bio.")}
+          ${choice("nearify-perm-relationship-context", permissions.shareRelationshipContext, "Use my relationship context in Innovation Engine", "Your private view of shared events, interests and connection history can help Innovation Engine surface relevant possibilities. Never includes your private notes or message content.")}
         </fieldset>
         ${disconnectCopy}
         ${meta}
@@ -724,6 +725,7 @@
             useContext: !!content.querySelector("#nearify-perm-context")?.checked,
             sharePresence: !!content.querySelector("#nearify-perm-share")?.checked,
             discoverable: !!content.querySelector("#nearify-perm-discoverable")?.checked,
+            shareRelationshipContext: !!content.querySelector("#nearify-perm-relationship-context")?.checked,
           });
           if (result?.success) {
             await _fillNearifyRow(rowEl);

@@ -8,6 +8,7 @@ Since migration `20261207d`, linking Nearify and sharing between the two product
 | Use my profile to help me in Nearify | `use_context` | Recommendations, live signals, relationship enrichment and between-events intelligence are served to the member. | On |
 | Share my Nearify activity here | `share_presence` | Event check-ins and live status are stored in Innovation Engine; the member sees People you met; the Daily Brief may use the member's own check-ins. Turning it off deletes the member's check-ins. | Off |
 | Let Nearify show me to other members | `discoverable` | The member can appear in other members' recommendations, live signals, enrichment, between-events intelligence and People you met. | Off |
+| Use my relationship context in Innovation Engine | `share_relationship_context` | Sends a private, derived snapshot of shared event context, shared interests, encounter count, connection state and conversation existence to the member's own Innovation Engine account. Never includes notes, contact details, names, avatars or message content. Other people must independently be linked, authorized and discoverable. | Off |
 
 `choices_confirmed_at` is empty until the member chooses; You then opens the Nearify row and says nothing more is shared until they do.
 
@@ -24,7 +25,7 @@ Since migration `20261207d`, linking Nearify and sharing between the two product
 | `get_nearify_event_peers` (People you met) | not revoked and `share_presence` | `authorized` and `discoverable` |
 | `interaction_edges` direct reads, `promote_edge_to_connection` (20261210) | not revoked and `share_presence` (same helper: `nearify_encounter_visible`) | `authorized` and `discoverable`; hidden members only to accepted connections |
 
-**RPCs for members:** `get_nearify_permissions()` and `set_nearify_permissions(p_share_presence, p_use_context, p_discoverable)`, where NULL leaves a choice unchanged and setting works only while linked. The helper `nearify_scope_allowed(community_id, scope)` is not executable by members.
+**RPCs for members:** `get_nearify_permissions()` and `set_nearify_permissions(p_share_presence, p_use_context, p_discoverable, p_share_relationship_context)`, where NULL leaves a choice unchanged and setting works only while linked. The helper `nearify_scope_allowed(community_id, scope)` is not executable by members.
 
 **Not covered:** the service-role ingestion RPCs (`ingest_nearify_evidence_v2`, the deprecated `ingest_nearify_interaction`) have no caller today and do not check these choices. Add the checks before giving either one a caller.
 
@@ -61,3 +62,12 @@ Once both members of an HPOE collaboration confirm their first action, each is a
 - **Privacy:** each answer is private to the member who gave it and can be changed. It's never shown to the other person or used to rank anyone.
 - **Lifecycle:** removing the collaboration deletes the answers. Disconnecting Nearify or leaving the audience withdraws the question.
 - **Event report:** `collaborations_both_say_meeting_led` counts collaborations where both people said yes about that event; each answer stores the event it was about. It's the only count in the report that speaks to cause, and it's the pair's own report.
+
+
+## Private relationship context (20261212)
+
+The fourth choice is independent of event check-in sharing. When enabled, Nearify automatically sends a bounded snapshot after its existing relationship-memory refresh. Innovation Engine stores it privately for the linked member only; it is not a public profile, feed item, or candidate-side signal.
+
+The snapshot contains only derived facts: counterpart Nearify profile ID, encounter count, accepted/pending connection state, up to five shared event labels, up to ten shared interests, first/last encounter dates, and whether a conversation exists. It excludes names, photos, phone/email, personal notes, message text, self-reported talk notes, raw encounter rows and exact overlap duration.
+
+The server resolves the owner from `auth.uid()`, requires the owner's active link and opt-in, and stores only counterparts whose own Nearify link is authorized and whose `discoverable` choice is on. Unknown, hidden, unlinked or non-discoverable counterparts are omitted. Turning the choice off deletes the stored projection immediately. Disconnect also cascades the owner row through the existing community identity lifecycle. A later non-empty sync replaces the snapshot atomically. Nearify does not send an empty snapshot after an empty/possibly partial refresh, so the last snapshot remains until a later non-empty refresh or explicit opt-out/disconnect.
