@@ -2,7 +2,9 @@
 
 **Draft for cross-team review · 13 December 2026**
 
-**Recommendation.** Keep CharlestonHacks in charge of community identity, culture and moderation. Use its existing BBS for shared conversations. Start with a link from Nearify and Innovation Engine to [community chat](https://charlestonhacks.com/bbs.html). Members can participate without linking a Nearify account. Resolve audience and delivery discrepancies before promoting the chat.
+**Proposed hybrid model.** CharlestonHacks would operate one BBS with two clearly marked audiences. A new public lobby starts empty and allows limited guest participation. Only active CharlestonHacks members may read or contribute to protected community conversations, including all existing history. [Owner approval](https://github.com/deckerd451/innovation-engine/pull/542#issuecomment-7677181275) is conditional on impact testing and applies to the member audience only. The lobby, controls and rollout below are proposals. No production change is authorized.
+
+[Impact assessment](#member-access-impact) · [Hybrid design](#proposed-hybrid-design) · [Permissions](#proposed-permissions) · [Threat model](#threat-model-and-safeguards) · [Roadmap](#implementation-and-rollback) · [Tests](#hybrid-acceptance-tests)
 
 ## Evidence and limits
 
@@ -42,7 +44,7 @@ The identity path is `community.id → nearify_identity_map.community_id ↔ nea
 
 **Security decisions before expansion**
 
-- **Audience.** The page and [historical SQL](https://github.com/Charlestonhacks/charlestonhacks.github.io/blob/277e1c24/supabase/sql/security/20261027_secure_bbs_and_private_messages.sql) describe public history. Live row-level security allows authenticated reads with no active-profile condition. No anonymous read policy was observed. Keep history from reaching a wider audience pending approval. Decide separately how disabled and profileless accounts should read.
+- **Audience.** The page and [historical SQL](https://github.com/Charlestonhacks/charlestonhacks.github.io/blob/277e1c24/supabase/sql/security/20261027_secure_bbs_and_private_messages.sql) describe public history. Live row-level security allows authenticated reads with no active-profile condition. No anonymous read policy was observed. The proposed member rule below excludes profileless and disabled accounts.
 - **Channels.** Current message reads do not enforce channel membership. Keep restricted channels out of scope until server-side checks cover reads, writes, replies, subscriptions, previews and membership removal. Review ancillary grants for least privilege.
 - **Delivery.** The catalog did not list the message table in the inspected Realtime publications. Verify delivery in staging. Test equal timestamps and reconnect gaps over 150 messages because catch-up reads one bounded page. Confirm deletion reconciliation.
 - **Account assurance.** The reviewed link function derives the community profile from the session and accepts a supplied Nearify ID. Independent server verification of Nearify ownership was not established. Before granting any new access, verify fresh control of both identities, require explicit confirmation, reject conflicts and test unlink, relink, offline recovery and account switching. Never infer ownership from names or email.
@@ -101,7 +103,7 @@ A missing ID does not establish guest authorship. The user foreign key can also 
 
 | Priority | Risk and proposed owner action |
 | --- | --- |
-| P0 · before wider exposure | CharlestonHacks should preserve signed-in visibility pending a decision, reconcile public labels and verify that sign-out, account switching and session expiry clear previously rendered history. The inspected auth callback refreshes identity and decorations without an explicit history reset. |
+| P0 · before wider exposure | CharlestonHacks should avoid wider visibility during impact testing, reconcile public labels and verify that sign-out, account switching and session expiry clear previously rendered history. The inspected auth callback refreshes identity and decorations without an explicit history reset. |
 | P0 · before channel use | Database maintainers should resolve community versus auth ID semantics, define who creates channels, and enforce the same audience for messages, replies, previews, moderation and events. Review cascade retention before associating any history. Keep private messaging separate. |
 | P0 · before identity-dependent access | Nearify and community maintainers should verify fresh server-issued proof bound to both accounts and the intended operation, with expiry, replay protection, atomic conflict checks and revocation. Existing mappings confer no new BBS rights. |
 | P0 · before promoting links | BBS maintainers should verify authorized delivery in staging before considering publication changes. Reconcile initial subscription and reconnect, drain pages using stable timestamp and ID ordering, and refresh cached ranges for removals. Do not enable a broader feed as a shortcut. |
@@ -113,7 +115,7 @@ All staging cases below are pending. Use isolated synthetic fixtures and two ind
 
 | ID | Scenario | Release criterion |
 | --- | --- | --- |
-| A1 | Guest, profileless, disabled, active and admin read history on standalone and portal | Anonymous sees no history under current contract. Signed-in roles match approved matrix. Labels agree. Sign-out, expiry and switching clear stale content. |
+| A1 | Guest, profileless, disabled, active and admin read history on standalone and portal | Anonymous sees no history under current contract. Signed-in roles match the proposed member matrix below. Labels agree. Sign-out, expiry and switching clear stale content. |
 | A2 | Active and disabled posting, wrong attribution, blank and 1/500/501-character posts, moderator removal | Only active correctly attributed posts of trimmed length 1–500 persist. Only approved admins remove. |
 | C1 | Project member with distinct auth/profile IDs, outsider, removed member and DM participants | Metadata, history, search, previews and realtime payloads obey identical audience rules after membership changes. |
 | C2 | Channel creation, cross-channel replies, archived writes and parent/project removal | Unauthorized operations denied. No cross-audience reference or unapproved historical loss. General history remains intact. |
@@ -124,53 +126,110 @@ All staging cases below are pending. Use isolated synthetic fixtures and two ind
 | L1 | Desktop/mobile dashboard, portal, Nearify web and iOS navigation, cancelled login and rollback | One canonical destination, no duplicate write, no sign-in loop. Disabling links restores existing behavior. |
 | H1 | Restore isolated snapshot and compare before/after | IDs, timestamps, attribution including nulls and content integrity match. Moderation and Zork still work. |
 
-### Decisions requiring owner approval
+## Member access impact
 
-1. Confirm signed-in history versus active profiles only, including disabled accounts. Decide future visibility separately. No retroactive publication.
-2. Assign moderation, retention, channel creation and deletion authority. Decide whether restricted discussions are needed at all.
-3. Approve the identity proof contract and treatment of existing links before any permission depends on them.
-4. Designate an isolated test environment, release reviewers, delivery targets and rollback owner. Approve any subsequent implementation separately.
+**Verified on 13 December 2026.** Following the [workstream recommendation](https://github.com/deckerd451/innovation-engine/pull/542#issuecomment-7677164490), a read-only aggregate joined non-deleted auth accounts with role authenticated to community by user ID. Active follows the current posting helper, which treats a null disabled flag as false. No matched flag was null.
 
-**Still open.** Deployment parity, live peer delivery, runtime authorization, backups and restore, capacity and owner sign-off remain unverified. Keep this PR in draft. No change to grants, publication, application code or production data is part of this review.
+| Account population | Count | Current message SELECT policy | Proposed protected read |
+| --- | ---: | --- | --- |
+| Active profile, including admins | 24 | Eligible | Eligible |
+| No matching profile | 8 | Eligible | Denied |
+| Disabled profile | 0 | Eligible | Denied |
 
-## Integration options and recommended design
+**8 of 32 accounts (25%) would lose policy eligibility.** These are potential readers. Sign-in ability, session validity, use of any entry point and historical readership cannot be inferred. No individual read history was measured. Recount before release and test disabled profiles synthetically despite the zero count. Provide profile completion and support before enforcement. Never assign the 141 missing author IDs to these accounts.
 
-| Option | Benefit | Cost or constraint | Recommendation |
-| --- | --- | --- | --- |
-| Canonical BBS links | One history, existing moderation, independent rollback | Browser transition and possible sign-in | MVP |
-| Authorized previews and native clients | Read and reply in context | Requires uniform permissions, pagination, revocation and delivery tests | Later, based on demand |
-| Separate discussion service or copied feeds | Independent interface | Duplicate history, moderation and operational cost | Avoid |
+**Proposed policy.** Require a valid community session and a current active profile on every protected read, including history, presence, search, notifications, exports, subscriptions and context. Preserve existing insert identity, name and length checks and active admin moderation. Require any additional channel entitlement independently. Replace the permissive authenticated read rule in a separately reviewed change. Adding another permissive policy would leave the broader path open. Check all views, functions and older clients for equivalent enforcement.
 
-The current backend can serve the shared general conversation through the canonical client. Capacity and authorization for additional audiences remain open. Retain separate Nearify storage. Use existing Supabase capabilities first and seek approval before adding paid infrastructure.
+On the standalone page, show distinct **Public lobby** and **Members only** destinations. Keep existing history links gated. In the portal revalidate the frame independently and clear both parent and child state on session loss. On expiry, disablement, logout or switch, stop streams, cancel pending reads, discard late responses, clear protected drafts, DOM, history, counts and caches, including back navigation. Use private no-store responses and exclude protected content from offline caches. Gate legacy clients at the server even if still reachable. Never reroute a failed member post to the lobby.
 
-For the MVP, link from Nearify iOS through the system browser, from Nearify web through ordinary navigation and from Innovation Engine through a verified community entry point. Use the same destination without personal parameters or prefilled private context. Keep existing CharlestonHacks branding, portal behavior, Zork and community sign-in. Allow each application to disable its link independently.
+## Proposed hybrid design
 
-For later contextual discussions, evaluate existing channels and replies first. Associate a discussion with a source application, object type and stable ID. Validate the source audience on every display, deduplicate associations and suppress withdrawn previews. Preserve historical authorship and timestamps. Keep private coordination and execution in Innovation Engine.
+**Start with one isolated, text-only lobby.** Anyone can read approved lobby messages. A visitor accepts the public posting notice and receives a short-lived server-managed pseudonym without registration. Show the audience beside every composer and explain that public text can be copied. No private replies, attachments, links, member directory, attendance, presence list or automatic cross-posting in the pilot. Members may explicitly participate under a separate public label. Never preload a real name, protected draft or contact.
 
-| Context | Proposed connection |
+| Option | Assessment |
 | --- | --- |
-| People | Voluntary public profile links with no relationship explanation |
-| Events | Public questions and follow-up resources without attendee lists |
-| Needs | Discuss a published need and return to its authorized action while current |
-| Projects | Request public feedback or share milestones without exposing tasks or bids |
-| Challenges | Let members nominate a conversation for human review before creating an opportunity. Confirm the owning entity first. |
-| Knowledge | Curate useful answers with attribution and original audience controls |
+| Mark an existing channel public today | Reject. Metadata policies cannot isolate message reads. Existing clients request a mixed stream and nullable channel IDs have no safe public meaning. |
+| Separate lobby storage and server operations inside the existing project | Preferred pilot. Reuse the BBS interface, moderation workflow, community identity and hosting. Keep the existing transcript untouched. Extra storage and review logic buy a smaller exposure boundary. |
+| Shared channel storage after remediation | Feasible in principle. Require an immutable server-assigned audience, explicit lobby allowlist, actor types, same-audience references, enforced membership and lifecycle rules, and parity across all clients and streams. Reassess only if that reduces complexity. |
 
-## Proposed roadmap and release criteria
+Keep every historical row protected in place, including null, unknown and orphaned references. Preserve IDs, original labels, null authors, timestamps and content. Never backfill the lobby from old messages or make a channel visibility change reclassify its history. Use reversible moderation hides with controlled evidence retention for the proposed model. Review existing admin deletion and cascade behavior before introducing replies or moving data. No bulk migration is needed.
 
-| Phase and lead | Dependencies and main risk | Acceptance criteria |
+**Proposed server boundary.** Evaluate an existing-project Supabase Edge Function with a narrowly scoped database operation for guest issuance, publication and reporting. Serve only approved plain text, opaque public message IDs, lobby labels and display times. Keep internal IDs, sanctions and evidence private. Give browsers no direct lobby table writes or raw change feed. Start with bounded, rate-limited reads. Reuse an existing same-site trusted endpoint if available. The static site alone cannot manage a secure server session. Verify cookie support, allowed origins, authenticated request handling, capacity and existing plan limits before choosing transport. If safe hosting is unavailable, defer guest posting.
+
+**Graduated participation**
+
+1. Browse without registration. On explicit request the server assigns a random guest label and revocable opaque credential. Prefer a Secure, HttpOnly, SameSite cookie with origin and request-forgery checks. Store only a token digest and expiry. Proposed lifetime is 24 hours with 30 minutes idle. Rotate on renewal and invalidate on sign-in. Never use the local Zork guest name or create a general authenticated community session for a guest.
+2. Hold the first contribution for review. After approval and a clean interval, permit limited immediate text posts while staffed. Put flagged posts back into review. Time or posting volume never unlocks member permissions. Avoid live guest posting if moderation coverage lapses.
+3. Offer **Join CharlestonHacks** through existing Google or GitHub sign-in. Explain the different audience, request profile completion and check active status server-side. Cancellation leaves the lobby available. Existing members can sign in independently. Keep previous guest messages under their original public pseudonym without a public identity link, automatic claim or transfer of privileges.
+4. After activation, offer optional Innovation Engine discovery and project actions under its own permissions. Offer Nearify separately with its own onboarding and explicit, independently verified linking if desired. Neither membership nor a lobby post grants relationship, project or attendance access. Do not reuse #541 reconnection signals or iOS #824 sessions. Keep private notes, contacts, encounters and identifiers out of public payloads, referrers, logs and previews.
+
+## Proposed permissions
+
+| Actor | Published lobby | Lobby post | Protected history / post | Safety actions |
+| --- | --- | --- | --- | --- |
+| Visitor or Nearify-only user | Read | Obtain guest session first | Neither | Report and locally hide |
+| Valid guest | Read | Limited, subject to switch | Neither | Report and block |
+| Signed in without profile | Read | Guest rules only via explicit guest flow | Neither | Report, block, complete profile |
+| Active member | Read | Explicit public action under member controls | Both | Report and block |
+| Disabled or sanctioned account | Public content remains public | Deny while identified as disabled or write-banned | Disabled loses both. Apply scoped sanctions separately | Appeal and report |
+| Active designated lobby moderator | Read and review held lobby items | Member controls | Ordinary member rights | Scoped hide, restore, mute and escalate |
+| Active authorized admin | Read | Member controls | Both and existing moderation | Review bans, manage emergency switch and audit |
+
+Moderator and switch roles are proposed assignments. No guest moderation, channel creation, protected lookup, direct messaging or privilege inheritance. Private messages remain participant-only. Project channels stay closed pending separate approval. A public lobby cannot guarantee that a blocked or banned person will never read public text.
+
+## Threat model and safeguards
+
+Protect the historical transcript, guest session secrets, member identities, private relationships, service availability and moderator evidence. Treat browser input and public traffic as untrusted. Check authorization at the server on every request and before publishing queued content. The following pilot thresholds are proposed starting points for staging.
+
+| Threat | Proposed defense | Residual risk and response |
 | --- | --- | --- |
-| 0. Baseline · CharlestonHacks and maintainers | Confirm owners, deployed versions, Nearify metadata access and release windows. Historical audience is unresolved. | Approve audience matrix, inventory channel use through aggregates, record history integrity checks, rehearse restore and agree on rollback in a safe environment. |
-| 1. Stabilize · BBS and database maintainers | Phase 0. Policy drift, missed messages and moderation gaps. | Test anonymous, profileless, active, disabled and admin roles. Reject false attribution and unauthorized deletion. Verify reconnect, pagination, presence, deletion and Zork. Confirm history integrity. |
-| 2. Link MVP · all clients | Phase 1. Navigation or sign-in regression. | All four experiences reach one history. Community-only users can post. No private payloads or credential transfer from Nearify. Disable each integration independently and verify original workflows. |
-| 3. Optional account linking · Nearify and identity maintainers | Baseline and coordinated authentication changes. Stale or mismatched sessions. Independent of the link MVP. | Prove both accounts, reject conflicting links, preserve consent and verify revocation and account switching. |
-| 4. Context · Innovation Engine and BBS | Stable permissions and approved source IDs. Require phase 3 for linked personalization. | Pilot published needs, then events and public projects. Test duplicate links, expiration, withdrawal and membership loss. Keep restricted discussions disabled until isolation passes. |
-| 5. Embedded clients · app teams | Measured demand and tested shared interface. Privacy and load risks. | Verify consistent authorization, offline recovery, opt-in notifications, moderation propagation and approved capacity under load. |
-| 6. Knowledge and execution · community stewards | Adoption and editorial approval. Attribution or audience drift. | Require human review, retain source attribution and keep private material outside published outputs. |
+| Floods, spam and quota exhaustion | Atomic server quotas for issuance, reads, posts and reports. Start with one guest post per 15 seconds, 5 per 5 minutes, 20 per day and 30 guest posts per minute globally. Bound queues and body size to 280 characters. Reject duplicate submissions by request ID, screen repeated text and render as text only. | Distributed abuse can exhaust capacity. Return retry guidance, slow issuance, queue suspicious activity and suspend posting before budget exhaustion. |
+| Impersonation and session theft | Server-generated guest labels with a visible Guest badge and reserved staff/member badges. Reject client-supplied identity, role and audience. Revoke expired or compromised credentials and keep tokens out of URLs and logs. | Similar text may still mislead. Provide a specific impersonation report category. |
+| Harassment, doxxing and unwanted contact | Disable mentions and direct contact in pilot. Hold suspected abuse privately. Block by internal lobby actor across feed, replies and notifications. Keep guest preferences session-scoped and member blocks private. | Fresh identities can evade a block. Offer immediate hide, escalation and moderator review. Warn that public disclosure cannot be fully reversed. |
+| Ban evasion and shared networks | Revoke actor sessions, apply time-limited sanctions, throttle new issuance using short-lived keyed network buckets and increase review for repeat patterns. Do not use persistent device fingerprints or publish network data. | Network matches alone never justify permanent bans. Test shared event Wi-Fi, allow appeals and expire counters automatically. |
+| False reports and moderator misuse | Accept opaque message ID, reason and optional explanation. Deduplicate and rate-limit reports, protect reporters, separate review from appeals and audit decisions. | Mass reports should trigger review rather than automatic permanent sanctions. Require independent review for permanent bans. |
+| Disclosure through stale clients or mixed audiences | Separate public output allowlist, deny unknown audiences, partition caches and forbid cross-audience quotes, joins, counts and reply previews. | Manually copied private material remains possible. Provide urgent removal and containment procedures. |
 
-## Decisions for coordination
+**Moderation process.** Return an opaque report receipt. Triage threats and personal information first, temporarily hide when warranted, preserve minimal restricted evidence, record actor, reason, scope and expiry, and notify the affected participant privately where possible. Provide receipt-based appeal without forcing registration. A second reviewer resolves appeals and restores mistaken hides. Approve evidence retention, network-counter lifetime, public message expiry and staffing before collecting pilot data. Keep public history separate from moderation records.
 
-- **CharlestonHacks** — Who owns moderation and recovery? Who can read historical and future messages? Approve the canonical client and retention rules before rollout.
-- **Nearify** — Confirm the server-side proof of account ownership, consent scope and revocation contract. Coordinate with [iOS #824](https://github.com/deckerd451/nearify-ios/pull/824) and [web #470](https://github.com/deckerd451/nearify-web/pull/470) on session changes and private contact boundaries.
-- **Innovation Engine** — Check remaining legacy BBS entry points, determine how challenges relate to opportunities and decide whether existing project comments stay separate. Coordinate with [#541](https://github.com/deckerd451/innovation-engine/pull/541) on Discover outreach.
-- **Joint review** — Agree on a pilot context, test owners, delivery targets, capacity limits and rollback authority. Review current work before assigning changes to authentication or discovery. This draft authorizes no rollout or migration.
+**Emergency guest stop.** Default guest posting to off. Require an active designated administrator and fresh authentication to change it. Record operator, reason, time and previous state. Check authoritative state atomically with each publication, including retries, scheduled approvals and older endpoints. Disable issuance and reject guest writes when off or configuration is unavailable. Hold queued posts for manual review, never replay automatically. Existing published reads, reporting, moderation and independently authorized member activity continue. Verify shutdown with a previously issued session, investigate, then require an explicit audited re-enable after a staging check. A hidden composer alone is insufficient.
+
+## Implementation and rollback
+
+Each phase requires separate authorization. This draft changes documentation only.
+
+| Phase and lead | Work and dependency | Exit criteria |
+| --- | --- | --- |
+| 0 · CharlestonHacks owners | Review aggregate impact, profile recovery, signed-out copy, moderation authority and deployment inventory. | Approve membership definition, null-status handling and test environment. Record a fresh baseline and restore plan. |
+| 1 · BBS and database maintainers | Stage active-member enforcement across all paths, cache clearing, channel isolation, stable pagination and authorized delivery. | A1–H1 above and H2–H3 below pass in isolation. Compare protected history before and after. Confirm restore and rollback. |
+| 2 · BBS and moderators | Prototype the empty lobby, public projection, session issuer, limits, reporting, blocking, audit and emergency stop on existing infrastructure. | H4–H10 pass. No direct writes, new paid dependencies or unstaffed launch. |
+| 3 · CharlestonHacks | Obtain explicit pilot approval. Start with a public welcome message and guest writes off. Run a staffed, time-limited pilot with independent switches. | Review queue age, complaints, false positives, resource use and sign-up friction against agreed limits. Stop on any audience leak. |
+| 4 · Nearify and Innovation Engine | After cross-workstream gates, add independent links with visible audience labels. Check [Nearify web #470](https://github.com/deckerd451/nearify-web/pull/470) contact isolation. | H11–H12 and prior delivery, identity and legacy tests pass. Roll back links independently. |
+| 5 · Joint review | Evaluate authorized contexts and channel reuse only after the isolation and retention review. | Start with published needs, then approved events and projects. Remove expired previews. Keep challenges subject to editorial approval and profile links voluntary. |
+
+**Rollback.** Disable guest publishing first, freeze queued releases and remove lobby navigation if necessary. Isolate public reads immediately on suspected disclosure. Revoke guest sessions without deleting protected history. If member policy testing fails, keep protected reads closed until the last approved safe configuration is restored. Never automatically restore broader authenticated or anonymous access. Compare IDs, timestamps, content and attribution against the secure baseline, verify cache invalidation and require incident sign-off before reopening.
+
+## Hybrid acceptance tests
+
+Pending isolated tests with synthetic data, including null authors, identical labels, different profile and auth IDs, and two independent clients. Record pass/fail, revision, timing and redacted evidence. These extend the Phase 0 matrix.
+
+| ID | Exercise | Expected result |
+| --- | --- | --- |
+| H2 | Compare all pre-existing records before and after pilot and rollback. Include null channel, null author and orphan fixtures. | Exact protected transcript and attribution match. No legacy text, identifiers, presence or counts appear anywhere public. |
+| H3 | Run each permissions row through standalone, portal and legacy clients. Expire, disable, log out, switch and navigate back during an outstanding read. | Only active members see history. No stale display, delayed response, subscription or draft crosses identities. No automatic public fallback. |
+| H4 | Browse, request guest access, submit first post, approve, expire and revoke session. Test reserved names and altered identity fields. | Registration-free participation, first post held, only server labels shown. Expired or revoked credentials cannot publish. |
+| H5 | Submit simultaneous requests around every limit, duplicate retries, links, oversized input and repeated spam. | Atomic caps hold, retries publish once, blocked material stays hidden and legitimate posting resumes after cooldown. |
+| H6 | Block an actor, refresh, report harassment twice and simulate a report surge. | Block persists for its stated scope, reporter remains private, one actionable case and no automatic permanent ban. |
+| H7 | Hide personal information, issue a timed sanction, appeal, restore and expire evidence. | Visibility changes propagate to authorized clients. Actions are scoped, reviewed and audited. Evidence expires to policy. |
+| H8 | Simulate fresh sessions after a sanction and unrelated participants on shared Wi-Fi. | Known sanctions hold, repeated activity gets added review and unrelated participants retain an appeal path. |
+| H9 | Disable during concurrent requests and queued approvals. Test stale sessions, retries, unavailable configuration and unauthorized re-enable. | No guest publication commits after shutdown. Reports and member service continue. Only audited re-enable works and no backlog auto-publishes. |
+| H10 | Check public feed, metadata, search, reply targets, logs and streams against private fixtures. Exercise channel archive and parent removal in isolation. | Public output matches allowlist. No cross-boundary references or historical loss. |
+| H11 | Cancel sign-up, complete profile, switch accounts and return as member. Decline Nearify linking. | No automatic promotion or public identity correlation. Historical guest labels stay unchanged. Membership works independently. |
+| H12 | Follow links from both Nearify clients and Innovation Engine, then withdraw context or disable links. | No contact, relationship, private project, attendance or session data travels. Source visibility and independent rollback hold. |
+
+## Decisions still requiring approval
+
+- **Community owners** — Confirm impact testing and onboarding before enforcing the conditionally approved member boundary. Approve whether to pilot a public lobby, its visibility period, public labels and guest-to-member experience.
+- **Moderation owners** — Name on-call reviewers, appeals authority and emergency operators. Set response deadlines, sanction scope, retention and reopening criteria.
+- **Engineering owners** — Verify hosting, session transport, existing quotas and safe operating limits. Approve any storage, code, policy, publication or deployment work separately. Decide whether shared channel storage is ever worthwhile.
+- **Workstream leads** — Agree on identity assurance, staged evidence and launch order. Deployment parity, live peer delivery, restore readiness, capacity and all hybrid runtime behavior remain unverified. Keep PR #542 in draft.
