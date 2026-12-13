@@ -110,7 +110,11 @@
       scores.set(key, entry);
     };
     for (const item of ROLES) {
-      const hit = item.triggers.find(trigger => (trigger.includes(' ') ? phrase.includes(norm(trigger)) : set.has(stem(trigger))));
+      // "Build an app" is digital work, not evidence of a physical trade.
+      // Specific physical cues, explicit areas and selected concepts still count.
+      const digital = /\b(ai|artificial intelligence|software|app|apps|website|websites|digital|online|coding|programming)\b/i.test(text);
+      const hit = item.triggers.find(trigger => !(item.key === 'hands' && digital && ['build', 'tools', 'fix'].includes(trigger))
+        && (trigger.includes(' ') ? phrase.includes(norm(trigger)) : set.has(stem(trigger))));
       // Quote the word exactly as they wrote it.
       if (hit) add(item.key, 3, { source: 'words', text: hit.includes(' ') ? hit : (words.find(word => stem(word) === stem(hit)) || hit) });
       const skill = item.skills.find(skillName => wordsOf(skillName).length > 1 && phrase.includes(norm(skillName)));
