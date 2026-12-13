@@ -1488,7 +1488,9 @@
         if (!item.reconnectId || reconnectTarget(session.data, item.reconnectId) !== item.reconnectId) return;
         close();
         window.AppNav?.go?.('inbox');
-        setTimeout(() => window.MessagingModule?.startConversationWith?.(item.reconnectId), 300);
+        const title = String(item.title || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+        const invitation = title ? `Hi! I came across “${title}” and would like to learn more. Would you be open to discussing ways we could collaborate?` : '';
+        setTimeout(() => window.MessagingModule?.startConversationWith?.(item.reconnectId, invitation), 300);
       });
     });
   }
