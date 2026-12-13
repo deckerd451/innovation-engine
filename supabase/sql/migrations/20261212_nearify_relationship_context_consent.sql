@@ -59,6 +59,28 @@ CREATE TRIGGER trg_clear_nearify_relationship_context_on_unlink
   AFTER DELETE ON public.nearify_identity_map
   FOR EACH ROW EXECUTE FUNCTION public.clear_nearify_relationship_context_on_unlink();
 
+-- A link made after Disconnect is a new consent event. Never carry this
+-- additional sharing choice across that boundary.
+CREATE OR REPLACE FUNCTION public.reset_nearify_relationship_context_on_relink()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path TO 'pg_catalog'
+AS $function$
+BEGIN
+  NEW.share_relationship_context := false;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.reset_nearify_relationship_context_on_relink() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS trg_reset_nearify_relationship_context_on_relink
+  ON public.community_experience_authorizations;
+CREATE TRIGGER trg_reset_nearify_relationship_context_on_relink
+  BEFORE UPDATE OF status ON public.community_experience_authorizations
+  FOR EACH ROW
+  WHEN (OLD.experience = 'nearify' AND OLD.status = 'revoked' AND NEW.status = 'authorized')
+  EXECUTE FUNCTION public.reset_nearify_relationship_context_on_relink();
+
 -- Keep old three-argument callers working through defaults on the new
 -- four-argument signature.
 DROP FUNCTION IF EXISTS public.set_nearify_permissions(boolean, boolean, boolean);
