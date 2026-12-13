@@ -1393,9 +1393,27 @@ const MessagingModule = (function () {
   }
 
   // Returns the conversation's id, or null when it could not be opened.
-  async function startConversationWith(userIdOrCommunityId) {
+  // Seed only the intended, currently open conversation; never replace a draft.
+  function seedInvitation(conversationId, senderId, recipientId, invitation) {
+    const active = state.activeConversation;
+    if (!conversationId || active?.id !== conversationId || state.currentUser?.communityId !== senderId) return false;
+    const pair = [active.participant_1_id, active.participant_2_id];
+    if (senderId === recipientId || !pair.includes(senderId) || !pair.includes(recipientId)) return false;
+    const composer = document.querySelector(".message-input");
+    if (!composer || composer.value || state.drafts[conversationId]) return false;
+    const draft = typeof invitation === "string" ? invitation.trim().slice(0, 500) : "";
+    if (!draft) return false;
+    composer.value = draft;
+    state.drafts[conversationId] = draft;
+    return true;
+  }
+
+  async function startConversationWith(userIdOrCommunityId, invitation) {
     hideNewMessageModal();
-    return await startConversation(userIdOrCommunityId);
+    const senderId = state.currentUser?.communityId;
+    const conversationId = await startConversation(userIdOrCommunityId);
+    if (invitation && senderId) seedInvitation(conversationId, senderId, userIdOrCommunityId, invitation);
+    return conversationId;
   }
 
   function showNewMessageModal() {
