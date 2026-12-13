@@ -148,7 +148,7 @@
     const optional = (query) => query.then(result => (result.error ? { data: [] } : result), () => ({ data: [] }));
     // Profiles by named columns only (never email).
     const peopleQuery = client.from('community').select('id, user_id, name, skills, interests, bio').or('is_hidden.is.null,is_hidden.eq.false').limit(1000);
-    const [people, projects, links, memberships, opportunities, interests, participation, endorsements, organizations, orgMembers, sent] = await Promise.all([
+    const [people, projects, links, memberships, opportunities, interests, participation, endorsements, organizations, orgMembers, sent, nearifyRelationships] = await Promise.all([
       peopleQuery,
       client.from('projects').select('id, title, description, required_skills, tags, status, creator_id').limit(500),
       client.from('connections').select('from_user_id, to_user_id').or(`from_user_id.eq.${me.id},to_user_id.eq.${me.id}`).eq('status', 'accepted'),
@@ -160,6 +160,7 @@
       optional(client.from('organizations').select('id, name, description, industry, location, status').eq('status', 'active').limit(200)),
       optional(client.from('organization_members').select('organization_id, community_id, title, status').eq('status', 'active').limit(1000)),
       optional(client.from('connections').select('to_user_id, status').eq('from_user_id', me.id)),
+      optional(Promise.resolve().then(() => client.rpc('get_nearify_discover_relationships'))),
     ]);
     const failed = [people, projects, links, memberships, opportunities, interests].find(result => result.error);
     if (failed) throw failed.error;
@@ -191,6 +192,7 @@
     return {
       me,
       people: people.data || [],
+      nearifyRelated: new Set((nearifyRelationships.data || []).map(row => String(row.related_community_id))),
       participation: participationBy,
       endorsements: endorsedBy,
       organizations: [...orgsById.values()],
@@ -291,7 +293,7 @@
         else if (aboutHits.length) why.push(`About ${theme(reflection.themes[0])?.label.toLowerCase() || 'this'}`);
       }
       return { kind: 'project', id: `project:${project.id}`, entityId: project.id, title: project.title, why, role: data.membership.get(String(project.id)) || null,
-        usesSkills: skillHits.length > 0, strength: skillHits.length * 3 + needHits.length * 2 + aboutHits.length + aiNeeds.length * 4 + aiTitle.length * 3 + (aiText.length >= 2 ? aiText.length : 0) };
+        usesSkills: skillHits.length > 0, strength: skillHits.length * 3 + needHits.length * 2 + aboutHits.length + aiNeeds.length * 4 + aiTitle.length * 3 + (aiText.length >= 2 ? aiText.length : 0) + (data.nearifyRelated?.has(String(project.creator_id)) ? 1 : 0) };
     }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
   }
 
@@ -309,7 +311,7 @@
       if (!hits.length && !aiStrong) return null;
       const why = hits.length ? [`Mentions “${hits[0]}”`] : aiTitle.length ? [`It’s about “${aiTitle[0]}”`] : [`Describes “${aiText[0]}” and “${aiText[1]}”`];
       return { kind: 'opportunity', id: `opportunity:${opportunity.id}`, entityId: opportunity.id, title: opportunity.title,
-        why, until: opportunity.application_deadline || null, interested: data.interested.has(String(opportunity.id)), strength: hits.length + aiTitle.length * 3 + (aiStrong ? aiText.length : 0) };
+        why, until: opportunity.application_deadline || null, interested: data.interested.has(String(opportunity.id)), strength: hits.length + aiTitle.length * 3 + (aiStrong ? aiText.length : 0) + (data.nearifyRelated?.has(String(opportunity.posted_by)) ? 1 : 0) };
     }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
   }
 
@@ -335,7 +337,7 @@
       if (!hits.length) continue;
       seen.add(identity);
       out.push({ kind: 'person', id: `person:${person.id}`, entityId: person.id, title: connected ? String(person.name || 'Community member').trim() : limitedName(person.name),
-        connected, why: [`Lists “${hits[0]}” as a skill`, connected ? 'You’re connected' : ''].filter(Boolean), strength: hits.length * 3 + (connected ? 1 : 0),
+        connected, why: [`Lists “${hits[0]}” as a skill`, connected ? 'You’re connected' : ''].filter(Boolean), strength: hits.length * 3 + (connected ? 1 : 0) + (data.nearifyRelated?.has(String(person.id)) ? 1 : 0),
         reachable: person.user_id != null && String(person.user_id) !== '' });
     }
     // Members who have signed in (and can answer) first; nothing about it is shown.
