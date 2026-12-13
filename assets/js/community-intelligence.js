@@ -255,6 +255,25 @@
       picked.set(c.roleKey, c);
       used.add(c.id);
     }
+    // Fill uncovered roles by reassigning existing picks only when doing so
+    // increases coverage. Candidate order retains reachability and evidence,
+    // including the consent-checked Nearify signal.
+    function fillRole(key, visited) {
+      if (visited.has(key)) return false;
+      visited.add(key);
+      for (const candidate of candidates.get(key) || []) {
+        const occupied = [...picked.entries()].find(([, member]) => member.id === candidate.id);
+        if (occupied && !fillRole(occupied[0], visited)) continue;
+        picked.set(key, candidate);
+        return true;
+      }
+      return false;
+    }
+    for (const entry of roles) {
+      if (!picked.has(entry.key)) fillRole(entry.key, new Set());
+    }
+    used.clear();
+    for (const member of picked.values()) used.add(member.id);
     const members = [], gaps = [];
     for (const entry of roles) {
       const pick = picked.get(entry.key);
