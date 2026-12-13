@@ -34,6 +34,9 @@ pg_ctl -D "$WORK/data" -l "$WORK/log" -w \
 
 PSQL=(psql -h 127.0.0.1 -p "$PORT" -U postgres -X -q -v ON_ERROR_STOP=1)
 
+# Keep the fixture variables local to this suite.
+( source "$ROOT/scripts/tests/run-bbs-history.sh" )
+
 echo "1. Assistance permission boundary"
 "${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_assistance" >/dev/null
 for f in \
