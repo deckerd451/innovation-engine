@@ -1,10 +1,13 @@
 -- Only in run-db-tests.sh's throwaway cluster. No real identities or messages.
 ALTER TABLE community ADD COLUMN is_disabled boolean DEFAULT false;
 ALTER TABLE community ADD COLUMN user_role text DEFAULT 'Member';
+ALTER TABLE community ADD COLUMN onboarding_completed boolean DEFAULT false;
+ALTER TABLE community ADD COLUMN profile_completed boolean DEFAULT false;
 INSERT INTO community (id, user_id, name, is_disabled, user_role)
 SELECT md5('profile-' || n)::uuid, md5('auth-' || n)::uuid,
        'Person ' || n, n = 2, CASE WHEN n = 3 THEN 'Admin' ELSE 'Member' END
 FROM generate_series(1,3) n;
+UPDATE community SET onboarding_completed=true, profile_completed=true;
 
 -- Minimal private helper equivalents for the policy DDL in buildspace_schema.sql.
 CREATE SCHEMA private;

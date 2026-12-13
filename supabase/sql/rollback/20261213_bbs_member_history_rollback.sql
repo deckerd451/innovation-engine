@@ -10,7 +10,7 @@ DECLARE
   target constant regclass := 'public.bbs_messages'::regclass;
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_class WHERE oid = target AND relrowsecurity)
-     OR (SELECT count(*) FROM pg_policy WHERE polrelid = target AND polcmd IN ('r','*')) <> 1
+     OR (SELECT count(*) FROM pg_policy WHERE polrelid = target AND polpermissive AND polcmd IN ('r','*')) <> 1
      OR NOT EXISTS (
        SELECT FROM pg_policies WHERE schemaname = 'public' AND tablename = 'bbs_messages'
        AND policyname = 'bbs_messages_member_read' AND cmd = 'SELECT'

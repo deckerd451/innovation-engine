@@ -1,4 +1,4 @@
--- Phase 1C candidate for Innovation Engine only. No data, ACL or write changes.
+-- Phase 1C candidate for Innovation Engine only. Narrow general reads and inserts. No data or ACL writes.
 -- See docs/bbs-member-history-release.md for mandatory checks and release order.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -24,10 +24,16 @@ BEGIN
     RAISE EXCEPTION 'BBS schema, RLS or active-profile helper differs from reviewed baseline';
   END IF;
 
+  IF EXISTS (SELECT FROM unnest(ARRAY['id','name','profile_completed','onboarding_completed',
+                                    'is_disabled','user_id','user_role']) AS cols(col)
+             WHERE NOT has_column_privilege('authenticated','public.community',col,'SELECT')) THEN
+    RAISE EXCEPTION 'Missing community eligibility column access';
+  END IF;
+
   -- PostgreSQL ORs permissive policies. Never silently drop competing rules.
-  IF (SELECT count(*) FROM pg_policy WHERE polrelid = target) <> 3
-     OR EXISTS (SELECT FROM pg_policy WHERE polrelid = target AND (
-       NOT polpermissive OR polroles <> ARRAY['authenticated'::regrole::oid]
+  IF (SELECT count(*) FROM pg_policy WHERE polrelid = target AND polpermissive) <> 3
+     OR EXISTS (SELECT FROM pg_policy WHERE polrelid = target AND polpermissive AND (
+       polroles <> ARRAY['authenticated'::regrole::oid]
        OR (polname, polcmd::text) NOT IN (
          ('bbs_messages_member_read','r'),
          ('bbs_messages_active_member_insert','a'),
@@ -78,9 +84,42 @@ BEGIN
   IF EXISTS (SELECT FROM public.bbs_messages WHERE channel_id IS NOT NULL) THEN
     RAISE EXCEPTION 'Review existing channel history before narrowing access';
   END IF;
+  -- Only the reviewed pair may restrict the existing permissive policies.
+  -- The character set mirrors JavaScript trim(), independent of database locale.
+  IF EXISTS (SELECT FROM pg_policy WHERE polrelid = target AND NOT polpermissive)
+     THEN
+    IF (SELECT count(*) FROM pg_policy WHERE polrelid = target AND NOT polpermissive) <> 2
+       OR (SELECT count(*) FROM pg_policies
+           WHERE schemaname = 'public' AND tablename = 'bbs_messages'
+           AND permissive = 'RESTRICTIVE' AND roles = ARRAY['authenticated']::name[]
+           AND (policyname, cmd) IN (('bbs_complete_read','SELECT'),('bbs_complete_insert','INSERT'))
+           AND regexp_replace(coalesce(qual, with_check), '[[:space:]]+', ' ', 'g') =
+             $expr$(EXISTS ( SELECT 1 FROM public.community c WHERE ((c.id = ( SELECT private.current_active_community_id() AS current_active_community_id)) AND (c.onboarding_completed IS TRUE) AND (c.profile_completed IS TRUE) AND (c.name ~ '[^\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]'::text))))$expr$) <> 2 THEN
+      RAISE EXCEPTION 'Unexpected BBS completion policies';
+    END IF;
+  END IF;
 END
 $guard$;
 
 ALTER POLICY bbs_messages_member_read ON public.bbs_messages
   USING (channel_id IS NULL AND (SELECT private.current_active_community_id()) IS NOT NULL);
+-- Existing private active-ID helper retains the disablement and account checks.
+-- Use the caller's existing community access. No new grants or definer.
+DO $install$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid = 'public.bbs_messages'::regclass
+                 AND NOT polpermissive) THEN
+    CREATE POLICY bbs_complete_read ON public.bbs_messages AS RESTRICTIVE FOR SELECT TO authenticated
+      USING (EXISTS (SELECT 1 FROM public.community AS c
+        WHERE c.id = (SELECT private.current_active_community_id())
+          AND c.onboarding_completed IS TRUE AND c.profile_completed IS TRUE
+          AND c.name ~ '[^\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]'));
+    CREATE POLICY bbs_complete_insert ON public.bbs_messages AS RESTRICTIVE FOR INSERT TO authenticated
+      WITH CHECK (EXISTS (SELECT 1 FROM public.community AS c
+        WHERE c.id = (SELECT private.current_active_community_id())
+          AND c.onboarding_completed IS TRUE AND c.profile_completed IS TRUE
+          AND c.name ~ '[^\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]'));
+  END IF;
+END
+$install$;
 COMMIT;
