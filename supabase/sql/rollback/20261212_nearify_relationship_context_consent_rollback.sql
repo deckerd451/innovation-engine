@@ -17,6 +17,37 @@ DROP FUNCTION IF EXISTS public.set_nearify_permissions(boolean, boolean, boolean
 ALTER TABLE public.community_experience_authorizations
   DROP COLUMN IF EXISTS share_relationship_context;
 
+-- Restore the prior permissions response shape after dropping the new column.
+CREATE OR REPLACE FUNCTION public.get_nearify_permissions()
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_community_id uuid;
+  v_row public.community_experience_authorizations%ROWTYPE;
+BEGIN
+  SELECT id INTO v_community_id FROM public.community WHERE user_id = auth.uid() LIMIT 1;
+  IF v_community_id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'No community profile found');
+  END IF;
+  SELECT * INTO v_row FROM public.community_experience_authorizations
+  WHERE community_id = v_community_id AND experience = 'nearify';
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('success', true, 'status', 'none',
+      'share_presence', false, 'use_context', false, 'discoverable', false, 'choices_confirmed', false);
+  END IF;
+  RETURN jsonb_build_object('success', true, 'status', v_row.status,
+    'share_presence', v_row.share_presence, 'use_context', v_row.use_context,
+    'discoverable', v_row.discoverable,
+    'choices_confirmed', v_row.choices_confirmed_at IS NOT NULL);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.get_nearify_permissions() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_nearify_permissions() TO authenticated;
+
 -- Restore the prior three-choice RPC.
 CREATE OR REPLACE FUNCTION public.set_nearify_permissions(
   p_share_presence boolean DEFAULT NULL,
