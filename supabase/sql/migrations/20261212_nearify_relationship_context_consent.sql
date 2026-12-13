@@ -181,9 +181,55 @@ BEGIN
     clean.has_conversation,
     now()
   FROM (
-    SELECT DISTINCT ON (x.nearify_profile_id)
+    SELECT DISTINCT ON (ids.nearify_profile_id)
       x.nearify_profile_id,
-      LEAST(GREATEST(COALESCE((x.item->>'encounter_count')::integer, 0), 0), 10000) AS encounter_count,
+      LEAST(GREATEST(CASE WHEN COALESCE(x.item->>'encounter_count','') ~ '^\\d{1,5}
+      CASE WHEN x.item->>'connection_status' IN ('none','pending','accepted')
+           THEN x.item->>'connection_status' ELSE 'none' END AS connection_status,
+      CASE WHEN jsonb_typeof(x.item->'event_contexts') = 'array'
+           THEN (SELECT COALESCE(jsonb_agg(to_jsonb(left(value, 100))), '[]'::jsonb)
+                 FROM (SELECT value FROM jsonb_array_elements_text(x.item->'event_contexts') WITH ORDINALITY e(value, ord)
+                       WHERE length(trim(value)) > 0 ORDER BY ord LIMIT 5) s)
+           ELSE '[]'::jsonb END AS event_contexts,
+      CASE WHEN jsonb_typeof(x.item->'shared_interests') = 'array'
+           THEN (SELECT COALESCE(jsonb_agg(to_jsonb(left(value, 80))), '[]'::jsonb)
+                 FROM (SELECT value FROM jsonb_array_elements_text(x.item->'shared_interests') WITH ORDINALITY e(value, ord)
+                       WHERE length(trim(value)) > 0 ORDER BY ord LIMIT 10) s)
+           ELSE '[]'::jsonb END AS shared_interests,
+      CASE WHEN x.item->>'first_encounter_at' ~ '^\\d{4}-\\d{2}-\\d{2}T' THEN (x.item->>'first_encounter_at')::timestamptz ELSE NULL END AS first_encounter_at,
+      CASE WHEN x.item->>'last_encounter_at' ~ '^\\d{4}-\\d{2}-\\d{2}T' THEN (x.item->>'last_encounter_at')::timestamptz ELSE NULL END AS last_encounter_at,
+      COALESCE((x.item->>'has_conversation')::boolean, false) AS has_conversation
+    FROM jsonb_array_elements(p_context) AS x(item)
+    CROSS JOIN LATERAL (SELECT NULLIF(trim(x.item->>'nearify_profile_id'), '') AS nearify_profile_id) ids
+    WHERE ids.nearify_profile_id IS NOT NULL
+    ORDER BY ids.nearify_profile_id
+  ) clean
+  JOIN nearify_identity_map nim ON nim.nearify_user_id = clean.nearify_profile_id
+  JOIN community_experience_authorizations other_auth
+    ON other_auth.community_id = nim.community_id
+   AND other_auth.experience = 'nearify'
+   AND other_auth.status = 'authorized'
+   AND other_auth.discoverable = true
+  WHERE nim.community_id <> v_community_id
+  ON CONFLICT (community_id, nearify_profile_id) DO UPDATE SET
+    encounter_count = EXCLUDED.encounter_count,
+    connection_status = EXCLUDED.connection_status,
+    event_contexts = EXCLUDED.event_contexts,
+    shared_interests = EXCLUDED.shared_interests,
+    first_encounter_at = EXCLUDED.first_encounter_at,
+    last_encounter_at = EXCLUDED.last_encounter_at,
+    has_conversation = EXCLUDED.has_conversation,
+    synced_at = now();
+
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN jsonb_build_object('success', true, 'stored', v_count);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.sync_nearify_relationship_context(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.sync_nearify_relationship_context(jsonb) TO authenticated;
+
+COMMIT;
+ THEN (x.item->>'encounter_count')::integer ELSE 0 END, 0), 10000) AS encounter_count,
       CASE WHEN x.item->>'connection_status' IN ('none','pending','accepted')
            THEN x.item->>'connection_status' ELSE 'none' END AS connection_status,
       CASE WHEN jsonb_typeof(x.item->'event_contexts') = 'array'
