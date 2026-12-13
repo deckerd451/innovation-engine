@@ -39,6 +39,13 @@ BEGIN
 
   IF NOT EXISTS (
     SELECT 1 FROM pg_trigger
+    WHERE tgrelid='public.community_experience_authorizations'::regclass
+      AND tgname='trg_reset_nearify_relationship_context_on_relink'
+      AND NOT tgisinternal
+  ) THEN RAISE EXCEPTION 'Re-link consent reset trigger is missing'; END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
     WHERE tgrelid='public.nearify_identity_map'::regclass
       AND tgname='trg_clear_nearify_relationship_context_on_unlink'
       AND NOT tgisinternal
