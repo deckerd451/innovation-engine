@@ -588,6 +588,7 @@
           const newProfile = {
             user_id: user.id,
             email: user.email,
+            name: "", // Required column. Never infer a public label from private email.
             created_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
             onboarding_completed: false,
@@ -620,7 +621,7 @@
         // ============================================================
         // Enforce onboarding if needed
         // ============================================================
-        const needsOnboarding = !profile.onboarding_completed || !profile.profile_completed || !profile.name;
+        const needsOnboarding = !profile.onboarding_completed || !profile.profile_completed || !profile.name?.trim();
 
         if (needsOnboarding) {
           log("⚠️ [PROFILE-LINK] onboarding-forced: Profile", profile.id, "requires onboarding");
