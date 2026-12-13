@@ -26,6 +26,26 @@ CREATE TABLE IF NOT EXISTS public.nearify_relationship_context (
   PRIMARY KEY (community_id, nearify_profile_id)
 );
 
+-- Disconnect removes the identity mapping; discard the owner's private
+-- relationship projection at the same boundary.
+CREATE OR REPLACE FUNCTION public.clear_nearify_relationship_context_on_unlink()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+BEGIN
+  DELETE FROM public.nearify_relationship_context WHERE community_id = OLD.community_id;
+  RETURN OLD;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.clear_nearify_relationship_context_on_unlink() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS trg_clear_nearify_relationship_context_on_unlink ON public.nearify_identity_map;
+CREATE TRIGGER trg_clear_nearify_relationship_context_on_unlink
+  AFTER DELETE ON public.nearify_identity_map
+  FOR EACH ROW EXECUTE FUNCTION public.clear_nearify_relationship_context_on_unlink();
+
 ALTER TABLE public.nearify_relationship_context ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.nearify_relationship_context FROM PUBLIC, anon, authenticated;
 GRANT SELECT ON public.nearify_relationship_context TO authenticated;
