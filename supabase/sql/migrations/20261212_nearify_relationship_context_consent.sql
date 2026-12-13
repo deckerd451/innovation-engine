@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS public.nearify_relationship_context (
   synced_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (community_id, nearify_profile_id)
 );
+CREATE INDEX IF NOT EXISTS idx_nearify_relationship_context_profile
+  ON public.nearify_relationship_context(nearify_profile_id);
 
 ALTER TABLE public.nearify_relationship_context ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.nearify_relationship_context FROM PUBLIC, anon, authenticated;
@@ -205,9 +207,11 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'Relationship context sharing is off');
   END IF;
 
-  IF p_context IS NULL OR jsonb_typeof(p_context) <> 'array'
-     OR jsonb_array_length(p_context) > 100 THEN
+  IF p_context IS NULL OR jsonb_typeof(p_context) <> 'array' THEN
     RETURN jsonb_build_object('success', false, 'error', 'Invalid relationship context snapshot');
+  END IF;
+  IF jsonb_array_length(p_context) > 100 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Relationship context snapshot is too large');
   END IF;
 
   -- Replacing the snapshot removes stale and newly-ineligible counterparts.
