@@ -408,7 +408,7 @@ try {
     check((await evaluate(`JSON.stringify(window.__nearify.saved)`)) === '[{"p_share_presence":true,"p_use_context":true,"p_discoverable":true,"p_share_relationship_context":true}]'
       && JSON.stringify(row.desc) === JSON.stringify([WORDS.disconnect])
       && JSON.stringify(row.choices) === '["nearify-perm-context=true","nearify-perm-share=true","nearify-perm-discoverable=true","nearify-perm-relationship-context=true"]',
-      `${name}: Save sends exactly the three choices; the ask goes away`, JSON.stringify(row));
+      `${name}: Save sends exactly the four choices; the ask goes away`, JSON.stringify(row));
     await showRow();
     row = await nearifyRow();
     check(row.clear && !row.overflow, `${name}: the Nearify row is readable, uncovered and fits`, JSON.stringify(row));
