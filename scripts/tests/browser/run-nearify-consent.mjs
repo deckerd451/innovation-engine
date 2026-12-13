@@ -277,7 +277,7 @@ const extra = `(() => {
   const ID = window.AssistanceFixtures.ID;
   const params = new URLSearchParams(location.search);
   window.__nearify = { state: params.get('nearify') || 'none', unlinked: [], saved: [],
-    perms: params.get('perms') === 'none' ? null : { share_presence: false, use_context: true, discoverable: false, choices_confirmed: false } };
+    perms: params.get('perms') === 'none' ? null : { share_presence: false, use_context: true, discoverable: false, share_relationship_context: false, choices_confirmed: false } };
   window.__promoted = [];
   const peer = (edge, id, name, status) => ({ edge_id: edge, community_id: id, name, headline: name.split(' ')[0] + ' (headline)', signal_type: 'ble', status });
   const peers = { success: true, community_id: ID.me, events: [
@@ -304,7 +304,7 @@ const extra = `(() => {
       }
       if (name === 'set_nearify_permissions') {
         n.saved.push(args);
-        n.perms = { share_presence: args.p_share_presence, use_context: args.p_use_context, discoverable: args.p_discoverable, choices_confirmed: true };
+        n.perms = { share_presence: args.p_share_presence, use_context: args.p_use_context, discoverable: args.p_discoverable, share_relationship_context: args.p_share_relationship_context, choices_confirmed: true };
         return { data: { success: true, status: 'authorized', ...n.perms, presence_removed: 0 }, error: null };
       }
       if (name === 'unlink_nearify_account') { n.unlinked.push(args); n.state = 'none'; return { data: { success: true, unlinked: true }, error: null }; }
@@ -398,16 +398,16 @@ try {
     await openYou();
     row = await nearifyRow();
     check(/^Nearify · Connected/.test(row.name) && row.open && JSON.stringify(row.desc) === JSON.stringify([WORDS.ask, WORDS.disconnect])
-      && JSON.stringify(row.choices) === '["nearify-perm-context=true","nearify-perm-share=false","nearify-perm-discoverable=false"]'
+      && JSON.stringify(row.choices) === '["nearify-perm-context=true","nearify-perm-share=false","nearify-perm-discoverable=false","nearify-perm-relationship-context=false"]'
       && JSON.stringify(row.buttons) === '["Save choices","Disconnect"]',
-      `${name}: connected — three separate choices, open until chosen, only "use my profile" on`, JSON.stringify(row));
-    await evaluate(`document.getElementById('nearify-perm-share').click(); document.getElementById('nearify-perm-discoverable').click(); true`);
+      `${name}: connected — four separate choices, open until chosen, only "use my profile" on`, JSON.stringify(row));
+    await evaluate(`document.getElementById('nearify-perm-share').click(); document.getElementById('nearify-perm-discoverable').click(); document.getElementById('nearify-perm-relationship-context').click(); true`);
     await press('#nearify-save-btn', 'Save choices');
     await waitFor(`(document.getElementById('nearify-save-status')?.textContent || '') === 'Saved'`, 'saved', 5000);
     row = await nearifyRow();
-    check((await evaluate(`JSON.stringify(window.__nearify.saved)`)) === '[{"p_share_presence":true,"p_use_context":true,"p_discoverable":true}]'
+    check((await evaluate(`JSON.stringify(window.__nearify.saved)`)) === '[{"p_share_presence":true,"p_use_context":true,"p_discoverable":true,"p_share_relationship_context":true}]'
       && JSON.stringify(row.desc) === JSON.stringify([WORDS.disconnect])
-      && JSON.stringify(row.choices) === '["nearify-perm-context=true","nearify-perm-share=true","nearify-perm-discoverable=true"]',
+      && JSON.stringify(row.choices) === '["nearify-perm-context=true","nearify-perm-share=true","nearify-perm-discoverable=true","nearify-perm-relationship-context=true"]',
       `${name}: Save sends exactly the three choices; the ask goes away`, JSON.stringify(row));
     await showRow();
     row = await nearifyRow();
@@ -416,7 +416,7 @@ try {
 
     // Settings' own Save does not touch the Nearify choices (they have theirs).
     const switches = await evaluate(`[...document.querySelectorAll('#settings-modal input[type=checkbox]')].map(i => i.id).filter(Boolean).join(',')`);
-    check(switches === 'settings-photo-visible,settings-discovery-suggestions,nearify-perm-context,nearify-perm-share,nearify-perm-discoverable', `${name}: Settings holds the Nearify choices beside its own`, switches);
+    check(switches === 'settings-photo-visible,settings-discovery-suggestions,nearify-perm-context,nearify-perm-share,nearify-perm-discoverable,nearify-perm-relationship-context', `${name}: Settings holds the Nearify choices beside its own`, switches);
 
     // Disconnect works as before.
     await press('#nearify-unlink-btn', 'Disconnect');
