@@ -261,6 +261,14 @@
     }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
   }
 
+  // Only suggest outreach to a visible, consent-eligible person with an
+  // existing accepted connection. A listing must independently match first.
+  function reconnectTarget(data, ownerId) {
+    const id = String(ownerId ?? '');
+    if (!data?.me || !id || id === String(data.me.id) || !data.nearifyRelated?.has(id) || !data.connected?.has(id)) return null;
+    return data.people.find(person => String(person.id) === id && person.user_id) ? id : null;
+  }
+
   function projectMatches(reflection, data) {
     if (!data) return [];
     const terms = matchTerms(reflection);
@@ -294,6 +302,7 @@
       }
       if (data.nearifyRelated?.has(String(project.creator_id))) why.push('You have a Nearify relationship with the project creator');
       return { kind: 'project', id: `project:${project.id}`, entityId: project.id, title: project.title, why, role: data.membership.get(String(project.id)) || null,
+        reconnectId: ['active', 'open', 'in_progress', 'recruiting'].includes(lower(project.status)) ? reconnectTarget(data, project.creator_id) : null,
         usesSkills: skillHits.length > 0, strength: skillHits.length * 3 + needHits.length * 2 + aboutHits.length + aiNeeds.length * 4 + aiTitle.length * 3 + (aiText.length >= 2 ? aiText.length : 0) + (data.nearifyRelated?.has(String(project.creator_id)) ? 1 : 0) };
     }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
   }
@@ -313,7 +322,7 @@
       const why = hits.length ? [`Mentions “${hits[0]}”`] : aiTitle.length ? [`It’s about “${aiTitle[0]}”`] : [`Describes “${aiText[0]}” and “${aiText[1]}”`];
       if (data.nearifyRelated?.has(String(opportunity.posted_by))) why.push('You have a Nearify relationship with the person who posted this');
       return { kind: 'opportunity', id: `opportunity:${opportunity.id}`, entityId: opportunity.id, title: opportunity.title,
-        why, until: opportunity.application_deadline || null, interested: data.interested.has(String(opportunity.id)), strength: hits.length + aiTitle.length * 3 + (aiStrong ? aiText.length : 0) + (data.nearifyRelated?.has(String(opportunity.posted_by)) ? 1 : 0) };
+        why, reconnectId: reconnectTarget(data, opportunity.posted_by), until: opportunity.application_deadline || null, interested: data.interested.has(String(opportunity.id)), strength: hits.length + aiTitle.length * 3 + (aiStrong ? aiText.length : 0) + (data.nearifyRelated?.has(String(opportunity.posted_by)) ? 1 : 0) };
     }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
   }
 
@@ -1466,7 +1475,7 @@
         <strong class="dsc-card-title">${esc(item.title)}</strong>
         ${item.why?.length ? `<ul class="dsc-why" aria-label="Why this fits">${item.why.map(line => `<li>${esc(line)}</li>`).join('')}</ul>` : ''}
         <p class="dsc-source">${esc(sourceLine(item))}</p>
-        <div class="dsc-actions">${actionFor(item)}</div>
+        <div class="dsc-actions">${actionFor(item)}${item.reconnectId ? '<button type="button" class="dsc-secondary" data-dsc-reconnect>Reconnect about this</button>' : ''}</div>
         <p class="dsc-result" role="status"></p>
       </li>`).join('')}</ul>`;
   }
@@ -1475,6 +1484,12 @@
       const item = items[Number(card.dataset.dscCard)];
       card.querySelector('[data-dsc-act]')?.addEventListener('click', event => act(item, card, event));
       card.querySelector('[data-dsc-view]')?.addEventListener('click', () => view(item));
+      card.querySelector('[data-dsc-reconnect]')?.addEventListener('click', () => {
+        if (!item.reconnectId || reconnectTarget(session.data, item.reconnectId) !== item.reconnectId) return;
+        close();
+        window.AppNav?.go?.('inbox');
+        setTimeout(() => window.MessagingModule?.startConversationWith?.(item.reconnectId), 300);
+      });
     });
   }
 
