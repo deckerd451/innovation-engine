@@ -45,6 +45,8 @@ SET search_path TO 'public'
 AS $function$
 BEGIN
   DELETE FROM public.nearify_relationship_context WHERE community_id = OLD.community_id;
+  -- This identity may also appear as a counterpart in other members' private snapshots.
+  DELETE FROM public.nearify_relationship_context WHERE nearify_profile_id = OLD.nearify_user_id;
   RETURN OLD;
 END;
 $function$;
@@ -73,6 +75,7 @@ DECLARE
   v_community_id uuid;
   v_status text;
   v_removed integer := 0;
+  v_nearify_user_id text;
 BEGIN
   SELECT id INTO v_community_id FROM public.community WHERE user_id = auth.uid() LIMIT 1;
   IF v_community_id IS NULL THEN
@@ -104,6 +107,15 @@ BEGIN
 
   IF p_share_relationship_context IS FALSE THEN
     DELETE FROM public.nearify_relationship_context WHERE community_id = v_community_id;
+  END IF;
+
+  IF p_discoverable IS FALSE THEN
+    SELECT nearify_user_id INTO v_nearify_user_id
+    FROM public.nearify_identity_map WHERE community_id = v_community_id LIMIT 1;
+    IF v_nearify_user_id IS NOT NULL THEN
+      DELETE FROM public.nearify_relationship_context
+      WHERE nearify_profile_id = v_nearify_user_id;
+    END IF;
   END IF;
 
   RETURN public.get_nearify_permissions()
