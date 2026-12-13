@@ -1253,6 +1253,8 @@
   function personHTML(member, index) {
     const evidence = member.evidence.slice().sort((a, b) => EVIDENCE_ORDER[a.kind] - EVIDENCE_ORDER[b.kind]);
     const state = session.data?.requested?.get(member.id);
+    const reconnect = evidence.some(item => item.kind === 'nearify') && session.data?.nearifyRelated?.has(String(member.id));
+    const messageButton = `<button type="button" class="dsc-primary" data-dsc-message>${reconnect ? 'Reconnect' : 'Message'}</button>`;
     return `<li class="dsc-person" data-dsc-person="${index}">
       <span class="dsc-kind">${esc(member.role.label)}</span>
       <strong class="dsc-card-title">${esc(member.name)}</strong>
@@ -1260,9 +1262,9 @@
       ${member.shared ? `<p class="dsc-fine">You both take part in “${esc(member.shared)}”.</p>` : ''}
       ${member.alternates.length ? `<p class="dsc-fine">Also could help: ${member.alternates.map(esc).join(', ')}</p>` : ''}
       <div class="dsc-actions">${member.connected
-        ? '<button type="button" class="dsc-primary" data-dsc-message>Message</button>'
+        ? messageButton
         : state === 'pending' ? '<p class="dsc-state">Connection request sent · they can accept or decline</p>'
-        : state === 'accepted' ? '<button type="button" class="dsc-primary" data-dsc-message>Message</button>'
+        : state === 'accepted' ? messageButton
         : '<button type="button" class="dsc-primary" data-dsc-connect>Ask to connect</button>'}
         <button type="button" class="dsc-secondary" data-dsc-profile-view>View profile</button></div>
       <div data-dsc-composer></div>
