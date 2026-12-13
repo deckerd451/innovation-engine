@@ -233,3 +233,86 @@ history_matrix ie_bbs_fixture ''
 write_contract ie_bbs_fixture | cmp "$WORK/contract" -
 history_digest ie_bbs_fixture | cmp "$WORK/before" -
 echo '   ok: migration guards, onboarding, disablement, closed rollback, reapply and unchanged ACLs'
+
+# Independent emergency controls. Use a disposable BYPASSRLS writer and
+# confirm writes are otherwise possible before asserting the pause.
+pause="$ROOT/supabase/sql/operations/bbs_pause.sql"
+resume="$ROOT/supabase/sql/operations/bbs_resume.sql"
+"${fixture[@]}" <<'SQL'
+CREATE ROLE bbs_fixture_writer NOLOGIN BYPASSRLS;
+GRANT ALL ON public.bbs_messages TO bbs_fixture_writer;
+BEGIN;
+SET LOCAL ROLE bbs_fixture_writer;
+DELETE FROM public.bbs_messages WHERE id = 1;
+DO $$ BEGIN
+  IF (SELECT count(*) FROM public.bbs_messages) <> 146 THEN RAISE EXCEPTION 'bad control'; END IF;
+END $$;
+ROLLBACK;
+CREATE POLICY conflict ON public.bbs_messages FOR SELECT TO authenticated USING (true);
+SQL
+"${fixture[@]}" -f "$pause"
+expect_guard "$rollback" 'Cannot safely close BBS reads'
+expect_guard "$resume" 'Refusing BBS resume'
+expect_guard "$pause" 'already exists'
+"${fixture[@]}" -c 'DROP POLICY conflict ON public.bbs_messages'
+
+paused_matrix() {
+  "${fixture[@]}" -v expected="$1" <<'SQL'
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('bbs.expected', :'expected', true) IS NOT NULL;
+DO $$ BEGIN
+  PERFORM set_config('request.jwt.claim.sub',md5('auth-1')::uuid::text,true);
+  IF (SELECT count(*) FROM public.bbs_messages) <> current_setting('bbs.expected')::int THEN
+    RAISE EXCEPTION 'unexpected member read state';
+  END IF;
+  BEGIN
+    INSERT INTO public.bbs_messages(user_id,username,text) VALUES (md5('auth-1')::uuid,'Person 1','probe');
+    RAISE EXCEPTION 'member wrote';
+  EXCEPTION WHEN SQLSTATE 'P5501' THEN NULL;
+  END;
+  PERFORM set_config('request.jwt.claim.sub',md5('auth-3')::uuid::text,true);
+  IF (SELECT count(*) FROM public.bbs_messages) <> current_setting('bbs.expected')::int THEN
+    RAISE EXCEPTION 'unexpected admin read state';
+  END IF;
+  BEGIN
+    DELETE FROM public.bbs_messages WHERE id=1;
+    RAISE EXCEPTION 'admin deleted';
+  EXCEPTION WHEN SQLSTATE 'P5501' THEN NULL;
+  END;
+END $$;
+RESET ROLE;
+SET LOCAL session_replication_role = replica;
+SET LOCAL ROLE bbs_fixture_writer;
+DO $$
+DECLARE op text;
+BEGIN
+  FOREACH op IN ARRAY ARRAY['INSERT INTO public.bbs_messages(text) VALUES (''probe'')',
+    'UPDATE public.bbs_messages SET text=''probe''', 'DELETE FROM public.bbs_messages',
+    'TRUNCATE public.bbs_messages'] LOOP
+    BEGIN
+      EXECUTE op;
+      RAISE EXCEPTION 'privileged write allowed';
+    EXCEPTION WHEN SQLSTATE 'P5501' THEN NULL;
+    END;
+  END LOOP;
+END $$;
+ROLLBACK;
+SQL
+  history_digest ie_bbs_fixture | cmp "$WORK/before" -
+}
+paused_matrix 147
+"${fixture[@]}" -f "$rollback"
+expect_guard "$resume" 'Refusing BBS resume'
+paused_matrix 0
+"${fixture[@]}" -f "$migration"
+"${fixture[@]}" -c 'GRANT UPDATE ON public.bbs_messages TO authenticated'
+expect_guard "$resume" 'Unexpected BBS grants'
+"${fixture[@]}" -c 'REVOKE UPDATE ON public.bbs_messages FROM authenticated'
+paused_matrix 147
+"${fixture[@]}" -f "$resume"
+"${fixture[@]}" -c 'REVOKE ALL ON public.bbs_messages FROM bbs_fixture_writer; DROP ROLE bbs_fixture_writer'
+history_matrix ie_bbs_fixture ''
+write_contract ie_bbs_fixture | cmp "$WORK/contract" -
+history_digest ie_bbs_fixture | cmp "$WORK/before" -
+echo '   ok: write pause, independent read closure, drift refusal, privileged denial and guarded recovery'
