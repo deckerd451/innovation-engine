@@ -139,6 +139,7 @@ function _permissions(result) {
     sharePresence: !!result.share_presence,
     useContext: !!result.use_context,
     discoverable: !!result.discoverable,
+    shareRelationshipContext: !!result.share_relationship_context,
     choicesConfirmed: !!result.choices_confirmed,
   };
 }
@@ -154,13 +155,14 @@ export async function getPermissions() {
   return _permissions(typeof data === 'string' ? JSON.parse(data) : data);
 }
 
-export async function setPermissions({ sharePresence, useContext, discoverable } = {}) {
+export async function setPermissions({ sharePresence, useContext, discoverable, shareRelationshipContext } = {}) {
   const supabase = _getSupabase();
   if (!supabase) return { success: false, error: 'Supabase not initialized' };
   const { data, error } = await supabase.rpc('set_nearify_permissions', {
     p_share_presence: typeof sharePresence === 'boolean' ? sharePresence : null,
     p_use_context: typeof useContext === 'boolean' ? useContext : null,
     p_discoverable: typeof discoverable === 'boolean' ? discoverable : null,
+    p_share_relationship_context: typeof shareRelationshipContext === 'boolean' ? shareRelationshipContext : null,
   });
   if (error) {
     console.error('[NearifyLink] Saving choices failed:', error.message);
