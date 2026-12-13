@@ -227,6 +227,7 @@
         const topical = [...touches(skills.join(' '), topic), ...touches(about, topic), ...touches(viaOrg.map(o => `${o.name} ${o.description || ''}`).join(' '), topic)];
         if (topical.length) { score += 2; evidence.push({ kind: 'topic', text: `Connected to “${topical[0]}”` }); }
         if (connected) { score += 1; evidence.push({ kind: 'connected', text: 'You’re connected' }); }
+        if (data.nearifyRelated?.has(id)) { score += 1; evidence.push({ kind: 'nearify', text: 'You have an existing relationship through Nearify' }); }
         // The member's own experience: something that didn't work out ranks lower.
         const was = outcome.get(id);
         if (was === 'didnt') score -= 3;
