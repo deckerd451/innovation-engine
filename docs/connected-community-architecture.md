@@ -6,7 +6,7 @@
 
 ## Evidence and limits
 
-The assessment used repository source, recent development history and read-only schema, grant, policy, function and publication metadata from the Innovation Engine Supabase project. No personal records were inspected. Source references identify review snapshots. Deployment parity, end-to-end behavior, actual channel use, backups, capacity and the live Nearify database remain unverified. Recheck these findings against the release candidates.
+The assessment used repository source, recent development history and read-only schema, grant, policy, function and publication metadata from the Innovation Engine Supabase project. Phase 0 also used aggregate counts without retrieving individual messages, names or account identifiers. Source references identify review snapshots. Deployment parity, end-to-end behavior, deployed client usage, backups, capacity and the live Nearify database remain unverified. Recheck these findings against the release candidates.
 
 | Repository and snapshot | Verified components |
 | --- | --- |
@@ -49,6 +49,89 @@ The identity path is `community.id → nearify_identity_map.community_id ↔ nea
 - **Session isolation.** The portal bridge checks frame and origin and passes session credentials to Innovation Engine. Review that boundary separately. Do not extend credential forwarding to Nearify.
 - **Privacy.** Exclude contacts, notes, encounters, attendance, relationship signals, private messages and credentials from discussion metadata, previews, URLs, logs, analytics and notifications. A discussion contribution must never imply attendance or a relationship. Existing consent does not authorize publication.
 - **Moderation.** CharlestonHacks should assign report reviewers, define rate limits, retention and appeals, and decide whether to hide or delete content. Preserve current administrator controls during transition.
+
+## Phase 0 review · 13 December 2026
+
+**Disposition — hold rollout.** The [cross-workstream review](https://github.com/deckerd451/innovation-engine/pull/542#issuecomment-7676920740) supports a canonical link after Phase 0/1. Treat audience, channel enforcement, delivery and independent identity proof as gates for expanded access or any new permission based on a link. A plain link must preserve existing access, use ordinary community sign-in and pass the applicable audience, isolation and delivery tests. It needs no Nearify identity or session. No schema change is proposed for this stage.
+
+### Verified findings
+
+**Audience and history.** The October 27 SQL and [site wording](https://github.com/Charlestonhacks/charlestonhacks.github.io/blob/277e1c24/bbs.html#L149-L153) support historical public visibility. The [November 15 privacy migration](https://github.com/deckerd451/innovation-engine/blob/6726ba9b/supabase/sql/migrations/20261115d_privacy_presence_bbs.sql#L1-L27) deliberately changed reads to signed-in users because chat includes real names. Its assumption that only the dashboard reads chat misses the standalone site. Live policy matches the later migration. An anonymous table grant alone cannot satisfy row security. Signed-in reads do not check profile or disabled status. Neither source establishes what each author expected or consented to.
+
+Read-only aggregate snapshot of the connected project, with no message bodies or identity values returned:
+
+| Inventory | Count |
+| --- | ---: |
+| Messages | 147 |
+| With channel / reply / missing timestamp | 0 / 0 / 0 |
+| Missing auth user ID | 141 |
+| Channels / associated with projects / archived | 14 / 11 / 0 |
+
+A missing ID does not establish guest authorship. The user foreign key can also become null on account deletion. Preserve stored attribution without guessing identities. These counts are a point-in-time baseline, not a backup.
+
+**Channel enforcement.** Both tables have row security enabled. Live policies, grants and foreign keys establish the following boundaries.
+
+| Path | Verified behavior |
+| --- | --- |
+| Channel metadata | Public type is readable. DM checks either auth participant. Project policy compares membership user ID with auth UID, but the membership foreign key targets community profile ID. Authenticated channel creation has an unconditional policy check, subject to table constraints. No channel update/delete policy observed. |
+| Message history, older pages and catch-up | Authenticated SELECT is unconditional. The client has no channel predicate. The channel foreign key provides referential integrity only. No channel-associated message was counted. |
+| Writes and moderation | Insert grants exclude channel and reply IDs. Profile and text checks apply to general posts. Admin deletion has no channel scope. Foreign keys cascade channel deletion to messages and parent deletion to replies. Project deletion can cascade to its channel. |
+| Subscriptions | The client requests table-wide INSERT and DELETE. No message publication membership was returned by pg_publication_tables. No live channel isolation or delivery guarantee was established. |
+
+**Delivery.** The [initial load and subscription](https://github.com/Charlestonhacks/charlestonhacks.github.io/blob/277e1c24/assets/js/bbs.js#L298-L343) run in sequence. Initial subscription does not automatically reconcile the intervening gap. A successful [sender response](https://github.com/Charlestonhacks/charlestonhacks.github.io/blob/277e1c24/assets/js/bbs.js#L499-L519) renders locally. Seeing one's own post or a subscribed indicator cannot confirm delivery to another client. Re-subscription after error, timeout or closure triggers catch-up. Returning to a visible tab does so only when status is not live. Presence timers do not poll messages.
+
+**Local test evidence.** Node 24 ran the unchanged date, insert, receive, removal and [history functions](https://github.com/Charlestonhacks/charlestonhacks.github.io/blob/277e1c24/assets/js/bbs.js#L1227-L1283) from 277e1c24 against synthetic rows. The in-memory query double applied ordering, bounds and limits. Rendering was stubbed using Zork mode. Each gap test seeded one cached row and added distinct later timestamps before one catch-up call. No network or live mutation was involved.
+
+| Fixture | Measured result | Assessment |
+| --- | --- | --- |
+| Gaps of 1, 149, 150 and 301 | Recovered 1, 149, 149 and 149 respectively | Inclusive cursor consumes one of 150 slots. No drain loop. |
+| 151 rows at the same timestamp, initial plus older page | 150 loaded | Strict older-than cursor skips the tie. |
+| Same insert delivered twice | One cached row | ID deduplication passed. |
+| Cached row removed from fixture while offline | One stale row after catch-up, zero after explicit delete handler | Missing deletes are not reconciled. |
+
+**Nearify ownership.** The [iOS bridge](https://github.com/deckerd451/nearify-ios/blob/318d3fad/Beacon/Services/InnovationEngineBridgeService.swift#L141-L169) submits a profile UUID under the separate community session. [Innovation Engine web](https://github.com/deckerd451/innovation-engine/blob/6726ba9b/assets/js/nearify-link.js#L1-L17) handles status and unlink. The live authenticated security-definer link function takes one text parameter, derives the community profile from auth, checks the supplied value and existing mapping, and records the link and authorization. The only observed custom map trigger cleans up after unlink. No direct authenticated map insert/update grant was observed. No independent verification of a Nearify-issued identity assertion was found in this path. The separate Nearify backend remains outside this review. Uniqueness and device-side consistency do not prove control of both accounts. Preserve [#541](https://github.com/deckerd451/innovation-engine/pull/541) Discover signals and [iOS #824](https://github.com/deckerd451/nearify-ios/pull/824) sync exclusively within their existing consent boundaries.
+
+**Legacy entry points.** Static scan of Innovation Engine 6726ba9b found these paths. Runtime use remains unconfirmed.
+
+- [index.html](https://github.com/deckerd451/innovation-engine/blob/6726ba9b/index.html#L664) mounts bbs-modal and loads dashboard-actions and dashboardPane at lines 875 and 1008.
+- [Dashboard actions](https://github.com/deckerd451/innovation-engine/blob/6726ba9b/assets/js/dashboard-actions.js#L83-L90) bind an optional btn-bbs. The optional btn-view-controls handler at line 208 opens a panel containing a [Community Chat action](https://github.com/deckerd451/innovation-engine/blob/6726ba9b/assets/js/dashboard-actions.js#L423-L428). Neither button ID was found in the scanned static markup.
+- [Dashboard pane](https://github.com/deckerd451/innovation-engine/blob/6726ba9b/assets/js/dashboardPane.js#L3824-L3835) exposes window.initBBS at line 458, imports the older module and falls back to fab-bbs-trigger. No matching static trigger was found. The [legacy writer](https://github.com/deckerd451/innovation-engine/blob/6726ba9b/assets/js/bbs.js#L108-L116) echoes before confirmation and omits the required UID. Database configuration constants alone are not navigation.
+
+### Security concerns and prioritized proposed remedies
+
+| Priority | Risk and proposed owner action |
+| --- | --- |
+| P0 · before wider exposure | CharlestonHacks should preserve signed-in visibility pending a decision, reconcile public labels and verify that sign-out, account switching and session expiry clear previously rendered history. The inspected auth callback refreshes identity and decorations without an explicit history reset. |
+| P0 · before channel use | Database maintainers should resolve community versus auth ID semantics, define who creates channels, and enforce the same audience for messages, replies, previews, moderation and events. Review cascade retention before associating any history. Keep private messaging separate. |
+| P0 · before identity-dependent access | Nearify and community maintainers should verify fresh server-issued proof bound to both accounts and the intended operation, with expiry, replay protection, atomic conflict checks and revocation. Existing mappings confer no new BBS rights. |
+| P0 · before promoting links | BBS maintainers should verify authorized delivery in staging before considering publication changes. Reconcile initial subscription and reconnect, drain pages using stable timestamp and ID ordering, and refresh cached ranges for removals. Do not enable a broader feed as a shortcut. |
+| P1 · before client release | Trace deployed dashboard and portal controls, redirect confirmed legacy paths only after approval, and retain independent rollback. Verify restore, moderation coverage, delivery targets and capacity using existing resources. |
+
+### Acceptance matrix for owner review
+
+All staging cases below are pending. Use isolated synthetic fixtures and two independent clients. Record revision, role, expected and observed IDs, timing, result and reviewer without private payloads. Do not run write scenarios against production.
+
+| ID | Scenario | Release criterion |
+| --- | --- | --- |
+| A1 | Guest, profileless, disabled, active and admin read history on standalone and portal | Anonymous sees no history under current contract. Signed-in roles match approved matrix. Labels agree. Sign-out, expiry and switching clear stale content. |
+| A2 | Active and disabled posting, wrong attribution, blank and 1/500/501-character posts, moderator removal | Only active correctly attributed posts of trimmed length 1–500 persist. Only approved admins remove. |
+| C1 | Project member with distinct auth/profile IDs, outsider, removed member and DM participants | Metadata, history, search, previews and realtime payloads obey identical audience rules after membership changes. |
+| C2 | Channel creation, cross-channel replies, archived writes and parent/project removal | Unauthorized operations denied. No cross-audience reference or unapproved historical loss. General history remains intact. |
+| R1 | Two clients, confirmed send, initial-load race, duplicate echo and admin deletion | Authorized peer receives each ID once within agreed time and converges after deletion. No unauthorized event metadata. |
+| R2 | Disconnect for 1, 149, 150 and 301 inserts, tied timestamps, hidden tab and missed delete | After one recovery cycle both clients match the authorized snapshot exactly, including older pages and removals. |
+| I1 | Both accounts proven, mismatched account, expired or reused proof and concurrent link attempts | Only fresh matching proof succeeds once. Conflict leaves prior mapping and consent intact. |
+| I2 | Offline identity, switch, unlink and relink | No stale privilege or implicit consent. Community-only access survives. No private signals, credentials or contacts in links, telemetry or public content. |
+| L1 | Desktop/mobile dashboard, portal, Nearify web and iOS navigation, cancelled login and rollback | One canonical destination, no duplicate write, no sign-in loop. Disabling links restores existing behavior. |
+| H1 | Restore isolated snapshot and compare before/after | IDs, timestamps, attribution including nulls and content integrity match. Moderation and Zork still work. |
+
+### Decisions requiring owner approval
+
+1. Confirm signed-in history versus active profiles only, including disabled accounts. Decide future visibility separately. No retroactive publication.
+2. Assign moderation, retention, channel creation and deletion authority. Decide whether restricted discussions are needed at all.
+3. Approve the identity proof contract and treatment of existing links before any permission depends on them.
+4. Designate an isolated test environment, release reviewers, delivery targets and rollback owner. Approve any subsequent implementation separately.
+
+**Still open.** Deployment parity, live peer delivery, runtime authorization, backups and restore, capacity and owner sign-off remain unverified. Keep this PR in draft. No change to grants, publication, application code or production data is part of this review.
 
 ## Integration options and recommended design
 
