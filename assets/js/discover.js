@@ -292,6 +292,7 @@
         else if (aiStrong) why.push(`Describes “${aiText[0]}” and “${aiText[1]}”`);
         else if (aboutHits.length) why.push(`About ${theme(reflection.themes[0])?.label.toLowerCase() || 'this'}`);
       }
+      if (data.nearifyRelated?.has(String(project.creator_id))) why.push('You have a Nearify relationship with the project creator');
       return { kind: 'project', id: `project:${project.id}`, entityId: project.id, title: project.title, why, role: data.membership.get(String(project.id)) || null,
         usesSkills: skillHits.length > 0, strength: skillHits.length * 3 + needHits.length * 2 + aboutHits.length + aiNeeds.length * 4 + aiTitle.length * 3 + (aiText.length >= 2 ? aiText.length : 0) + (data.nearifyRelated?.has(String(project.creator_id)) ? 1 : 0) };
     }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
@@ -310,6 +311,7 @@
       const aiStrong = aiTitle.length > 0 || aiText.length >= 2;
       if (!hits.length && !aiStrong) return null;
       const why = hits.length ? [`Mentions “${hits[0]}”`] : aiTitle.length ? [`It’s about “${aiTitle[0]}”`] : [`Describes “${aiText[0]}” and “${aiText[1]}”`];
+      if (data.nearifyRelated?.has(String(opportunity.posted_by))) why.push('You have a Nearify relationship with the person who posted this');
       return { kind: 'opportunity', id: `opportunity:${opportunity.id}`, entityId: opportunity.id, title: opportunity.title,
         why, until: opportunity.application_deadline || null, interested: data.interested.has(String(opportunity.id)), strength: hits.length + aiTitle.length * 3 + (aiStrong ? aiText.length : 0) + (data.nearifyRelated?.has(String(opportunity.posted_by)) ? 1 : 0) };
     }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
@@ -337,7 +339,7 @@
       if (!hits.length) continue;
       seen.add(identity);
       out.push({ kind: 'person', id: `person:${person.id}`, entityId: person.id, title: connected ? String(person.name || 'Community member').trim() : limitedName(person.name),
-        connected, why: [`Lists “${hits[0]}” as a skill`, connected ? 'You’re connected' : ''].filter(Boolean), strength: hits.length * 3 + (connected ? 1 : 0) + (data.nearifyRelated?.has(String(person.id)) ? 1 : 0),
+        connected, why: [`Lists “${hits[0]}” as a skill`, connected ? 'You’re connected' : '', data.nearifyRelated?.has(String(person.id)) ? 'You have an existing relationship through Nearify' : ''].filter(Boolean), strength: hits.length * 3 + (connected ? 1 : 0) + (data.nearifyRelated?.has(String(person.id)) ? 1 : 0),
         reachable: person.user_id != null && String(person.user_id) !== '' });
     }
     // Members who have signed in (and can answer) first; nothing about it is shown.
@@ -1247,7 +1249,7 @@
     return '';
   }
 
-  const EVIDENCE_ORDER = { participation: 0, endorsed: 1, declared: 2, organization: 3, topic: 4, connected: 5 };
+  const EVIDENCE_ORDER = { participation: 0, endorsed: 1, declared: 2, organization: 3, topic: 4, connected: 5, nearify: 6 };
   function personHTML(member, index) {
     const evidence = member.evidence.slice().sort((a, b) => EVIDENCE_ORDER[a.kind] - EVIDENCE_ORDER[b.kind]);
     const state = session.data?.requested?.get(member.id);
