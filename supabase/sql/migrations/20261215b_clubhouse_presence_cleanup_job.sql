@@ -8,7 +8,8 @@
 -- (shared_preload_libraries includes pg_cron; the extension is available but
 -- not installed, verified read-only 14 Dec 2026). Installing it is the only
 -- project-level change here: no other job, setting or extension is touched.
--- The statements follow Supabase's documented installation.
+-- Installation follows Supabase's documentation (create extension pg_cron with
+-- schema pg_catalog).
 --
 -- The job is a backstop, not a correctness requirement: expired rows are
 -- never listed, never count toward caps, and every sync removes them. If the
@@ -33,9 +34,17 @@ BEGIN
 END
 $guard$;
 
-CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;
-GRANT USAGE ON SCHEMA cron TO postgres;
-GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA cron TO postgres;
+-- Install only when missing. On Supabase, creating pg_cron runs the platform's
+-- after-create script, which already grants the cron schema to postgres;
+-- re-running that script (CREATE EXTENSION IF NOT EXISTS on an installed
+-- extension) fails with "dependent privileges exist", so it is skipped.
+DO $install$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
+    CREATE EXTENSION pg_cron WITH SCHEMA pg_catalog;
+  END IF;
+END
+$install$;
 
 SELECT cron.schedule(
   'clubhouse-presence-cleanup',
