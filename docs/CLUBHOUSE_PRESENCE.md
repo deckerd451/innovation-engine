@@ -1,8 +1,21 @@
 # Clubhouse presence registry
 
-**Status: release candidate, feature scope frozen (14 Dec 2026), not applied.** The migrations are `supabase/sql/migrations/20261215_clubhouse_presence_registry.sql` and `20261215b_clubhouse_presence_cleanup_job.sql`, each with a rollback. They may be applied by hand only after the owner approves the migration. This is a sensitive release under `docs/AI_ORCHESTRATION.md`.
+**Status (2026-12-14): applied to production and released.** The owner approved release commits innovation-engine `790ad36` and charlestonhacks.github.io `52a1d5f`. The release ran in runbook order:
 
-The browser side, wired into the Clubhouse but not deployed, is in charlestonhacks.github.io#581. Until these functions exist, its control removes itself after one attempt and the game behaves as before.
+1. **Pre-check.** All 10 rows passed.
+2. **Migrations applied** to project `mqbsjlgnsirqsmfnreqd` and recorded in its migration history: `20261215_clubhouse_presence_registry` (23:11 UTC), then `20261215b_clubhouse_presence_cleanup_job` (23:12 UTC).
+3. **Verification.** All 9 rows passed. All five function bodies match the files at `790ad36` (md5 of each body). The cleanup job command matches. pg_cron 1.6.4 is in `pg_catalog`, and `clubhouse-presence-cleanup` is the only job; its first run succeeded.
+4. **Pause and resume** were exercised in production. The monitor reported `PAUSED`, then the switch was set back to `enabled`.
+5. **Site deployed.** charlestonhacks.github.io#581 was squash-merged as `4c783a5` and deployed by Pages.
+6. **Release smoke test** (stage `released`) passed. A signed-out browser check confirmed the visitor view and gameplay are unchanged.
+
+One transport correction during the release: the migration tool turned most of the `\uXXXX` escapes in `private.clubhouse_presence_named(text)` into literal characters (an equivalent character class). The function was immediately re-created with the exact reviewed text, built server-side with `chr(92)`, and now matches the file byte for byte (body md5 `47ea3405bc80d4a4e601ca06c08c657d`). Its grants were unchanged.
+
+The Supabase security advisor lists the intended findings only:
+- RLS without policies on the two private tables;
+- the two `SECURITY DEFINER` functions executable by `authenticated`.
+
+Known limitation: the monitor's "sync calls" line counts any statement mentioning `clubhouse_presence_sync`, including operator catalog queries. Treat it as approximate until it is filtered.
 
 ## What members get
 
