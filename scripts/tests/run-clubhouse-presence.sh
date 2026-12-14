@@ -52,9 +52,9 @@ cp_fresh ie_presence
 "${PSQL[@]}" -d ie_presence -f "$CP_M" >/dev/null 2>&1 || cp_fail "migration did not apply"
 "${PSQL[@]}" -d ie_presence -f "$CP_M" >/dev/null 2>&1 || cp_fail "migration did not re-apply"
 [ "$(cp_catalog ie_presence)" = "$before" ] || cp_fail "migration changed an existing object, grant, policy or publication"
-[ "$(cp_added ie_presence)" = "8" ] || cp_fail "expected the table, its key, 2 indexes and 4 functions; got $(cp_added ie_presence) objects"
+[ "$(cp_added ie_presence)" = "9" ] || cp_fail "expected the table, its key, 2 indexes and 5 functions; got $(cp_added ie_presence) objects"
 out="$("${PSQL[@]}" -d ie_presence -f "$ROOT/scripts/tests/clubhouse-presence-db.sql" 2>&1)" || { echo "$out" | grep -E 'FAIL|ERROR' | head -5; cp_fail "presence suite"; }
-echo "$out" | grep -o 'response bytes at 200 visible: [0-9]*' | sed 's/^/   /'
+echo "$out" | grep -o 'response bytes, [^:]*: [0-9]*' | sed 's/^/   /'
 
 # Parallel first syncs from one member never exceed five tabs.
 cp_fresh ie_presence_race
@@ -93,10 +93,10 @@ case "$restored" in *Ada*) cp_fail "a restored, expired row was listed" ;; esac
 # Rollback removes everything and restores the catalog exactly; reapply works.
 cp_fresh ie_presence_rb
 "${PSQL[@]}" -d ie_presence_rb -f "$CP_M" >/dev/null 2>&1 || cp_fail "migration did not apply"
-"${PSQL[@]}" -d ie_presence_rb -c "INSERT INTO private.clubhouse_presence VALUES (gen_random_uuid(), 'c0000000-0000-4000-8000-000000000001', 'lobby', now(), now() + interval '90 seconds')" >/dev/null
+"${PSQL[@]}" -d ie_presence_rb -c "INSERT INTO private.clubhouse_presence (session_id, community_id, room, expires_at) VALUES (gen_random_uuid(), 'c0000000-0000-4000-8000-000000000001', 'lobby', now() + interval '90 seconds')" >/dev/null
 "${PSQL[@]}" -d ie_presence_rb -f "$CP_R" >/dev/null 2>&1 || cp_fail "rollback did not apply"
 "${PSQL[@]}" -d ie_presence_rb -f "$CP_R" >/dev/null 2>&1 || cp_fail "rollback did not re-apply"
 [ "$(cp_added ie_presence_rb)" = "0" ] || cp_fail "rollback left objects"
 [ "$(cp_catalog ie_presence_rb)" = "$before" ] || cp_fail "rollback changed the catalog"
 "${PSQL[@]}" -d ie_presence_rb -f "$CP_M" >/dev/null 2>&1 || cp_fail "migration did not apply after rollback"
-echo "   ok (fails before; production helper; catalog unchanged; unlogged, no names or history, no publication; members only, invisible see nothing; hidden, incomplete, blank and disabled refused; no impersonation by session id; one request with unchanged tags; writes skipped inside 30 s; 90 s lease; multi-tab newest room; 5-tab cap also in parallel; 200-tab cap; expiry without the cleanup job; cleanup function; disabled, hidden, renamed and deleted members; sign-out and account switching; dump exclusion and expired restore; rollback exact and reapply)"
+echo "   ok (fails before; production helper; catalog unchanged; unlogged, no names or history, no publication; members only, invisible see nothing; hidden, incomplete, blank and disabled refused; no impersonation by session id; one request with unchanged tags; names only in the caller's room, counts elsewhere; writes skipped inside 30 s; 90 s lease; one member once across tabs, in the room entered last; 5-tab cap also in parallel; 50-tab capacity, refused see nothing; expiry without the cleanup job; cleanup function; disabled, hidden, renamed and deleted members; sign-out and account switching; dump exclusion and expired restore; rollback exact and reapply)"

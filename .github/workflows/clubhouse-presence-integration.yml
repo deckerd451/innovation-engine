@@ -17,12 +17,15 @@ on:
       - '.github/workflows/clubhouse-presence-integration.yml'
   workflow_dispatch:
     inputs:
-      load_sizes:
-        description: Visitors per load step
-        default: '10,25,50,100'
+      load_scenarios:
+        description: Scenario ids (spread-10, spread-25, spread-50, same-room-50, over-capacity-100, adaptive), comma-separated, or all
+        default: 'all'
       load_seconds:
-        description: Seconds per load step
+        description: Seconds per load scenario
         default: '120'
+      adaptive_seconds:
+        description: Seconds per adaptive-refresh policy
+        default: '300'
 
 permissions:
   contents: read
@@ -35,7 +38,7 @@ jobs:
   supabase-stack:
     name: clubhouse-presence (local Supabase stack)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     env:
       SUPABASE_CLI: supabase@3.6.0
       SUPABASE_TELEMETRY_DISABLED: '1'
@@ -61,8 +64,9 @@ jobs:
 
       - name: Integration checks and load measurements
         env:
-          LOAD_SIZES: ${{ inputs.load_sizes || '10,25,50,100' }}
+          LOAD_SCENARIOS: ${{ inputs.load_scenarios || 'all' }}
           LOAD_SECONDS: ${{ inputs.load_seconds || '120' }}
+          ADAPTIVE_SECONDS: ${{ inputs.adaptive_seconds || '300' }}
           REPORT: ${{ runner.temp }}/clubhouse-presence-report.json
         run: |
           # Local, throwaway keys only; never echoed.

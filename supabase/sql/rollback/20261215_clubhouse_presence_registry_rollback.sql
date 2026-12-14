@@ -15,5 +15,6 @@ DROP FUNCTION IF EXISTS public.clubhouse_presence_sync(uuid, text, text);
 DROP FUNCTION IF EXISTS public.clubhouse_presence_leave(uuid);
 DROP FUNCTION IF EXISTS private.clubhouse_presence_cleanup();
 DROP FUNCTION IF EXISTS private.clubhouse_presence_member();
+DROP FUNCTION IF EXISTS private.clubhouse_presence_named(text);
 DROP TABLE IF EXISTS private.clubhouse_presence;
 COMMIT;

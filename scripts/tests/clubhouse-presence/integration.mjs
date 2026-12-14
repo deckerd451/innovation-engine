@@ -6,8 +6,9 @@
 // only; it refuses any address that is not this machine.
 //
 //   API_URL, ANON_KEY, SERVICE_ROLE_KEY, DB_URL   from `supabase status -o env`
-//   LOAD_SIZES=10,25,50,100   visitors per load step (0 or empty to skip)
-//   LOAD_SECONDS=120          length of each load step
+//   LOAD_SCENARIOS=all        comma list of scenario ids (see SCENARIOS), or none
+//   LOAD_SECONDS=120          length of each load scenario
+//   ADAPTIVE_SECONDS=300      length of each adaptive-refresh study run
 //   REPORT=path.json          where to write measurements
 //
 // No dependencies beyond Node 22+ and psql on PATH.
@@ -27,12 +28,36 @@ for (const u of [API, DB]) {
   const host = new URL(u.replace(/^postgres(ql)?:/, 'http:')).hostname;
   if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host)) throw new Error(`refusing non-local address ${host}`);
 }
-const LOAD_SIZES = (process.env.LOAD_SIZES ?? '10,25,50,100').split(',').map(Number).filter((n) => n > 0);
 const LOAD_SECONDS = Number(process.env.LOAD_SECONDS || 120);
+const ADAPTIVE_SECONDS = Number(process.env.ADAPTIVE_SECONDS || 300);
+// Load scenarios. "spread": everyone starts in a different room and ~3% of
+// syncs move to a random room. "same": everyone in the lobby, ~3% of syncs
+// step out to the lounge and back (the worst case: every change resends
+// every name). Over capacity: the first 50 are visible, the rest are refused
+// and, like the browser, keep playing without polling.
+const SCENARIOS = [
+  { id: 'spread-10', n: 10, rooms: 'spread', churn: 0.03 },
+  { id: 'spread-25', n: 25, rooms: 'spread', churn: 0.03 },
+  { id: 'spread-50', n: 50, rooms: 'spread', churn: 0.03 },
+  { id: 'same-room-50', n: 50, rooms: 'same', churn: 0.03 },
+  { id: 'over-capacity-100', n: 100, rooms: 'spread', churn: 0.03 },
+];
+// Adaptive refresh study: 14 visitors over 7 rooms (a quiet evening), ~1%
+// room changes, and probe members arriving in an occupied room every 15 s and
+// staying 40 s. Measures how late the people already in the room notice.
+// The browser keeps a fixed 10 s refresh; this only informs a later decision.
+const POLICIES = {
+  fixed: () => 10_000,
+  'quiet-backoff': (v) => (v.unchangedStreak >= 6 ? 30_000 : v.unchangedStreak >= 3 ? 20_000 : 10_000),
+  'alone-slower': (v) => (v.people.length <= 1 ? 30_000 : 10_000),
+  combined: (v) => Math.max(POLICIES['quiet-backoff'](v), POLICIES['alone-slower'](v)),
+};
+const SELECTED = (process.env.LOAD_SCENARIOS || 'all').split(',').map((x) => x.trim()).filter(Boolean);
+const wants = (id) => SELECTED.includes('all') || SELECTED.includes(id);
 const REPORT = process.env.REPORT || 'clubhouse-presence-report.json';
 const ROOMS = ['porch', 'lobby', 'lounge', 'workshop', 'sandbox', 'roof', 'cellar'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const report = { started: new Date().toISOString(), checks: [], timings: {}, load: [] };
+const report = { started: new Date().toISOString(), checks: [], timings: {}, load: [], adaptive: [] };
 
 function psql(sql) {
   return execFileSync('psql', [DB, '-X', '-At', '-q', '-v', 'ON_ERROR_STOP=1', '-c', sql], { encoding: 'utf8' }).trim();
@@ -60,7 +85,8 @@ async function http(method, url, { headers = {}, body } = {}) {
 const auth = (token) => ({ apikey: ANON, authorization: `Bearer ${token || ANON}` });
 const rpc = (token, fn, args) => http('POST', `${API}/rest/v1/rpc/${fn}`, { headers: auth(token), body: args });
 const sync = (token, session, room, known = null) => rpc(token, 'clubhouse_presence_sync', { p_session: session, p_room: room, p_known: known });
-const names = (r) => (r.json && Array.isArray(r.json.people) ? r.json.people.map((p) => p[0]).sort() : []);
+const names = (r) => (r.json && Array.isArray(r.json.people) ? [...r.json.people].sort() : []);
+const counts = (r) => (r.json && r.json.counts) || {};
 
 async function member(label, { completed = true } = {}) {
   const email = `presence-${label}-${randomUUID().slice(0, 8)}@example.test`;
@@ -123,7 +149,12 @@ async function main() {
   const listFn = await rpc(B.token, 'clubhouse_presence_list', {});
   check(listFn.status >= 400, 'no list endpoint for invisible members', listFn.status);
   const b1 = await sync(B.token, sB, 'roof');
-  check(names(b1).join() === [A.name, B.name].sort().join(), 'B opts in and sees A', b1.text);
+  check(names(b1).join() === B.name && counts(b1).lounge === 1 && counts(b1).roof === 1, 'B on the roof sees A only as a lounge count', b1.text);
+  check(!b1.text.includes(A.name), 'A\'s name is nowhere in B\'s response');
+  const bIn = await sync(B.token, sB, 'lounge', b1.json.tag);
+  check(names(bIn).join() === [A.name, B.name].sort().join() && bIn.json.people[0] === B.name, 'B walks into the lounge and sees A by name, himself first', bIn.text);
+  const aSees = await sync(A.token, sA, 'lounge');
+  check(names(aSees).includes(B.name), 'A sees B arrive');
   const extra = await rpc(B.token, 'clubhouse_presence_sync', { p_session: sB, p_room: 'roof', p_name: 'Mallory' });
   check(extra.status >= 400, 'a client-supplied name is not accepted', extra.status);
 
@@ -139,15 +170,16 @@ async function main() {
   // 5. Multiple tabs.
   const sA2 = randomUUID();
   const tab2 = await sync(A.token, sA2, 'workshop');
-  check(names(tab2).filter((n) => n === A.name).length === 1, 'two tabs, listed once');
-  check(tab2.json.people[0][0] === A.name && tab2.json.people[0][1] === 'workshop', 'caller first, newest tab\'s room shown');
+  check(tab2.json.room === 'workshop' && tab2.json.people[0] === A.name && Object.values(counts(tab2)).reduce((a, b) => a + b, 0) === 2, 'second tab: A shown once, in the room entered last');
+  const tab1 = await sync(A.token, sA, 'lounge');
+  check(tab1.json.room === 'workshop' && !names(tab1).includes(B.name), 'the older lounge tab gets only the workshop\'s names (where A is shown)', tab1.text);
 
   // 6. Revocation is immediate: disable A, B's very next sync no longer lists A.
   psql(`UPDATE public.community SET is_disabled = true WHERE id = '${A.cid}'`);
   const t0 = Date.now();
-  const b2 = await sync(B.token, sB, 'roof');
+  const b2 = await sync(B.token, sB, 'workshop');
   report.timings.revocationMs = Date.now() - t0;
-  check(!names(b2).includes(A.name), 'disabled member disappears on the next sync', b2.text);
+  check(!names(b2).includes(A.name) && counts(b2).workshop === 1 && !counts(b2).lounge, 'disabled member disappears on the next sync, from names and counts', b2.text);
   const aRevoked = await sync(A.token, sA, 'lounge');
   check(aRevoked.status === 403 || aRevoked.status === 401, 'disabled member\'s own sync is refused (no token refresh needed)', aRevoked.status);
   const aLeave = await rpc(A.token, 'clubhouse_presence_leave', { p_session: null });
@@ -168,7 +200,7 @@ async function main() {
   check(out.status < 300, 'Auth logout succeeds', out.status);
   // Recorded, not asserted: either outcome is safe because the token can only act as C.
   if (cAfter.status === 200) {
-    check(cAfter.json.people[0][0] === C.name, 'after logout the old access token still works until it expires, as its own member only');
+    check(cAfter.json.people[0] === C.name, 'after logout the old access token still works until it expires, as its own member only');
   } else {
     check(cAfter.status >= 400, 'after logout the old access token is refused', cAfter.status);
   }
@@ -185,7 +217,7 @@ async function main() {
   while (Date.now() - tLease < 130_000) {
     await sleep(5_000);
     const r = await sync(B.token, sB, 'roof');
-    if (!names(r).includes(A.name)) { goneAfter = (Date.now() - tLease) / 1000; break; }
+    if (!counts(r).lobby) { goneAfter = (Date.now() - tLease) / 1000; break; }
   }
   report.timings.leaseLapseSeconds = goneAfter;
   check(goneAfter !== null && goneAfter >= 85 && goneAfter <= 100, 'A stops appearing ~90 s after its last sync', goneAfter);
@@ -206,7 +238,7 @@ async function main() {
 
   // 9. Cleanup-job failure: presence stays correct and bounded.
   psql(`SELECT cron.alter_job((SELECT jobid FROM cron.job WHERE jobname = 'clubhouse-presence-cleanup'), command := 'SELECT private.clubhouse_presence_cleanup_missing()')`);
-  psql(`INSERT INTO private.clubhouse_presence VALUES ('${randomUUID()}', '${C.cid}', 'roof', now() - interval '3 minutes', now() - interval '90 seconds')`);
+  psql(`INSERT INTO private.clubhouse_presence (session_id, community_id, room, entered_at, seen_at, expires_at) VALUES ('${randomUUID()}', '${C.cid}', 'roof', now() - interval '3 minutes', now() - interval '3 minutes', now() - interval '90 seconds')`);
   let failedRun = false; const fStart = Date.now();
   while (Date.now() - fStart < 75_000 && !failedRun) {
     await sleep(5_000);
@@ -215,7 +247,7 @@ async function main() {
   check(failedRun, 'a failing job shows as failed in the monitoring query');
   check(psql('SELECT count(*) FROM private.clubhouse_presence WHERE expires_at <= now()') !== '0', 'with the job failing, expired rows remain in the table');
   const duringFailure = await sync(B.token, randomUUID(), 'roof');
-  check(duringFailure.status === 200 && !names(duringFailure).includes(C.name), 'with the job failing, expired members are never listed');
+  check(duringFailure.status === 200 && !names(duringFailure).includes(C.name) && counts(duringFailure).roof === 1, 'with the job failing, expired members are never named or counted', duringFailure.text);
   check(psql('SELECT count(*) FROM private.clubhouse_presence WHERE expires_at <= now()') === '0', 'with the job failing, the next sync removes expired rows');
   psql(`SELECT cron.alter_job((SELECT jobid FROM cron.job WHERE jobname = 'clubhouse-presence-cleanup'), active := false)`);
   psqlFile('supabase/sql/migrations/20261215b_clubhouse_presence_cleanup_job.sql');
@@ -225,12 +257,19 @@ async function main() {
   check(psql(`SELECT coalesce(sum(n_tup_ins), -1) FROM pg_stat_all_tables WHERE schemaname = 'realtime' AND relname LIKE 'messages%'`) === realtimeBefore, 'no Realtime messages written');
   check(psql(`SELECT coalesce(string_agg(pubname || ':' || schemaname || '.' || tablename, ',' ORDER BY 1), '') FROM pg_publication_tables`) === pubBefore, 'publications unchanged');
 
-  // 11. Load: N visitors, each syncing every 10 s, a few room changes.
+  // 11. Load scenarios, then the adaptive-refresh study.
   psql('TRUNCATE private.clubhouse_presence');
   const pool = [];
-  for (const n of LOAD_SIZES) {
-    while (pool.length < n) pool.push(await member(`load${pool.length + 1}`));
-    report.load.push(await load(pool.slice(0, n)));
+  const need = async (n) => { while (pool.length < n) pool.push(await member(`load${pool.length + 1}`)); return pool.slice(0, n); };
+  for (const sc of SCENARIOS.filter((x) => wants(x.id))) {
+    try { report.load.push(await load(sc, await need(sc.n))); } catch (e) { check(false, `${sc.id} ran`, e.stack || e); }
+    psql('TRUNCATE private.clubhouse_presence');
+  }
+  const probes = [];
+  for (const policy of Object.keys(POLICIES).filter((p) => wants(`adaptive-${p}`) || wants('adaptive'))) {
+    const viewers = await need(14);
+    while (probes.length < 6) probes.push(await member(`probe${probes.length + 1}`));
+    try { report.adaptive.push(await load({ id: `adaptive-${policy}`, n: 14, rooms: 'spread', churn: 0.01, policy, seconds: ADAPTIVE_SECONDS, probes }, viewers)); } catch (e) { check(false, `adaptive-${policy} ran`, e.stack || e); }
     psql('TRUNCATE private.clubhouse_presence');
   }
 
@@ -251,40 +290,91 @@ async function main() {
 
 function pct(a, p) { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : 0; }
 
-async function load(visitors) {
+async function load(sc, visitors) {
   const n = visitors.length;
+  const seconds = sc.seconds || LOAD_SECONDS;
+  const interval = POLICIES[sc.policy || 'fixed'];
   const stmtBefore = stmtStats();
   const dbBefore = dbStats();
   const samples = [];
-  const end = Date.now() + LOAD_SECONDS * 1000;
-  await Promise.all(visitors.map(async (v, i) => {
+  const refused = new Set();
+  const t0 = Date.now();
+  const end = t0 + seconds * 1000;
+  const state = visitors.map(() => ({ shown: null, people: [], unchangedStreak: 0 }));
+  const events = [];
+  const onView = (i, r) => {
+    const v = state[i];
+    if (r.json?.unchanged) { v.unchangedStreak += 1; } else if (r.json?.ok) {
+      v.unchangedStreak = 0; v.shown = r.json.room; v.people = r.json.people;
+    }
+    const now = Date.now();
+    for (const ev of events) {
+      if (!ev.eligible.has(i)) continue;
+      if (!ev.seen.has(i) && v.people.includes(ev.name)) ev.seen.set(i, now - ev.arriveAt);
+      if (ev.leaveAt && ev.seen.has(i) && !ev.gone.has(i) && !v.people.includes(ev.name)) ev.gone.set(i, now - ev.leaveAt);
+    }
+  };
+  const visitorsDone = Promise.all(visitors.map(async (v, i) => {
     const session = randomUUID();
-    let room = ROOMS[i % ROOMS.length]; let tag = null;
+    let room = sc.rooms === 'same' ? 'lobby' : ROOMS[i % ROOMS.length]; let tag = null;
     await sleep(Math.floor((i / n) * 10_000)); // spread starts across one interval
     while (Date.now() < end) {
-      if (Math.random() < 0.03) room = ROOMS[Math.floor(Math.random() * ROOMS.length)];
+      if (Math.random() < sc.churn) {
+        room = sc.rooms === 'same' ? (room === 'lobby' ? 'lounge' : 'lobby') : ROOMS[Math.floor(Math.random() * ROOMS.length)];
+        state[i].unchangedStreak = 0;
+      }
       const r = await sync(v.token, session, room, tag);
-      samples.push({ ms: r.ms, body: r.bodyBytes, gz: r.text ? gzipSync(r.text).length : 0, headers: r.headerBytes, status: r.status, unchanged: !!r.json?.unchanged });
-      if (r.status === 200) tag = r.json.tag;
-      await sleep(10_000);
+      samples.push({ ms: r.ms, body: r.bodyBytes, gz: r.text ? gzipSync(r.text).length : 0, headers: r.headerBytes, status: r.status, unchanged: !!r.json?.unchanged, full: r.json?.reason === 'clubhouse_full' });
+      if (r.json?.reason === 'clubhouse_full') { refused.add(i); return; } // keeps playing, invisibly, without polling
+      if (r.status === 200) { tag = r.json.tag; onView(i, r); }
+      await sleep(interval(state[i]));
     }
   }));
+  // Probe arrivals (adaptive study only): every 15 s a probe member joins an
+  // occupied room, stays 40 s (syncing every 10 s) and leaves.
+  const visits = [];
+  const visit = async (p) => {
+    const occupied = state.map((v, i) => [v.shown, i]).filter(([r]) => r);
+    if (!occupied.length) return;
+    const room = occupied[Math.floor(Math.random() * occupied.length)][0];
+    const ev = { name: p.name, room, arriveAt: 0, leaveAt: 0, eligible: new Set(occupied.filter(([r]) => r === room).map(([, i]) => i)), seen: new Map(), gone: new Map() };
+    const session = randomUUID();
+    const first = await sync(p.token, session, room);
+    if (!first.json?.ok) return;
+    ev.arriveAt = Date.now(); events.push(ev);
+    let tag = first.json.tag;
+    const stay = Date.now() + 40_000;
+    while (Date.now() < stay) { await sleep(10_000); const r = await sync(p.token, session, room, tag); tag = r.json?.tag || tag; }
+    await rpc(p.token, 'clubhouse_presence_leave', { p_session: session });
+    ev.leaveAt = Date.now();
+  };
+  const probesDone = (async () => {
+    if (!sc.probes) return;
+    await sleep(30_000);
+    let k = 0;
+    while (Date.now() < end - 70_000) { visits.push(visit(sc.probes[k % sc.probes.length])); k += 1; await sleep(15_000); }
+    await Promise.all(visits);
+  })();
+  await Promise.all([visitorsDone, probesDone]);
   const stmt = stmtStats(); const db = dbStats();
-  const seconds = LOAD_SECONDS;
-  const sum = (k) => samples.reduce((a, s) => a + s[k], 0);
+  const ok = samples.filter((x) => !x.full);
+  const sum = (k, a = samples) => a.reduce((t, x) => t + x[k], 0);
   const perHour = (x) => Math.round((x * 3600) / seconds);
   const row = {
+    scenario: sc.id,
     visitors: n,
+    visible: n - refused.size,
+    refusedAtCapacity: refused.size,
     seconds,
     requests: samples.length,
-    errors: samples.filter((s) => s.status !== 200).length,
+    errors: samples.filter((x) => x.status !== 200).length,
     requestsPerHour: perHour(samples.length),
-    unchangedShare: +(samples.filter((s) => s.unchanged).length / Math.max(1, samples.length)).toFixed(3),
-    latencyMsP50: +pct(samples.map((s) => s.ms), 0.5).toFixed(1),
-    latencyMsP95: +pct(samples.map((s) => s.ms), 0.95).toFixed(1),
+    requestsPerVisibleVisitorHour: Math.round(perHour(ok.length) / Math.max(1, n - refused.size)),
+    unchangedShare: +(ok.filter((x) => x.unchanged).length / Math.max(1, ok.length)).toFixed(3),
+    latencyMsP50: +pct(samples.map((x) => x.ms), 0.5).toFixed(1),
+    latencyMsP95: +pct(samples.map((x) => x.ms), 0.95).toFixed(1),
     bodyBytesMean: Math.round(sum('body') / Math.max(1, samples.length)),
-    bodyBytesMax: Math.max(0, ...samples.map((s) => s.body)),
-    fullListBytes: Math.max(0, ...samples.filter((s) => !s.unchanged).map((s) => s.body)),
+    fullResponseBytesMax: Math.max(0, ...ok.filter((x) => !x.unchanged).map((x) => x.body)),
     headerBytesMean: Math.round(sum('headers') / Math.max(1, samples.length)),
     egressMBPerHourUncompressed: +(perHour(sum('body') + sum('headers')) / 1e6).toFixed(2),
     egressMBPerHourGzipBodies: +(perHour(sum('gz') + sum('headers')) / 1e6).toFixed(2),
@@ -295,8 +385,26 @@ async function load(visitors) {
     dbTupleWritesPerSecond: +((db.writes - dbBefore.writes) / seconds).toFixed(1),
     tableBytes: Number(psql(`SELECT pg_total_relation_size('private.clubhouse_presence')`)),
   };
+  if (sc.probes) {
+    const arrive = events.flatMap((e) => [...e.seen.values()]).map((x) => x / 1000);
+    const depart = events.flatMap((e) => [...e.gone.values()]).map((x) => x / 1000);
+    const pairs = events.reduce((t, e) => t + e.eligible.size, 0);
+    Object.assign(row, {
+      policy: sc.policy,
+      probeVisits: events.length,
+      viewerPairs: pairs,
+      arrivalsNoticed: arrive.length,
+      arrivalSecondsP50: +pct(arrive, 0.5).toFixed(1),
+      arrivalSecondsP95: +pct(arrive, 0.95).toFixed(1),
+      arrivalSecondsMax: +Math.max(0, ...arrive).toFixed(1),
+      departureSecondsP50: +pct(depart, 0.5).toFixed(1),
+      departureSecondsP95: +pct(depart, 0.95).toFixed(1),
+    });
+  }
   console.log('load', JSON.stringify(row));
-  check(row.errors === 0, `load ${n}: no errors`, row.errors);
+  check(row.errors === 0, `${sc.id}: no HTTP errors`, row.errors);
+  if (sc.n > 50) check(row.visible === 50 && row.refusedAtCapacity === sc.n - 50 && samples.filter((x) => x.full).length === sc.n - 50, `${sc.id}: exactly 50 visible; each refused visitor made one request and stopped`, `${row.visible}/${row.refusedAtCapacity}`);
+  if (sc.rooms === 'same' && !sc.probes) check(row.fullResponseBytesMax < 2000, `${sc.id}: worst-case response under 2 kB`, row.fullResponseBytesMax);
   return row;
 }
 function stmtStats() {
@@ -314,10 +422,11 @@ function summary() {
   const lines = ['## Clubhouse presence integration', '', `Postgres ${report.postgres}. ${report.checks.filter((c) => c.ok).length}/${report.checks.length} checks passed.`, ''];
   for (const c of report.checks) lines.push(`- ${c.ok ? '✅' : '❌'} ${c.label}${c.ok ? '' : ` (${c.detail})`}`);
   lines.push('', '### Timings', '', '```json', JSON.stringify(report.timings, null, 2), '```');
-  if (report.load.length) {
-    const keys = Object.keys(report.load[0]);
-    lines.push('', '### Load (each visitor syncs every 10 s)', '', `| ${keys.join(' | ')} |`, `| ${keys.map(() => '---').join(' | ')} |`);
-    for (const r of report.load) lines.push(`| ${keys.map((k) => r[k]).join(' | ')} |`);
+  for (const [title, rows] of [['Load (each visible visitor syncs every 10 s)', report.load], ['Adaptive refresh study', report.adaptive]]) {
+    if (!rows.length) continue;
+    const keys = Object.keys(rows[0]);
+    lines.push('', `### ${title}`, '', `| ${keys.join(' | ')} |`, `| ${keys.map(() => '---').join(' | ')} |`);
+    for (const r of rows) lines.push(`| ${keys.map((k) => r[k]).join(' | ')} |`);
   }
   return lines.join('\n');
 }
