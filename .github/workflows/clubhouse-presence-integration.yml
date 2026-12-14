@@ -1,0 +1,83 @@
+name: Clubhouse presence integration
+
+# Runs the Clubhouse presence migrations against a THROWAWAY LOCAL SUPABASE
+# STACK started on the GitHub-hosted runner (Docker), through real Auth,
+# PostgREST and pg_cron, then measures load. Read-only token, no secrets, no
+# connection to any Supabase project; the stack and its keys exist only on the
+# runner for the length of the job. Production migrations are applied by hand.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/sql/migrations/20261215_clubhouse_presence_registry.sql'
+      - 'supabase/sql/migrations/20261215b_clubhouse_presence_cleanup_job.sql'
+      - 'supabase/sql/rollback/20261215_clubhouse_presence_registry_rollback.sql'
+      - 'supabase/sql/rollback/20261215b_clubhouse_presence_cleanup_job_rollback.sql'
+      - 'scripts/tests/clubhouse-presence/**'
+      - '.github/workflows/clubhouse-presence-integration.yml'
+  workflow_dispatch:
+    inputs:
+      load_sizes:
+        description: Visitors per load step
+        default: '10,25,50,100'
+      load_seconds:
+        description: Seconds per load step
+        default: '120'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clubhouse-presence-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  supabase-stack:
+    name: clubhouse-presence (local Supabase stack)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SUPABASE_CLI: supabase@3.6.0
+      SUPABASE_TELEMETRY_DISABLED: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      - name: Start a throwaway local Supabase stack (Postgres 17, Auth, PostgREST, Realtime)
+        run: |
+          mkdir -p "$RUNNER_TEMP/stack" && cd "$RUNNER_TEMP/stack"
+          npm exec --yes --package="$SUPABASE_CLI" -- supabase --version
+          npm exec --yes --package="$SUPABASE_CLI" -- supabase init --force
+          grep -n '^major_version' supabase/config.toml
+          npm exec --yes --package="$SUPABASE_CLI" -- supabase start \
+            --exclude studio,imgproxy,mailpit,storage-api,edge-runtime,logflare,vector,supavisor,postgres-meta
+          psql --version
+
+      - name: Integration checks and load measurements
+        env:
+          LOAD_SIZES: ${{ inputs.load_sizes || '10,25,50,100' }}
+          LOAD_SECONDS: ${{ inputs.load_seconds || '120' }}
+          REPORT: ${{ runner.temp }}/clubhouse-presence-report.json
+        run: |
+          # Local, throwaway keys only; never echoed.
+          (cd "$RUNNER_TEMP/stack" && npm exec --yes --package="$SUPABASE_CLI" -- supabase status -o env) | grep -E '^[A-Z_]+=' > "$RUNNER_TEMP/stack.env"
+          set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          node scripts/tests/clubhouse-presence/integration.mjs
+
+      - name: Keep the measurements
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: clubhouse-presence-report
+          path: ${{ runner.temp }}/clubhouse-presence-report.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Stop the stack
+        if: always()
+        run: cd "$RUNNER_TEMP/stack" && npm exec --yes --package="$SUPABASE_CLI" -- supabase stop --no-backup || true
