@@ -53,8 +53,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/stack" && cd "$RUNNER_TEMP/stack"
           npm exec --yes --package="$SUPABASE_CLI" -- supabase --version
           npm exec --yes --package="$SUPABASE_CLI" -- supabase init --force --workdir "$RUNNER_TEMP/stack"
-          find "$RUNNER_TEMP/stack" -maxdepth 2 -name '*.toml'
-          grep -n '^major_version' "$RUNNER_TEMP/stack/supabase/config.toml"
+          # CLI 3.x writes supabase/config.jsonc; Postgres 17 matches production.
+          grep -n '"major_version": 17' "$RUNNER_TEMP/stack/supabase/config.jsonc"
           npm exec --yes --package="$SUPABASE_CLI" -- supabase start --workdir "$RUNNER_TEMP/stack" \
             --exclude studio,imgproxy,mailpit,storage-api,edge-runtime,logflare,vector,supavisor,postgres-meta
           psql --version
