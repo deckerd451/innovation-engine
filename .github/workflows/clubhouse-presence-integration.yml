@@ -52,9 +52,10 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/stack" && cd "$RUNNER_TEMP/stack"
           npm exec --yes --package="$SUPABASE_CLI" -- supabase --version
-          npm exec --yes --package="$SUPABASE_CLI" -- supabase init --force
-          grep -n '^major_version' supabase/config.toml
-          npm exec --yes --package="$SUPABASE_CLI" -- supabase start \
+          npm exec --yes --package="$SUPABASE_CLI" -- supabase init --force --workdir "$RUNNER_TEMP/stack"
+          find "$RUNNER_TEMP/stack" -maxdepth 2 -name '*.toml'
+          grep -n '^major_version' "$RUNNER_TEMP/stack/supabase/config.toml"
+          npm exec --yes --package="$SUPABASE_CLI" -- supabase start --workdir "$RUNNER_TEMP/stack" \
             --exclude studio,imgproxy,mailpit,storage-api,edge-runtime,logflare,vector,supavisor,postgres-meta
           psql --version
 
@@ -65,7 +66,7 @@ jobs:
           REPORT: ${{ runner.temp }}/clubhouse-presence-report.json
         run: |
           # Local, throwaway keys only; never echoed.
-          (cd "$RUNNER_TEMP/stack" && npm exec --yes --package="$SUPABASE_CLI" -- supabase status -o env) | grep -E '^[A-Z_]+=' > "$RUNNER_TEMP/stack.env"
+          (cd "$RUNNER_TEMP/stack" && npm exec --yes --package="$SUPABASE_CLI" -- supabase status --workdir "$RUNNER_TEMP/stack" -o env) | grep -E '^[A-Z_]+=' > "$RUNNER_TEMP/stack.env"
           set -a; . "$RUNNER_TEMP/stack.env"; set +a
           node scripts/tests/clubhouse-presence/integration.mjs
 
@@ -80,4 +81,4 @@ jobs:
 
       - name: Stop the stack
         if: always()
-        run: cd "$RUNNER_TEMP/stack" && npm exec --yes --package="$SUPABASE_CLI" -- supabase stop --no-backup || true
+        run: cd "$RUNNER_TEMP/stack" && npm exec --yes --package="$SUPABASE_CLI" -- supabase stop --workdir "$RUNNER_TEMP/stack" --no-backup || true
