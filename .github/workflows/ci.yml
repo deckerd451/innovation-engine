@@ -6,7 +6,7 @@ name: CI
 # cluster. Production migrations are applied by hand, never from here.
 on:
   pull_request:
-    branches: [main]
+    branches: [main, test/bbs-phase1c, test/bbs-emergency-pause]
   push:
     branches: [main]
 
