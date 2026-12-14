@@ -10,10 +10,21 @@ DO $$ BEGIN CREATE ROLE anon NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL;
 DO $$ BEGIN CREATE ROLE service_role NOLOGIN BYPASSRLS; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE SCHEMA IF NOT EXISTS private;
+-- Supabase's own definitions of auth.uid() and auth.jwt().
 CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
-  SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  SELECT coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''),
+                  (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid $$;
+CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
+  SELECT coalesce(nullif(current_setting('request.jwt.claim', true), ''),
+                  nullif(current_setting('request.jwt.claims', true), ''))::jsonb $$;
+-- The auth.sessions columns the presence check reads (Auth deletes a row at sign-out).
+CREATE TABLE IF NOT EXISTS auth.sessions (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL,
+  not_after timestamptz
+);
 GRANT USAGE ON SCHEMA auth, public TO authenticated, anon, service_role;
-GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated, anon, service_role;
+GRANT EXECUTE ON FUNCTION auth.uid(), auth.jwt() TO authenticated, anon, service_role;
 
 -- Supabase grants new public functions to the API roles by default.
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
@@ -61,3 +72,6 @@ INSERT INTO public.community (id, user_id, name, is_disabled, is_hidden, onboard
   ('c0000000-0000-4000-8000-000000000007', '10000000-0000-4000-8000-000000000007', 'Flo Test',     false, false, true, true),
   ('c0000000-0000-4000-8000-000000000008', '10000000-0000-4000-8000-000000000008', '<b>Gus</b>',   false, false, true, true)
 ON CONFLICT (id) DO NOTHING;
+
+-- One live session per synthetic member (session id = user id, for brevity).
+INSERT INTO auth.sessions (id, user_id) SELECT user_id, user_id FROM public.community WHERE user_id IS NOT NULL ON CONFLICT (id) DO NOTHING;

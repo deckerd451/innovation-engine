@@ -17,4 +17,5 @@ DROP FUNCTION IF EXISTS private.clubhouse_presence_cleanup();
 DROP FUNCTION IF EXISTS private.clubhouse_presence_member();
 DROP FUNCTION IF EXISTS private.clubhouse_presence_named(text);
 DROP TABLE IF EXISTS private.clubhouse_presence;
+DROP TABLE IF EXISTS private.clubhouse_presence_switch;
 COMMIT;

@@ -17,7 +17,11 @@
 --   * no history: one row per open, visible browser tab, current state only;
 --   * no Realtime: nothing here touches realtime.messages or a publication;
 --   * expired rows are removed by every sync and, once
---     20261215b_clubhouse_presence_cleanup_job.sql is applied, every minute.
+--     20261215b_clubhouse_presence_cleanup_job.sql is applied, every minute;
+--   * a request is honoured only while the caller's Auth session still exists,
+--     so an access token kept after sign-out stops working at once;
+--   * operators can pause presence instantly, without touching gameplay
+--     (private.clubhouse_presence_switch; see docs/CLUBHOUSE_PRESENCE.md).
 --
 -- Shape
 --   * private.clubhouse_presence: UNLOGGED (never WAL-logged, so never in
@@ -30,6 +34,9 @@
 --   * public.clubhouse_presence_leave(session): stop being visible.
 --   * private.clubhouse_presence_cleanup(): removes expired rows; called by
 --     the scheduled job; not callable by clients.
+--   * private.clubhouse_presence_switch: one row, enabled true/false. When
+--     false every sync answers {ok:false, reason:'paused'} and removes the
+--     caller's rows. Operator-only.
 --
 -- One member, one place: a member with several tabs is counted once, in the
 -- room they entered most recently (entered_at; lease renewals don't move
@@ -38,12 +45,16 @@
 -- room's names you must be shown there yourself.
 --
 -- Identity comes only from the caller's session (auth.uid() -> the active
--- community profile through private.current_active_community_id(), deployed).
+-- community profile through private.current_active_community_id(), deployed),
+-- and only while that session is live: the JWT's session_id must still be a
+-- row in auth.sessions for the same user (Auth deletes it at sign-out) and
+-- not past its not_after. This is a per-request check inside this function;
+-- no Auth or project setting changes.
 -- Nothing the browser sends is used as a name or identity. Names are read
 -- live from public.community on every sync, so a disabled, hidden or renamed
 -- member is reflected on the next sync of every viewer.
 --
--- Adds 1 table and 5 functions. Changes no existing table, policy, grant,
+-- Adds 2 tables and 5 functions. Changes no existing table, policy, grant,
 -- publication or setting. Re-runnable.
 
 BEGIN;
@@ -61,6 +72,19 @@ CREATE INDEX IF NOT EXISTS clubhouse_presence_member_idx ON private.clubhouse_pr
 CREATE INDEX IF NOT EXISTS clubhouse_presence_expiry_idx ON private.clubhouse_presence (expires_at);
 ALTER TABLE private.clubhouse_presence ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.clubhouse_presence FROM PUBLIC, anon, authenticated;
+-- Operator switch: one row. Normal (logged) table so the setting survives restarts.
+CREATE TABLE IF NOT EXISTS private.clubhouse_presence_switch (
+  id         boolean PRIMARY KEY DEFAULT true CHECK (id),
+  enabled    boolean NOT NULL DEFAULT true,
+  changed_at timestamptz NOT NULL DEFAULT now(),
+  note       text
+);
+INSERT INTO private.clubhouse_presence_switch (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+ALTER TABLE private.clubhouse_presence_switch ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.clubhouse_presence_switch FROM PUBLIC, anon, authenticated;
+COMMENT ON TABLE private.clubhouse_presence_switch IS
+  'Clubhouse presence on/off. UPDATE ... SET enabled = false pauses presence for everyone at once; gameplay is unaffected.';
+
 COMMENT ON TABLE private.clubhouse_presence IS
   'Clubhouse opt-in visibility. Current state only: a row is a 90-second lease for one browser tab. '
   'Ephemeral: exclude its data from every logical backup (pg_dump --exclude-table-data=private.clubhouse_presence, '
@@ -79,7 +103,8 @@ $function$;
 REVOKE ALL ON FUNCTION private.clubhouse_presence_named(text) FROM PUBLIC, anon, authenticated;
 
 -- Who may appear: an active (not disabled), directory-visible member with a
--- completed profile and a name that is not blank.
+-- completed profile and a name that is not blank, calling with a live Auth
+-- session. No row (so the caller is refused) when the session has ended.
 CREATE OR REPLACE FUNCTION private.clubhouse_presence_member()
 RETURNS TABLE (community_id uuid, reason text)
 LANGUAGE sql
@@ -95,7 +120,13 @@ AS $function$
              THEN 'profile_incomplete'
          END
   FROM public.community AS c
-  WHERE c.id = (SELECT private.current_active_community_id());
+  WHERE c.id = (SELECT private.current_active_community_id())
+    AND EXISTS (
+      SELECT 1 FROM auth.sessions AS s
+      WHERE s.id = (SELECT nullif(auth.jwt() ->> 'session_id', '')::uuid)
+        AND s.user_id = (SELECT auth.uid())
+        AND (s.not_after IS NULL OR s.not_after > now())
+    );
 $function$;
 REVOKE ALL ON FUNCTION private.clubhouse_presence_member() FROM PUBLIC, anon, authenticated;
 
@@ -125,12 +156,17 @@ DECLARE
 BEGIN
   SELECT m.community_id, m.reason INTO v_cid, v_reason FROM private.clubhouse_presence_member() AS m;
   IF v_cid IS NULL THEN
-    RAISE EXCEPTION 'An active CharlestonHacks member profile is required' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'An active CharlestonHacks member profile and a current sign-in are required' USING ERRCODE = '42501';
   END IF;
   IF p_session IS NULL OR p_room IS NULL
      OR p_room NOT IN ('porch', 'lobby', 'lounge', 'workshop', 'sandbox', 'roof', 'cellar')
      OR (p_known IS NOT NULL AND p_known !~ '^[0-9a-f]{32}$') THEN
     RAISE EXCEPTION 'Invalid presence update' USING ERRCODE = '22023';
+  END IF;
+  IF NOT (SELECT w.enabled FROM private.clubhouse_presence_switch AS w WHERE w.id) THEN
+    -- Paused by an operator: nothing is shown or kept.
+    DELETE FROM private.clubhouse_presence WHERE community_id = v_cid;
+    RETURN jsonb_build_object('ok', false, 'visible', false, 'reason', 'paused');
   END IF;
   IF v_reason IS NOT NULL THEN
     -- Not eligible to appear: make sure nothing of theirs is left visible.

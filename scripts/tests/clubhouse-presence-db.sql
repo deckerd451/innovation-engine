@@ -8,18 +8,25 @@ SET client_min_messages = warning;
 
 CREATE SCHEMA t;
 GRANT USAGE ON SCHEMA t TO anon, authenticated, service_role;
+-- Claims as PostgREST sets them; the session id is the fixture's live session for that user unless given.
+CREATE FUNCTION t.claims(sub uuid, sid uuid DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', sub::text, false);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', sub, 'role', 'authenticated', 'session_id', coalesce(sid, sub))::text, false);
+END $$;
 -- Act as synthetic member n (0 = signed-in token with no member, -1 = anon visitor, NULL = back to postgres).
 CREATE FUNCTION t.as(n int) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   IF n IS NULL THEN
     PERFORM set_config('role', 'none', false);
     PERFORM set_config('request.jwt.claim.sub', '', false);
+    PERFORM set_config('request.jwt.claims', '', false);
   ELSIF n < 0 THEN
     PERFORM set_config('request.jwt.claim.sub', '', false);
+    PERFORM set_config('request.jwt.claims', '{"role":"anon"}', false);
     PERFORM set_config('role', 'anon', false);
   ELSE
-    PERFORM set_config('request.jwt.claim.sub',
-      CASE WHEN n = 0 THEN '10000000-0000-4000-8000-0000000000ff' ELSE format('10000000-0000-4000-8000-%s', lpad(n::text, 12, '0')) END, false);
+    PERFORM t.claims(CASE WHEN n = 0 THEN '10000000-0000-4000-8000-0000000000ff' ELSE format('10000000-0000-4000-8000-%s', lpad(n::text, 12, '0')) END::uuid);
     PERFORM set_config('role', 'authenticated', false);
   END IF;
 END $$;
@@ -275,6 +282,7 @@ INSERT INTO public.community (id, user_id, name, onboarding_completed, profile_c
 SELECT format('c1000000-0000-4000-8000-%s', lpad(i::text, 12, '0'))::uuid, format('11000000-0000-4000-8000-%s', lpad(i::text, 12, '0'))::uuid,
        'Synthetic Member ' || lpad(i::text, 3, '0'), true, true
 FROM generate_series(1, 50) i;
+INSERT INTO auth.sessions (id, user_id) SELECT user_id, user_id FROM public.community WHERE id::text LIKE 'c1000000-%';
 INSERT INTO private.clubhouse_presence (session_id, community_id, room, entered_at, seen_at, expires_at)
 SELECT format('5f000000-0000-4000-8000-%s', lpad(i::text, 12, '0'))::uuid, format('c1000000-0000-4000-8000-%s', lpad(i::text, 12, '0'))::uuid,
        (ARRAY['porch','lobby','lounge','workshop','sandbox','roof','cellar'])[1 + i % 7], now(), now(), now() + interval '90 seconds'
@@ -285,16 +293,67 @@ SELECT t.as(NULL);
 SELECT t.ok((SELECT v->>'reason' = 'clubhouse_full' AND NOT v ? 'people' AND NOT v ? 'counts' FROM t.r WHERE k = 'full'), '51st tab refused and shown nothing');
 SELECT t.ok((SELECT count(*) FROM private.clubhouse_presence) = 50, 'capacity holds at 50');
 INSERT INTO t.r SELECT 'spread50', public.clubhouse_presence_sync('5f000000-0000-4000-8000-000000000001', 'lobby')
-FROM (SELECT set_config('request.jwt.claim.sub', '11000000-0000-4000-8000-000000000001', false), set_config('role', 'authenticated', false)) x;
+FROM (SELECT t.claims('11000000-0000-4000-8000-000000000001'), set_config('role', 'authenticated', false)) x;
 SELECT t.as(NULL);
 UPDATE private.clubhouse_presence SET room = 'lobby';
 INSERT INTO t.r SELECT 'same50', public.clubhouse_presence_sync('5f000000-0000-4000-8000-000000000001', 'lobby')
-FROM (SELECT set_config('request.jwt.claim.sub', '11000000-0000-4000-8000-000000000001', false), set_config('role', 'authenticated', false)) x;
+FROM (SELECT t.claims('11000000-0000-4000-8000-000000000001'), set_config('role', 'authenticated', false)) x;
 SELECT t.as(NULL);
 SELECT t.ok(jsonb_array_length(v->'people') = 50 AND (v->'counts'->>'lobby')::int = 50, 'worst case: all 50 in one room') FROM t.r WHERE k = 'same50';
 SELECT 'response bytes, 50 visible across 7 rooms: ' || octet_length(v::text) FROM t.r WHERE k = 'spread50';
 SELECT 'response bytes, 50 visible in one room (worst case): ' || octet_length(v::text) FROM t.r WHERE k = 'same50';
 DELETE FROM public.community WHERE id::text LIKE 'c1000000-%';
 SELECT t.ok((SELECT count(*) FROM private.clubhouse_presence) = 0, 'cascade cleared load rows');
+
+-- 11. A live Auth session is required: a token kept after sign-out stops working at once.
+SELECT t.as(2);
+INSERT INTO t.r SELECT 'b_live', public.clubhouse_presence_sync(t.s(2), 'lobby');
+SELECT t.as(NULL);
+SELECT t.ok((SELECT (v->>'ok')::boolean FROM t.r WHERE k = 'b_live'), 'live session works');
+DELETE FROM auth.sessions WHERE user_id = '10000000-0000-4000-8000-000000000002';   -- what Auth does at sign-out
+SELECT t.as(2);
+SELECT t.err($$SELECT public.clubhouse_presence_sync(t.s(2), 'lobby')$$, '42501', 'token from an ended session is refused');
+SELECT public.clubhouse_presence_leave(t.s(2));  -- cleaning up still works
+SELECT t.as(NULL);
+SELECT t.ok(NOT EXISTS (SELECT 1 FROM private.clubhouse_presence WHERE session_id = t.s(2)), 'an ended session can still remove its own tab');
+INSERT INTO auth.sessions (id, user_id) VALUES ('10000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000002');
+SELECT t.claims('10000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001');
+SELECT set_config('role', 'authenticated', false);
+SELECT t.err($$SELECT public.clubhouse_presence_sync(t.s(2), 'lobby')$$, '42501', 'a session id that belongs to someone else is refused');
+SELECT t.claims('10000000-0000-4000-8000-000000000002', NULL);
+SELECT set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000002","role":"authenticated"}', false);
+SELECT t.err($$SELECT public.clubhouse_presence_sync(t.s(2), 'lobby')$$, '42501', 'a token without a session id is refused');
+SELECT t.as(NULL);
+UPDATE auth.sessions SET not_after = now() - interval '1 second' WHERE user_id = '10000000-0000-4000-8000-000000000002';
+SELECT t.as(2);
+SELECT t.err($$SELECT public.clubhouse_presence_sync(t.s(2), 'lobby')$$, '42501', 'a session past its time limit is refused');
+SELECT t.as(NULL);
+UPDATE auth.sessions SET not_after = now() + interval '1 hour' WHERE user_id = '10000000-0000-4000-8000-000000000002';
+SELECT t.as(2);
+INSERT INTO t.r SELECT 'b_back', public.clubhouse_presence_sync(t.s(2), 'lobby');
+SELECT t.as(NULL);
+SELECT t.ok((SELECT (v->>'ok')::boolean FROM t.r WHERE k = 'b_back'), 'a session within its time limit works');
+
+-- 12. Operator switch: pause removes everyone and answers "paused"; resume restores; members can't touch it.
+SELECT t.ok((SELECT relpersistence = 'p' AND relrowsecurity FROM pg_class WHERE oid = 'private.clubhouse_presence_switch'::regclass), 'switch is a normal table with RLS');
+SELECT t.ok(NOT has_table_privilege(r, 'private.clubhouse_presence_switch', p), format('%s has no %s on the switch', r, p))
+FROM unnest(ARRAY['anon','authenticated']) r, unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) p;
+SELECT t.as(1);
+SELECT public.clubhouse_presence_sync(t.s(1), 'lobby');
+SELECT t.err($$UPDATE private.clubhouse_presence_switch SET enabled = true$$, '42501', 'members cannot flip the switch');
+SELECT t.as(NULL);
+UPDATE private.clubhouse_presence_switch SET enabled = false, changed_at = now(), note = 'test';
+DELETE FROM private.clubhouse_presence;
+SELECT t.as(2);
+INSERT INTO t.r SELECT 'paused', public.clubhouse_presence_sync(t.s(2), 'lobby');
+SELECT t.as(NULL);
+SELECT t.ok((SELECT v->>'reason' = 'paused' AND NOT v ? 'people' AND NOT v ? 'counts' FROM t.r WHERE k = 'paused'), 'paused: nothing shown');
+SELECT t.ok(NOT EXISTS (SELECT 1 FROM private.clubhouse_presence), 'paused: nothing kept');
+UPDATE private.clubhouse_presence_switch SET enabled = true, changed_at = now(), note = NULL;
+SELECT t.as(2);
+INSERT INTO t.r SELECT 'resumed', public.clubhouse_presence_sync(t.s(2), 'lobby');
+SELECT t.as(NULL);
+SELECT t.ok((SELECT (v->>'ok')::boolean FROM t.r WHERE k = 'resumed'), 'resume works');
+SELECT t.ok((SELECT count(*) FROM private.clubhouse_presence_switch) = 1, 'the switch has exactly one row');
 
 SELECT 'clubhouse presence checks passed';

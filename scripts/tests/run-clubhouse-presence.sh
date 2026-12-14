@@ -49,10 +49,25 @@ before="$(cp_catalog ie_presence)"
 # Fails before the migration (proves the suite tests something).
 if "${PSQL[@]}" -d ie_presence -f "$ROOT/scripts/tests/clubhouse-presence-db.sql" >/dev/null 2>&1; then cp_fail "suite passed without the migration"; fi
 cp_fresh ie_presence
+# The operator pre-check passes on the production-shaped fixture (pg_cron is
+# absent from plain PostgreSQL, so row 10 is the only expected false).
+DIAG="$ROOT/supabase/sql/diagnostics"; OPS="$ROOT/supabase/sql/ops"
+pre="$("${PSQL[@]}" -d ie_presence -At -F '|' -f "$DIAG/clubhouse_presence_precheck.sql")"
+[ "$(echo "$pre" | grep -c '|t|')" = "9" ] && echo "$pre" | grep -q '^pg_cron available.*|f|' || { echo "$pre"; cp_fail "pre-check did not pass on the fixture"; }
 "${PSQL[@]}" -d ie_presence -f "$CP_M" >/dev/null 2>&1 || cp_fail "migration did not apply"
+post="$("${PSQL[@]}" -d ie_presence -At -F '|' -f "$DIAG/clubhouse_presence_precheck.sql")"
+echo "$post" | grep -q '^no clubhouse presence objects exist yet|f|' || cp_fail "pre-check did not notice an applied migration"
+ver="$("${PSQL[@]}" -d ie_presence -At -F '|' -f "$DIAG/clubhouse_presence_verify.sql")"
+[ "$(echo "$ver" | grep -c '|t|')" = "8" ] && echo "$ver" | grep -q '^cleanup job scheduled and active (20261215b)|f|pg_cron not installed' || { echo "$ver"; cp_fail "verification did not pass after the migration"; }
+"${PSQL[@]}" -d ie_presence -f "$OPS/clubhouse_presence_pause.sql" >/dev/null || cp_fail "pause script"
+[ "$("${PSQL[@]}" -d ie_presence -At -c 'SELECT enabled FROM private.clubhouse_presence_switch')" = "f" ] || cp_fail "pause did not pause"
+"${PSQL[@]}" -d ie_presence -At -F '|' -f "$DIAG/clubhouse_presence_monitor.sql" | grep -q '^switch|PAUSED' || cp_fail "monitor did not report the pause"
+"${PSQL[@]}" -d ie_presence -f "$OPS/clubhouse_presence_resume.sql" >/dev/null || cp_fail "resume script"
+mon="$("${PSQL[@]}" -d ie_presence -At -F '|' -f "$DIAG/clubhouse_presence_monitor.sql")"
+[ "$(echo "$mon" | wc -l)" = "8" ] && echo "$mon" | grep -q '^switch|enabled' || { echo "$mon"; cp_fail "monitor"; }
 "${PSQL[@]}" -d ie_presence -f "$CP_M" >/dev/null 2>&1 || cp_fail "migration did not re-apply"
 [ "$(cp_catalog ie_presence)" = "$before" ] || cp_fail "migration changed an existing object, grant, policy or publication"
-[ "$(cp_added ie_presence)" = "9" ] || cp_fail "expected the table, its key, 2 indexes and 5 functions; got $(cp_added ie_presence) objects"
+[ "$(cp_added ie_presence)" = "11" ] || cp_fail "expected 2 tables, 2 keys, 2 indexes and 5 functions; got $(cp_added ie_presence) objects"
 out="$("${PSQL[@]}" -d ie_presence -f "$ROOT/scripts/tests/clubhouse-presence-db.sql" 2>&1)" || { echo "$out" | grep -E 'FAIL|ERROR' | head -5; cp_fail "presence suite"; }
 echo "$out" | grep -o 'response bytes, [^:]*: [0-9]*' | sed 's/^/   /'
 
@@ -61,7 +76,7 @@ cp_fresh ie_presence_race
 "${PSQL[@]}" -d ie_presence_race -f "$CP_M" >/dev/null
 pids=()
 for i in 1 2 3 4 5 6 7 8 9 10; do
-  "${PSQL[@]}" -d ie_presence_race -At -c "SELECT set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', false), set_config('role', 'authenticated', false)" \
+  "${PSQL[@]}" -d ie_presence_race -At -c "SELECT set_config('request.jwt.claims', '{\"sub\":\"10000000-0000-4000-8000-000000000001\",\"session_id\":\"10000000-0000-4000-8000-000000000001\"}', false), set_config('role', 'authenticated', false)" \
     -c "SELECT public.clubhouse_presence_sync('5e000000-0000-4000-8000-0000000000$(printf %02d "$i")', 'lobby')" >/dev/null &
   pids+=("$!")
 done
@@ -86,7 +101,7 @@ pg_dump "${local_pg[@]}" -Fc -f "$WORK/presence.dump" ie_presence_race
 "${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_presence_restore" >/dev/null
 pg_restore "${local_pg[@]}" --exit-on-error -d ie_presence_restore "$WORK/presence.dump"
 "${PSQL[@]}" -d ie_presence_restore -c "UPDATE private.clubhouse_presence SET expires_at = now() - interval '1 second'" >/dev/null
-restored="$("${PSQL[@]}" -d ie_presence_restore -At -c "SELECT set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', false), set_config('role', 'authenticated', false)" \
+restored="$("${PSQL[@]}" -d ie_presence_restore -At -c "SELECT set_config('request.jwt.claims', '{\"sub\":\"10000000-0000-4000-8000-000000000002\",\"session_id\":\"10000000-0000-4000-8000-000000000002\"}', false), set_config('role', 'authenticated', false)" \
   -c "SELECT public.clubhouse_presence_sync('5e000000-0000-4000-8000-0000000000ff', 'lobby')::text")"
 case "$restored" in *Ada*) cp_fail "a restored, expired row was listed" ;; esac
 
@@ -99,4 +114,4 @@ cp_fresh ie_presence_rb
 [ "$(cp_added ie_presence_rb)" = "0" ] || cp_fail "rollback left objects"
 [ "$(cp_catalog ie_presence_rb)" = "$before" ] || cp_fail "rollback changed the catalog"
 "${PSQL[@]}" -d ie_presence_rb -f "$CP_M" >/dev/null 2>&1 || cp_fail "migration did not apply after rollback"
-echo "   ok (fails before; production helper; catalog unchanged; unlogged, no names or history, no publication; members only, invisible see nothing; hidden, incomplete, blank and disabled refused; no impersonation by session id; one request with unchanged tags; names only in the caller's room, counts elsewhere; writes skipped inside 30 s; 90 s lease; one member once across tabs, in the room entered last; 5-tab cap also in parallel; 50-tab capacity, refused see nothing; expiry without the cleanup job; cleanup function; disabled, hidden, renamed and deleted members; sign-out and account switching; dump exclusion and expired restore; rollback exact and reapply)"
+echo "   ok (fails before; production helper; catalog unchanged; unlogged, no names or history, no publication; members only, invisible see nothing; hidden, incomplete, blank and disabled refused; no impersonation by session id; one request with unchanged tags; names only in the caller's room, counts elsewhere; writes skipped inside 30 s; 90 s lease; one member once across tabs, in the room entered last; 5-tab cap also in parallel; 50-tab capacity, refused see nothing; expiry without the cleanup job; cleanup function; disabled, hidden, renamed and deleted members; sign-out and account switching; live Auth session required (ended, foreign, expired); operator pause and resume; pre-check, verification, pause, resume and monitor scripts; dump exclusion and expired restore; rollback exact and reapply)"

@@ -62,6 +62,10 @@ const report = { started: new Date().toISOString(), checks: [], timings: {}, loa
 function psql(sql) {
   return execFileSync('psql', [DB, '-X', '-At', '-q', '-v', 'ON_ERROR_STOP=1', '-c', sql], { encoding: 'utf8' }).trim();
 }
+function psqlRows(rel) {
+  return execFileSync('psql', [DB, '-X', '-At', '-F', '|', '-v', 'ON_ERROR_STOP=1', '-f', path.join(ROOT, rel)], { encoding: 'utf8' })
+    .trim().split('\n').filter(Boolean).map((l) => l.split('|'));
+}
 function psqlFile(rel) {
   execFileSync('psql', [DB, '-X', '-q', '-v', 'ON_ERROR_STOP=1', '-f', path.join(ROOT, rel)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
@@ -114,9 +118,13 @@ async function main() {
   report.postgres = psql('SHOW server_version');
   const realtimeBefore = psql(`SELECT coalesce(sum(n_tup_ins), -1) FROM pg_stat_all_tables WHERE schemaname = 'realtime' AND relname LIKE 'messages%'`);
   const pubBefore = psql(`SELECT coalesce(string_agg(pubname || ':' || schemaname || '.' || tablename, ',' ORDER BY 1), '') FROM pg_publication_tables`);
+  const pre = psqlRows('supabase/sql/diagnostics/clubhouse_presence_precheck.sql');
+  check(pre.length === 10 && pre.every((r) => r[1] === 't'), 'operator pre-check passes on the stack (all 10 rows)', JSON.stringify(pre.filter((r) => r[1] !== 't')));
   psqlFile('supabase/sql/migrations/20261215_clubhouse_presence_registry.sql');
   psqlFile('supabase/sql/migrations/20261215b_clubhouse_presence_cleanup_job.sql');
   psqlFile('supabase/sql/migrations/20261215b_clubhouse_presence_cleanup_job.sql');
+  const ver = psqlRows('supabase/sql/diagnostics/clubhouse_presence_verify.sql');
+  check(ver.length === 9 && ver.every((r) => r[1] === 't'), 'operator verification passes on the stack (all 9 rows)', JSON.stringify(ver.filter((r) => r[1] !== 't')));
   check(psql(`SELECT count(*) FROM cron.job WHERE jobname = 'clubhouse-presence-cleanup' AND active`) === '1', 'migrations apply (cleanup job applies twice, one job)');
 
   const A = await member('ada'); const B = await member('ben'); const C = await member('cy');
@@ -190,23 +198,41 @@ async function main() {
   check(bHidden.json?.reason === 'profile_hidden' && psql(`SELECT count(*) FROM private.clubhouse_presence WHERE community_id = '${B.cid}'`) === '0', 'hiding the profile removes presence');
   psql(`UPDATE public.community SET is_hidden = false WHERE id = '${B.cid}'`);
 
-  // 7. Sign-out. Access tokens are stateless JWTs: Auth's logout revokes the
-  //    refresh token, but the access token stays valid until it expires. The
-  //    client therefore calls leave before signing out; this records what a
-  //    kept token can still do (only act as its own member).
+  // 7. Sign-out. The access token is a JWT that stays valid until it expires,
+  //    but presence also requires the token's Auth session to still exist, so
+  //    a token kept after logout stops working for presence at once.
+  check(typeof claims(C.token).session_id === 'string', 'Auth puts a session_id claim in access tokens');
+  const cBefore = await sync(C.token, randomUUID(), 'porch');
+  check(cBefore.status === 200 && cBefore.json.people[0] === C.name, 'C is visible before signing out');
   const out = await http('POST', `${API}/auth/v1/logout`, { headers: auth(C.token) });
+  check(out.status < 300, 'Auth logout succeeds', out.status);
+  const t1 = Date.now();
   const cAfter = await sync(C.token, randomUUID(), 'porch');
   report.timings.signedOutTokenStatus = cAfter.status;
-  check(out.status < 300, 'Auth logout succeeds', out.status);
-  // Recorded, not asserted: either outcome is safe because the token can only act as C.
-  if (cAfter.status === 200) {
-    check(cAfter.json.people[0] === C.name, 'after logout the old access token still works until it expires, as its own member only');
-  } else {
-    check(cAfter.status >= 400, 'after logout the old access token is refused', cAfter.status);
-  }
-  await rpc(C.token, 'clubhouse_presence_leave', { p_session: null });
+  report.timings.signedOutRefusalMs = Date.now() - t1;
+  check(cAfter.status === 401 || cAfter.status === 403, 'after logout the kept access token is refused at once', `${cAfter.status} ${cAfter.text}`);
+  const cLeave = await rpc(C.token, 'clubhouse_presence_leave', { p_session: null });
+  check(cLeave.status < 300 && psql(`SELECT count(*) FROM private.clubhouse_presence WHERE community_id = '${C.cid}'`) === '0', 'the signed-out tab can still clean up after itself');
   const refresh = await http('POST', `${API}/auth/v1/token?grant_type=refresh_token`, { headers: { apikey: ANON }, body: { refresh_token: C.refresh } });
   check(refresh.status >= 400, 'after logout the session cannot be refreshed', refresh.status);
+  const bRefresh = await http('POST', `${API}/auth/v1/token?grant_type=refresh_token`, { headers: { apikey: ANON }, body: { refresh_token: B.refresh } });
+  const bNew = bRefresh.json?.access_token;
+  check(bRefresh.status === 200 && claims(bNew).session_id === claims(B.token).session_id, 'a token refresh keeps the same session');
+  const bAfterRefresh = await sync(bNew, sB, 'roof');
+  check(bAfterRefresh.status === 200 && bAfterRefresh.json.ok, 'presence keeps working across token refresh');
+  B.token = bNew;
+
+  // 7b. Operator pause and resume, independent of everything else.
+  psql(`UPDATE private.clubhouse_presence_switch SET enabled = false, changed_at = now(), note = 'integration test'`);
+  psql('DELETE FROM private.clubhouse_presence');
+  const paused = await sync(B.token, sB, 'roof');
+  check(paused.status === 200 && paused.json?.reason === 'paused' && !('people' in paused.json) && !('counts' in paused.json), 'paused: members are told so and see nothing', paused.text);
+  check(psql('SELECT count(*) FROM private.clubhouse_presence') === '0', 'paused: nothing is kept');
+  psql(`UPDATE private.clubhouse_presence_switch SET enabled = true, changed_at = now(), note = NULL`);
+  const resumed = await sync(B.token, sB, 'roof');
+  check(resumed.json?.ok === true, 'resume works without any deploy');
+  const switchDirect = await http('GET', `${API}/rest/v1/clubhouse_presence_switch?select=*`, { headers: auth(B.token) });
+  check(switchDirect.status >= 400, 'the switch is not reachable through the Data API', switchDirect.status);
 
   // 8. Lease expiry in real time, then the real cleanup job.
   psql('TRUNCATE private.clubhouse_presence');
@@ -235,6 +261,9 @@ async function main() {
   check(cleared !== null, 'the scheduled job removes expired rows with no client traffic (pg_cron)', cleared);
   const runs = psql(`SELECT coalesce(string_agg(status || ':' || n, ','), '') FROM (SELECT status, count(*) n FROM cron.job_run_details d JOIN cron.job j USING (jobid) WHERE j.jobname = 'clubhouse-presence-cleanup' GROUP BY status) x`);
   check(/succeeded:\d+/.test(runs) && !/failed/.test(runs), 'job runs succeed and are visible to the monitoring query', runs);
+  const mon = Object.fromEntries(psqlRows('supabase/sql/diagnostics/clubhouse_presence_monitor.sql'));
+  report.monitor = mon;
+  check(/succeeded: \d+/.test(mon['cleanup job runs, last hour (status: count)'] || '') && /calls/.test(mon['sync calls since stats reset (pg_stat_statements)'] || ''), 'operator monitor reports job runs and sync calls', JSON.stringify(mon));
 
   // 9. Cleanup-job failure: presence stays correct and bounded.
   psql(`SELECT cron.alter_job((SELECT jobid FROM cron.job WHERE jobname = 'clubhouse-presence-cleanup'), command := 'SELECT private.clubhouse_presence_cleanup_missing()')`);

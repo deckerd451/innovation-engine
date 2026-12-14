@@ -64,8 +64,10 @@ jobs:
 
       - name: Integration checks and load measurements
         env:
-          LOAD_SCENARIOS: ${{ inputs.load_scenarios || 'all' }}
-          LOAD_SECONDS: ${{ inputs.load_seconds || '120' }}
+          # Pull requests run the capacity and worst-case scenarios as a regression
+          # check; the full study (all sizes, adaptive refresh) is a manual run.
+          LOAD_SCENARIOS: ${{ inputs.load_scenarios || 'spread-50,same-room-50,over-capacity-100' }}
+          LOAD_SECONDS: ${{ inputs.load_seconds || '90' }}
           ADAPTIVE_SECONDS: ${{ inputs.adaptive_seconds || '300' }}
           REPORT: ${{ runner.temp }}/clubhouse-presence-report.json
         run: |
