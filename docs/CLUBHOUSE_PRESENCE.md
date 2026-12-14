@@ -1,6 +1,6 @@
 # Clubhouse presence registry
 
-**Status: final draft for review, not applied.** The migrations are `supabase/sql/migrations/20261215_clubhouse_presence_registry.sql` and `20261215b_clubhouse_presence_cleanup_job.sql`, each with a rollback. They may be applied by hand only after the owner approves the migration. This is a sensitive release under `docs/AI_ORCHESTRATION.md`.
+**Status: release candidate, feature scope frozen (14 Dec 2026), not applied.** The migrations are `supabase/sql/migrations/20261215_clubhouse_presence_registry.sql` and `20261215b_clubhouse_presence_cleanup_job.sql`, each with a rollback. They may be applied by hand only after the owner approves the migration. This is a sensitive release under `docs/AI_ORCHESTRATION.md`.
 
 The browser side, wired into the Clubhouse but not deployed, is in charlestonhacks.github.io#581. Until these functions exist, its control removes itself after one attempt and the game behaves as before.
 
@@ -22,7 +22,8 @@ The owner approved this behaviour on 14 Dec 2026:
 | `public.clubhouse_presence_sync(session, room, known_tag)` | **The one request.** It renews the lease and returns `{room, people, counts}`: `room` is where the caller is shown, `people` holds the names of members shown in that room with the caller first, and `counts` gives members per room. If nothing changed since the caller's last tag, it returns `{unchanged: true}` (91 bytes). It skips the write while the lease has ≥ 60 s left. |
 | `public.clubhouse_presence_leave(session)` | Removes one tab, or every tab of the caller when the session is null. It works for disabled accounts too. |
 | `private.clubhouse_presence_cleanup()` + pg_cron job `clubhouse-presence-cleanup` | Every minute it deletes expired rows and trims the job's own run history to a day. It is a backstop: expired rows are never named or counted, and every sync removes them. |
-| `private.clubhouse_presence_member()`, `private.clubhouse_presence_named(text)` | These decide eligibility: an active, directory-visible member with a completed profile and a non-blank name (the same rule as the BBS, #548). |
+| `private.clubhouse_presence_member()`, `private.clubhouse_presence_named(text)` | These decide eligibility: an active, directory-visible member with a completed profile and a non-blank name (the same rule as the BBS, #548), calling with a **live Auth session**. |
+| `private.clubhouse_presence_switch` | One row (`enabled`). This is the operator pause; see "Disabling presence". |
 
 **Room-scoped names, server-side.** A response carries names only for the room the caller is *shown* in. Asking for another room moves the caller there, visibly, before any names come back, so nobody can read a room without appearing in it. A tab that isn't the member's most recent one is told where they are shown and gets only that room's names.
 
@@ -109,16 +110,24 @@ The savings are small because about 350 B of headers come with every request reg
 
 **Recommendation:** keep the fixed 10 s. If egress ever approaches the budget, "30 s while alone" is the variant worth enabling first.
 
-## Remaining limitation: access tokens after sign-out
+## Sign-out: kept tokens stop working at once
 
-Supabase Auth's sign-out revokes the **refresh** token. The **access** token already issued is a signed JWT that stays valid until it expires (≤ 1 hour by default); the stack measurement returned 200 after logout. During that window, a copy of the token kept in the browser could still renew presence, **but only as the same member.** It can't impersonate anyone, see another room's names without appearing there, or outlive a membership change, because disabled, hidden or incomplete profiles are refused on every request.
+A Supabase access token is a signed JWT that stays valid until it expires (≤ 1 h). Sign-out only revokes the session. Every presence request therefore also checks that the token's `session_id` claim is still a row in `auth.sessions`, for the same user and before its `not_after`. Auth deletes that row at sign-out, so presence refuses the kept token on the very next request.
 
-Mitigations in place:
-- The Clubhouse calls `leave` *before* signing out (`beforeSignOut`).
-- If sign-out happens elsewhere (another tab or the member portal), the Clubhouse stops polling as soon as the auth state changes. The row then lapses within 90 s.
-- Disabling a member takes effect on their next request, without waiting for token expiry.
+This is closed **without project-wide changes**:
+- it is one primary-key lookup inside `clubhouse_presence_sync`;
+- the function runs as `postgres`, which can already read `auth.sessions` (pre-check row 8);
+- no Auth setting, JWT expiry or hook changes.
 
-Closing the window entirely would mean shortening the project-wide JWT expiry or checking `auth.sessions` on every sync. Both are project-wide or cost-bearing changes, so neither is proposed here.
+Evidence:
+- **DB suite.** Ended, foreign, missing and expired sessions are refused, and an ended session can still `leave`.
+- **Stack.** After a real logout, the kept token got 401/403 immediately. A token refresh keeps the same `session_id`, so presence continues normally.
+
+`leave` deliberately does not require a live session, so a signed-out tab can still remove its own row. It can only delete the caller's own rows.
+
+What remains:
+- **Within a live session**, a token is honoured as before. That is the member themselves.
+- **Disabling or hiding a profile** takes effect on the next request regardless.
 
 ## Backups
 
@@ -143,19 +152,58 @@ Closing the window entirely would mean shortening the project-wide JWT expiry or
 | Room enumeration | Reading a room's names requires appearing there. Someone could walk room to room, but they would be visibly shown in each room they read. |
 | Capacity | 50 tabs. Refused visitors receive no names or counts, keep playing and stop polling; "Try again" retries once. |
 | Cleanup-job failure | Expired rows are never named or counted, and syncs remove them. The failure shows in the monitoring query; reapplying 20261215b repairs the job. |
-| Emergency pause | `REVOKE EXECUTE ON FUNCTION public.clubhouse_presence_sync(uuid, text, text) FROM authenticated;` stops all presence at once. Everyone disappears within 90 s, and `leave` keeps working. Re-`GRANT` to resume. |
+| Emergency pause | See "Disabling presence without touching gameplay". |
 
-## Applying (owner, by hand, after approval)
+## Security and privacy review (release candidate)
 
-1. Read-only pre-check:
-   ```sql
-   SELECT md5(pg_get_functiondef('private.current_active_community_id()'::regprocedure));
-   ```
-   It must return `aba6fb8c4befb1e5c36b772f3e210cbd`, and `to_regclass('private.clubhouse_presence')` must be null.
-2. Apply `20261215_clubhouse_presence_registry.sql`, then `20261215b_clubhouse_presence_cleanup_job.sql`.
-3. Verify:
-   - `SELECT proname, proacl FROM pg_proc WHERE proname LIKE 'clubhouse_presence%';`
-   - `SELECT jobname, schedule, active FROM cron.job;`
-   - After 2 minutes, run the monitoring query in 20261215b.
-4. Deploying the Clubhouse change (charlestonhacks.github.io#581) is a separate approval.
-5. Roll back with `20261215b_..._rollback.sql`, then `20261215_..._rollback.sql`. pg_cron stays installed; drop it separately only if no other job uses it.
+| Area | Finding | Status |
+| --- | --- | --- |
+| Authorization | Both functions are executable by `authenticated` only, never `anon`. Identity comes only from the JWT plus a live session; session ids are bound to their owner. Tables have no client grants; RLS is on with no policies. | Verified: suite, stack and `verify.sql` |
+| Room filtering | Names are returned only for the room the caller is shown in. Reading a room means appearing in it, and no other room's name appears anywhere in a response. | Verified: suite (4 mutations caught) and stack |
+| Consent | Off by default, per account and per page load. Nothing is sent before the button; switching accounts ends consent and rotates the session id. | Verified: browser checks |
+| Kept tokens after sign-out | Refused at once through the session check. | **Closed** in this release candidate |
+| Disabled, hidden or incomplete profiles | Refused and removed from names and counts on the next sync. | Verified |
+| Name injection | A profile name could contain game markup (`[[label|command]]`, `{object}`), which the game would have rendered as a clickable command, or the ◇ mark that labels fictional characters. Names are now stripped of markup, brackets, ◇, and control and direction characters in the browser (and again in WHO), and always rendered as text. | **Fixed** in #581 |
+| Auth callback | Leaving presence on an auth change now runs after Supabase releases its auth lock, as real.js and the BBS do. | **Fixed** in #581 |
+| Abuse by a member | A signed-in member could call `sync` faster than every 10 s. Each call is under 1 ms with no write inside 30 s, but it costs egress. There is no per-user rate limit in the stack. | Accepted for early access; the monitor and operator pause cover it |
+| Room enumeration | Walking room to room reveals names, but the visitor is visibly shown in every room they read. | Accepted (by design) |
+| Exposure | Not in any publication or Realtime. Not exposed through GraphQL (`pg_graphql` is not installed in production). The tables are not reachable through the Data API. | Verified |
+| Backups | The registry is UNLOGGED; the exclusion flags for logical dumps are documented (see "Backups"). | Documented |
+| Regression | Gameplay and text are unchanged unless presence is available. Homepage navigation and the CSP are unchanged. The site's write-guard test allows only the two presence calls, from one file. | Verified: 44 Node tests, 74 browser checks |
+
+## Release procedure
+
+Both PRs stay draft until the owner approves this release. Production is changed only by the owner, by hand, in this order. Every check is read-only.
+
+**Order: database first, then the site.** The site detects missing functions and hides the control, so the reverse order is safe too, but this order lets presence be verified before anyone sees it.
+
+1. **Pre-check (read-only).** Run `supabase/sql/diagnostics/clubhouse_presence_precheck.sql` in the SQL editor of project `mqbsjlgnsirqsmfnreqd`. All 10 rows must say `pass = true`; this was confirmed on 14 Dec 2026. Optionally run the charlestonhacks Actions workflow "Clubhouse release smoke test". Until #581 is merged, the workflow can't be started by hand: re-run its latest run on the PR branch (it runs in `auto` mode and reports the stage it finds).
+2. **Apply** `supabase/sql/migrations/20261215_clubhouse_presence_registry.sql`, then `20261215b_clubhouse_presence_cleanup_job.sql`, each as one SQL-editor run. Both are transactional and re-runnable.
+3. **Verify (read-only).** Run `supabase/sql/diagnostics/clubhouse_presence_verify.sql`; all 9 rows must say `pass = true`. After 2 minutes, run `clubhouse_presence_monitor.sql` and confirm the cleanup job shows `succeeded`. Then run the smoke workflow; it should report `migrated`.
+4. **Deploy the site.** Mark charlestonhacks.github.io#581 ready and merge; GitHub Pages deploys it within a few minutes. Run the smoke workflow with stage `released` (from main it can be started by hand).
+5. **Member check.** Sign in, open the Clubhouse, press "Appear to members here", walk between rooms, and press "Hide me". Optionally do the same from a second account, in a second browser, in the same room and in a different one.
+6. **Watch.** Run the monitor every day during the first week (see "Monitoring").
+
+**Rollback, in order of severity:**
+- **Pause** (instant, no deploy): `supabase/sql/ops/clubhouse_presence_pause.sql`.
+- **Hide the browser side** (one deploy): set `PRESENCE_ENABLED = false` in `clubhouse/presence-ui.js`.
+- **Remove the database objects:** run `20261215b_..._rollback.sql`, then `20261215_..._rollback.sql`. The site copes with missing functions on its own. pg_cron stays installed; drop it separately only if no other job uses it.
+- **Revert the site:** revert the #581 merge commit.
+
+## Disabling presence without touching gameplay
+
+| Need | Do this | Effect |
+| --- | --- | --- |
+| Stop presence now | Run `supabase/sql/ops/clubhouse_presence_pause.sql` | Every row is deleted at once. Each open Clubhouse shows "Presence is paused right now. Keep playing" on its next sync (≤ 10 s) and stops polling. The game and all other pages are unaffected. |
+| Turn it back on | Run `supabase/sql/ops/clubhouse_presence_resume.sql` | Members reappear only when they press the button again. |
+| Remove the control from the page | Set `PRESENCE_ENABLED = false` in `clubhouse/presence-ui.js` and deploy | No presence code runs; the game reads exactly as before presence. |
+| Last resort | `REVOKE EXECUTE ON FUNCTION public.clubhouse_presence_sync(uuid, text, text) FROM authenticated;` | Members see "Presence is for active members who are signed in". Re-`GRANT` to undo. |
+
+## Monitoring (early access, existing infrastructure only)
+
+| What | Where | How often | Act when |
+| --- | --- | --- | --- |
+| Visible tabs and members, busiest room, expired backlog, table size, cleanup-job runs in the last hour, sync calls and mean time | `supabase/sql/diagnostics/clubhouse_presence_monitor.sql` (SQL editor; read-only, no names) | Daily in week 1, then weekly | Visible tabs at 50 for long periods (people are being refused). Expired backlog above ~50 or job runs `failed` (job problem; presence stays correct — reapply 20261215b). Mean sync time above 5 ms. |
+| Egress (all projects) | Supabase dashboard → Organization → Usage → Egress | Weekly | Presence is expected to add at most ~18 MB per hour at full capacity. If organization egress passes 60% of the 5 GB by mid-month, pause presence or move to "30 s while alone" (see the adaptive study). |
+| API requests | Supabase dashboard → Logs → API (filter `/rest/v1/rpc/clubhouse_presence_sync`) | When investigating | A single member far above 360 requests per hour (abuse): pause, then disable that profile. |
+| Release state | charlestonhacks Actions → "Clubhouse release smoke test" (`auto`) | After any deploy | Any failure. |
