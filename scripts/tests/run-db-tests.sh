@@ -13,6 +13,7 @@
 #   - Member email privacy (scripts/tests/run-email-privacy-db.sh): members
 #     and visitors can't read other members' emails; admins can, through
 #     admin-only functions; sign-in and claiming keep working.
+#   - Clubhouse presence registry (scripts/tests/run-clubhouse-presence.sh).
 #   - scripts/tests/run-authz-db.sh, when present: notification, connection,
 #     membership and proximity authorization, with its own negative controls.
 set -euo pipefail
@@ -36,6 +37,7 @@ PSQL=(psql -h 127.0.0.1 -p "$PORT" -U postgres -X -q -v ON_ERROR_STOP=1)
 
 # Keep the fixture variables local to this suite.
 ( source "$ROOT/scripts/tests/run-bbs-history.sh" )
+( source "$ROOT/scripts/tests/run-clubhouse-presence.sh" )
 
 echo "1. Assistance permission boundary"
 "${PSQL[@]}" -d postgres -c "CREATE DATABASE ie_assistance" >/dev/null
