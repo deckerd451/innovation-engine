@@ -60,7 +60,7 @@ async function http(method, url, { headers = {}, body } = {}) {
 const auth = (token) => ({ apikey: ANON, authorization: `Bearer ${token || ANON}` });
 const rpc = (token, fn, args) => http('POST', `${API}/rest/v1/rpc/${fn}`, { headers: auth(token), body: args });
 const sync = (token, session, room, known = null) => rpc(token, 'clubhouse_presence_sync', { p_session: session, p_room: room, p_known: known });
-const names = (r) => (r.json && Array.isArray(r.json.people) ? r.json.people.map((p) => p.name).sort() : []);
+const names = (r) => (r.json && Array.isArray(r.json.people) ? r.json.people.map((p) => p[0]).sort() : []);
 
 async function member(label, { completed = true } = {}) {
   const email = `presence-${label}-${randomUUID().slice(0, 8)}@example.test`;
@@ -140,7 +140,7 @@ async function main() {
   const sA2 = randomUUID();
   const tab2 = await sync(A.token, sA2, 'workshop');
   check(names(tab2).filter((n) => n === A.name).length === 1, 'two tabs, listed once');
-  check(tab2.json.people.find((p) => p.you).room === 'workshop', 'newest tab\'s room is shown');
+  check(tab2.json.people[0][0] === A.name && tab2.json.people[0][1] === 'workshop', 'caller first, newest tab\'s room shown');
 
   // 6. Revocation is immediate: disable A, B's very next sync no longer lists A.
   psql(`UPDATE public.community SET is_disabled = true WHERE id = '${A.cid}'`);
@@ -168,7 +168,7 @@ async function main() {
   check(out.status < 300, 'Auth logout succeeds', out.status);
   // Recorded, not asserted: either outcome is safe because the token can only act as C.
   if (cAfter.status === 200) {
-    check(cAfter.json.people.filter((p) => p.you).every((p) => p.name === C.name), 'after logout the old access token still works until it expires, as its own member only');
+    check(cAfter.json.people[0][0] === C.name, 'after logout the old access token still works until it expires, as its own member only');
   } else {
     check(cAfter.status >= 400, 'after logout the old access token is refused', cAfter.status);
   }

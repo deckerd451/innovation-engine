@@ -22,7 +22,7 @@
 --   JOIN cron.job j USING (jobid) WHERE j.jobname = 'clubhouse-presence-cleanup'
 --   GROUP BY status;
 --
--- Re-runnable: cron.schedule updates the job of the same name in place.
+-- Re-runnable: the job is dropped and scheduled again, active, with this command.
 
 BEGIN;
 
@@ -46,6 +46,8 @@ BEGIN
 END
 $install$;
 
+-- Recreate the job, so reapplying this file also restores a paused or edited one.
+SELECT cron.unschedule(jobid) FROM cron.job WHERE jobname = 'clubhouse-presence-cleanup';
 SELECT cron.schedule(
   'clubhouse-presence-cleanup',
   '* * * * *',

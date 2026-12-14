@@ -20,8 +20,9 @@
 --     replicas, point-in-time recovery or physical backups, and emptied after
 --     a crash). No names, no client grants, RLS on with no policies.
 --   * public.clubhouse_presence_sync(session, room, known_tag): the single
---     request. Renews the caller's lease and returns who is visible, or
---     {unchanged:true} when the caller's last tag still matches.
+--     request. Renews the caller's lease and returns who is visible as
+--     [[name, room], ...] with the caller first, or {unchanged:true} when the
+--     caller's last tag still matches.
 --   * public.clubhouse_presence_leave(session): stop being visible.
 --   * private.clubhouse_presence_cleanup(): removes expired rows; called by
 --     the scheduled job; not callable by clients.
@@ -148,8 +149,10 @@ BEGIN
     v_written := true;
   END IF;
 
-  -- One entry per member: their most recently active visible tab.
-  SELECT coalesce(jsonb_agg(jsonb_build_object('name', x.name, 'room', x.room, 'you', x.you)
+  -- One entry per member, their most recently active visible tab, as a
+  -- compact [name, room] pair (measured: less than half the bytes of an
+  -- object per entry). The caller is always first.
+  SELECT coalesce(jsonb_agg(jsonb_build_array(x.name, x.room)
                             ORDER BY x.you DESC, lower(x.name), x.name), '[]'::jsonb)
   INTO v_people
   FROM (

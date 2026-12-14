@@ -38,8 +38,8 @@ END $$;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA t TO anon, authenticated, service_role;
 CREATE FUNCTION t.s(n int) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$ SELECT format('5e000000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid $$;
 CREATE FUNCTION t.people(j jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS $$
-  SELECT coalesce(string_agg(e->>'name' || '@' || (e->>'room') || CASE WHEN (e->>'you')::boolean THEN '*' ELSE '' END, ','
-                     ORDER BY (e->>'you')::boolean DESC, (e->>'name') COLLATE "C"), '')
+  SELECT coalesce(string_agg((e->>0) || '@' || (e->>1) || CASE WHEN o = 1 THEN '*' ELSE '' END, ','
+                     ORDER BY o = 1 DESC, (e->>0) COLLATE "C"), '')
   FROM jsonb_array_elements(j->'people') WITH ORDINALITY AS a(e, o) $$;
 CREATE TABLE t.r (k text PRIMARY KEY, v jsonb);
 GRANT ALL ON t.r TO anon, authenticated, service_role;
@@ -123,8 +123,9 @@ INSERT INTO t.r SELECT 'a3', public.clubhouse_presence_sync(t.s(1), 'lounge', (S
 SELECT t.as(NULL);
 SELECT t.ok(t.people(v) = 'Ada Test@lounge*,<b>Gus</b>@roof,Ben Test@workshop', 'Ada sees everyone visible: ' || t.people(v)) FROM t.r WHERE k = 'a2';
 SELECT t.ok((v->>'unchanged')::boolean AND NOT v ? 'people', 'unchanged tag returns no list') FROM t.r WHERE k = 'a3';
-SELECT t.ok((SELECT v->'people' @> '[{"name": "<b>Gus</b>"}]' FROM t.r WHERE k = 'a2'), 'names are returned as stored data, unaltered');
-SELECT t.ok((SELECT (v->'people'->0->>'you')::boolean FROM t.r WHERE k = 'a2'), 'the caller is listed first');
+SELECT t.ok((SELECT v->'people' @> '[["<b>Gus</b>", "roof"]]' FROM t.r WHERE k = 'a2'), 'names are returned as stored data, unaltered');
+SELECT t.ok((SELECT v->'people'->0->>0 FROM t.r WHERE k = 'a2') = 'Ada Test', 'the caller is listed first');
+SELECT t.ok((SELECT bool_and(jsonb_typeof(e) = 'array' AND jsonb_array_length(e) = 2) FROM t.r, jsonb_array_elements(v->'people') e WHERE k = 'a2'), 'entries are [name, room] pairs');
 SELECT t.as(2);
 INSERT INTO t.r SELECT 'b2', public.clubhouse_presence_sync(t.s(2), 'sandbox', (SELECT v->>'tag' FROM t.r WHERE k = 'b1'));
 SELECT t.as(1);
