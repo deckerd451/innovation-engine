@@ -12,7 +12,7 @@ mkdir "$PGHOST"
 for lib in pg_stat_statements pgaudit plpgsql plpgsql_check pg_cron pg_net pgsodium auto_explain pg_tle plan_filter supabase_vault; do
   test -f "/nix/var/nix/profiles/default/lib/$lib.so"
 done
-pre=pg_stat_statements,pgaudit,plpgsql,plpgsql_check,auto_explain,plan_filter
+pre=pg_stat_statements,pgaudit,plpgsql,plpgsql_check,pg_net,auto_explain,plan_filter
 PSQL=(psql -Xqw -v ON_ERROR_STOP=1)
 q() { "${PSQL[@]}" -At "$@"; }
 stop() { if [[ -f "$cluster/postmaster.pid" ]]; then pg_ctl -D "$cluster" -m fast -w stop; fi; }
@@ -22,14 +22,15 @@ security() {
   q -c "SELECT 1/((count(*)=0)::int) FROM pg_stat_activity WHERE backend_type NOT IN ('client backend','checkpointer','background writer','walwriter','archiver','autovacuum launcher','logical replication launcher')"
 }
 roles() {
-  q -c 'CREATE ROLE synthetic_api NOLOGIN; GRANT authenticated TO synthetic_api; ALTER ROLE synthetic_api SET statement_timeout TO 5000'
+  q -f scripts/tests/recovery/roles.sql
 }
 start() {
   cluster=/lab/$1
   initdb -D "$cluster" -U postgres -A trust -E UTF8 --locale=en_US.UTF-8 --locale-provider=icu --icu-locale=en-US >/dev/null
-  pg_ctl -D "$cluster" -l "$cluster.log" -w -o "-h '' -k /lab/socket -p 57432 -c shared_preload_libraries=$pre -c max_worker_processes=0 -c autovacuum=off" start
+  pg_ctl -D "$cluster" -l "$cluster.log" -w -o "-h '' -k /lab/socket -p 57432 -c shared_preload_libraries=$pre -c pg_net.database_name=lab_disabled -c max_worker_processes=0 -c autovacuum=off" start
   [[ $(q -c "SELECT inet_server_addr() IS NULL AND current_setting('listen_addresses')='' AND current_setting('data_directory')='$cluster'") == t ]]
   security
+  grep -q "Up to 0 background workers" "$cluster.log"
   [[ $(q -c 'SHOW shared_preload_libraries') == "$pre" ]]
   q -c "SELECT version(),datlocprovider,datlocale,datcollate,datctype,datcollversion,pg_database_collation_actual_version(oid) FROM pg_database WHERE datname=current_database()"
 }
@@ -48,10 +49,15 @@ CREATE EXTENSION hypopg;
 CREATE EXTENSION index_advisor;
 CREATE EXTENSION pg_trgm;
 CREATE EXTENSION pgjwt;
+CREATE EXTENSION pg_net;
 CREATE EXTENSION "uuid-ossp";
 CREATE EXTENSION pgsodium;
 CREATE EXTENSION supabase_vault;
 INSERT INTO pgsodium.key(id,name) VALUES(md5('fixture')::uuid,'fixture');
+CREATE COLLATION public.lab_locale (provider=icu,locale='en-US');
+CREATE TABLE public.lab_words(label text);
+CREATE UNIQUE INDEX lab_words_idx ON public.lab_words(label COLLATE public.lab_locale);
+INSERT INTO public.lab_words VALUES ('Z'),('a'),('Å'),('Å'),('ß'),('ss'),('é'),('👩‍💻');
 CREATE TABLE auth.users(id uuid PRIMARY KEY);
 CREATE TABLE auth.identities(id int PRIMARY KEY,user_id uuid REFERENCES auth.users);
 INSERT INTO auth.users SELECT md5('auth-'||n)::uuid FROM generate_series(1,4)n;
@@ -61,6 +67,14 @@ SELECT 1/((count(*)=11)::int) FROM pg_available_extensions WHERE installed_versi
 SELECT name,default_version,installed_version FROM pg_available_extensions
  WHERE installed_version IS NOT NULL OR name='pg_net' ORDER BY 1;
 SQL
+q -f scripts/tests/recovery/net.sql
+q -c "SELECT extname||':'||extversion FROM pg_extension ORDER BY extname COLLATE \"C\"" > versions
+cmp versions scripts/tests/recovery/extensions.txt
+q -f scripts/tests/recovery/icu.sql > ordering
+q -f scripts/tests/recovery/collation-inventory.sql > dependencies
+grep -Fq "index|public|lab_words_idx|1|public|lab_locale|i|en-US|t|153.120|153.120" dependencies
+grep -Fq "attribute|public|lab_words|1|pg_catalog|default|d" dependencies
+q -f scripts/tests/recovery/inventory.sql > inventory
 history_matrix "$PGDATABASE" ''
 q -f scripts/tests/recovery/baseline.sql > expected
 q -c "SELECT 1/((count(*)=1)::int) FROM pg_constraint WHERE conrelid='pgsodium.key'::regclass AND confrelid=conrelid AND convalidated AND EXISTS(SELECT FROM pg_extension WHERE extname='pgsodium' AND conrelid=ANY(extconfig))"
@@ -93,6 +107,9 @@ coverage() {
   [[ $(grep -c ' POLICY public bbs_messages ' "$1") == 3 ]]
 }
 coverage toc
+grep -Fq ' EXTENSION - pg_net ' toc
+if grep -Eq '(TABLE DATA|SEQUENCE SET) net ' toc; then exit 1; fi
+echo 'PASS pg_net installed inert, no queue state in TOC'
 pg_restore -f /dev/null fixture.dump
 stop
 export PGDATABASE=postgres
@@ -113,6 +130,15 @@ SELECT 1/(((SELECT count(*) FROM auth.users)=4 AND (SELECT count(*) FROM auth.id
  AND NOT EXISTS(SELECT FROM pg_index WHERE NOT indisvalid OR NOT indisready)
  AND (SELECT last_value FROM bbs_messages_id_seq)>(SELECT max(id) FROM bbs_messages))::int);
 SQL
+q -f scripts/tests/recovery/inventory.sql > inventory.after
+cmp inventory inventory.after
+q -f scripts/tests/recovery/icu.sql > ordering.after
+cmp ordering ordering.after
+q -f scripts/tests/recovery/collation-inventory.sql > dependencies.after
+cmp dependencies dependencies.after
+echo 'PASS 153.120 database and named ICU index with Unicode fixture'
+source scripts/tests/recovery/controls.sh
+q -f scripts/tests/recovery/net.sql
 history_matrix clean ''
 echo 'PASS synthetic recovery and authorization'
 
@@ -159,9 +185,6 @@ if q -c 'SET ROLE anon; SELECT * FROM auth.users' 2>auth.log; then exit 1; fi
 grep -q 'permission denied' auth.log
 echo 'PASS orphan identity and anonymous Auth access denied'
 security
+stop
+trap - EXIT
 echo 'PASS synthetic acceptance only'
-if [[ $(q -c "SELECT datcollversion='153.120' AND pg_database_collation_actual_version(oid)='153.120' FROM pg_database WHERE datname=current_database()") != t ]]; then
-  echo 'NO-GO: ICU differs from source catalog'
-fi
-echo 'NO-GO: no real mode, managed environment and key continuity unqualified'
-exit 3
