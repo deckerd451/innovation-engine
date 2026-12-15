@@ -159,6 +159,30 @@ psql(`INSERT INTO public.bbs_messages (text, username, user_id, channel_id) VALU
   check((await d.post('two', { userId: grace.userId, name: grace.name })).why === 'slow_down', 'a second entry within 10 seconds waits');
 }
 
+/* ---- rehearsal ONLY, on this throwaway stack: the smallest server-side hardening (see
+   docs/bbs-guestbook-hardening.md). Never applied to a project by this test. */
+{
+  const READ = `SELECT qual FROM pg_policies WHERE schemaname = 'public' AND tablename = 'bbs_messages' AND policyname = 'bbs_messages_member_read'`;
+  check(psql(READ) === 'true', 'rehearsal baseline: the read policy is production\'s (USING true)');
+  psql(`ALTER POLICY bbs_messages_member_read ON public.bbs_messages USING (channel_id IS NULL AND (SELECT private.current_active_community_id()) IS NOT NULL)`);
+  const bareRead = await bare.client.from('bbs_messages').select('id');
+  check(!bareRead.error && bareRead.data.length === 0, 'hardened: an account with no member profile reads nothing');
+  const offRead = await off.client.from('bbs_messages').select('id');
+  check(!offRead.error && offRead.data.length === 0, 'hardened: a disabled account reads nothing');
+  const chanRead = await ada.client.from('bbs_messages').select('id').not('channel_id', 'is', null);
+  check(!chanRead.error && chanRead.data.length === 0, 'hardened: nobody reads project-channel messages through the general read policy');
+  const p = await createGuestbookData({ getClient: async () => ada.client }).latest();
+  check(p && p.entries.length > 0, 'hardened: the Guestbook still reads for active members');
+  const w = await createGuestbookData({ getClient: async () => ada.client, now: () => Date.now() + 3_600_000 }).post('after hardening', { userId: ada.userId, name: ada.name });
+  check(w.ok, 'hardened: the Guestbook still posts for active members', JSON.stringify(w));
+  const anonRead = await createClient(API_URL, ANON_KEY, { auth: { persistSession: false } }).from('bbs_messages').select('id');
+  check(!anonRead.error && anonRead.data.length === 0, 'hardened: visitors still read nothing');
+  psql(`ALTER POLICY bbs_messages_member_read ON public.bbs_messages USING (true)`);
+  check(psql(READ) === 'true', 'rollback restores production\'s read policy exactly');
+  const back = await bare.client.from('bbs_messages').select('id');
+  check(!back.error && back.data.length > 0, 'after rollback, behaviour is as before (the known issue returns)');
+}
+
 report.clubhouseCommit = process.env.CLUBHOUSE_SHA || null;
 console.log(`Clubhouse commit tested: ${report.clubhouseCommit}`);
 report.finished = new Date().toISOString();
