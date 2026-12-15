@@ -117,6 +117,39 @@ psql(`INSERT INTO public.bbs_messages (text, username, user_id, channel_id) VALU
   check((adel.data || []).length === 1, 'an administrator can still remove an entry (existing BBS moderation)');
 }
 
+/* ---- deterministic pagination on the real API: many entries at one instant, across page boundaries */
+{
+  psql(`INSERT INTO public.bbs_messages (text, username, created_at) SELECT 'same-instant ' || g, 'Burst', timestamptz '2026-03-03 03:03:03.123456+00' FROM generate_series(1, 120) g`);
+  const d = createGuestbookData({ getClient: async () => ada.client });
+  let p = await d.latest(); let seen = p.entries;
+  while (p.more) { p = await d.older(seen[0]); seen = [...p.entries, ...seen]; }
+  const ids = seen.map((e) => e.id);
+  const all = psql(`SELECT count(*) FROM public.bbs_messages WHERE channel_id IS NULL`);
+  check(ids.length === Number(all) && new Set(ids).size === ids.length, `every general-board entry exactly once through earlier pages (${ids.length} of ${all})`);
+  const burst = seen.filter((e) => e.text.startsWith('same-instant'));
+  check(burst.length === 120 && burst.every((e, i) => i === 0 || burst[i - 1].id < e.id), 'the 120 same-instant entries come once each, in id order');
+  check(burst[0].ts.includes('.123456'), 'cursors keep the database\'s microseconds', burst[0].ts);
+  // Refresh: an admin removes one on screen, one new entry arrives at the same instant.
+  const gone = burst[60].id;
+  await boss.client.from('bbs_messages').delete().eq('id', gone);
+  psql(`INSERT INTO public.bbs_messages (text, username, created_at) VALUES ('same-instant late', 'Burst', timestamptz '2026-03-03 03:03:03.123456+00')`);
+  const r = await d.span(burst[0]);
+  const rids = r.entries.map((e) => e.id);
+  check(r.complete && !rids.includes(gone) && r.entries.some((e) => e.text === 'same-instant late'), 'Refresh: the removed entry is gone, the same-instant newcomer is in');
+}
+
+/* ---- membership revoked mid-session */
+{
+  const d = createGuestbookData({ getClient: async () => grace.client });
+  const p = await d.latest();
+  psql(`UPDATE public.community SET is_disabled = true WHERE user_id = '${grace.userId}'`);
+  check(await d.span(p.entries[0]) === null, 'revoked: Refresh reads nothing');
+  check((await d.post('still here?', { userId: grace.userId, name: grace.name })).why === 'signin', 'revoked: the Guestbook does not post');
+  const raw = await grace.client.from('bbs_messages').insert({ user_id: grace.userId, username: grace.name, text: 'still here?' });
+  check(!!raw.error, 'revoked: production refuses the entry too', JSON.stringify(raw.error));
+  psql(`UPDATE public.community SET is_disabled = false WHERE user_id = '${grace.userId}'`);
+}
+
 /* ---- the cooldown is the Guestbook's own, before the server */
 {
   let t = Date.now();
