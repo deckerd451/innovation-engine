@@ -18,7 +18,7 @@ on:
     inputs:
       clubhouse_ref:
         description: charlestonhacks.github.io ref with clubhouse/yarnwall.js
-        default: 'main'
+        default: '19052ab1bc8d3a5e336c598c43b032813b801caf'
 
 permissions:
   contents: read
@@ -48,7 +48,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Charlestonhacks/charlestonhacks.github.io
-          ref: ${{ inputs.clubhouse_ref || 'main' }}
+          ref: ${{ inputs.clubhouse_ref || '19052ab1bc8d3a5e336c598c43b032813b801caf' }}
           path: site
           persist-credentials: false
 
