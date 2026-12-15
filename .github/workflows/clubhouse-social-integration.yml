@@ -87,9 +87,10 @@ jobs:
           REPORT: ${{ runner.temp }}/clubhouse-social-load.json
           LOAD_SIZES: ${{ inputs.load_sizes || '10,25,50' }}
         run: |
+          set -o pipefail  # a failing load run must fail this step, even through tee
           set -a; . "$RUNNER_TEMP/stack.env"; set +a
           node scripts/tests/clubhouse-social/load.mjs | tee "$RUNNER_TEMP/clubhouse-social-load.txt"
-          { echo '### Clubhouse presence + social: egress and delivery'; grep '^|' "$RUNNER_TEMP/clubhouse-social-load.txt"; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### Clubhouse presence + social: egress and delivery'; grep '^|' "$RUNNER_TEMP/clubhouse-social-load.txt"; grep -E '^(NOTE|FAIL) ' "$RUNNER_TEMP/clubhouse-social-load.txt" || true; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Rollback leaves presence intact
         run: |

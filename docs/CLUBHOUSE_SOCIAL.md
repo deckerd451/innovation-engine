@@ -1,6 +1,8 @@
 # Clubhouse social interaction, Phase 1
 
-**Status: draft, not applied.** Release needs the owner's final approval. Until then both PRs stay draft:
+**Status (15 Dec 2026): database applied to production with talk and reports OFF; Doug Hamilton designated as the initial moderator; awaiting the activation checkpoint.** A backup moderator is to be designated by the owner. Talk is not enabled for the community until separately approved after moderation coverage is confirmed and a supervised production test is completed.
+
+The changes were made through these PRs:
 - innovation-engine #550 (this repository): database, operations, tests.
 - charlestonhacks.github.io #585: the Clubhouse pages, the moderation panel, the design and security review (`docs/clubhouse/social-phase1.md`).
 

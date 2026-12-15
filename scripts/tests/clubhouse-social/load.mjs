@@ -152,7 +152,15 @@ async function main() {
     console.log(`| ${r.visitors} | ${r.scenario} | ${r.requests_per_visitor_minute} | ${r.egress_per_visitor_hour_kb} / ${r.egress_gzip_per_visitor_hour_kb} | ${r.latency_ms_p95} ms | ${r.delivered_pct ?? '-'}% | ${r.delivery_ms_p50} / ${r.delivery_ms_p95} ms | ${JSON.stringify(r.refusals)} |`);
   }
   writeFileSync(process.env.REPORT || 'clubhouse-social-load.json', JSON.stringify({ started: new Date().toISOString(), room_message_every_ms: EVERY, results }, null, 2));
-  const bad = results.filter((r) => r.errors || Object.keys(r.refusals).length || (r.delivered_pct !== null && r.delivered_pct < 99));
-  if (bad.length) { console.log(`\nFAIL ${bad.length} scenario(s) had errors, refusals or incomplete delivery`); process.exit(1); }
+  // Rate-limit refusals ('slow_down') are the approved limits working: the simulation picks speakers at
+  // random, so a member occasionally sends 5 lines in 15 s. They are reported, not failures. Anything else is.
+  const limited = (r) => Object.entries(r.refusals).filter(([k]) => k === 'send:slow_down').reduce((n, [, v]) => n + v, 0);
+  const unexpected = (r) => Object.keys(r.refusals).filter((k) => k !== 'send:slow_down');
+  for (const r of results) if (limited(r)) console.log(`NOTE ${r.visitors} ${r.scenario}: ${limited(r)} send(s) hit the approved per-member rate limit (expected under random bursts)`);
+  const bad = results.filter((r) => r.errors || unexpected(r).length || (r.delivered_pct !== null && r.delivered_pct < 99));
+  if (bad.length) {
+    for (const r of bad) console.log(`FAIL ${r.visitors} ${r.scenario}: errors=${r.errors} unexpected=${JSON.stringify(unexpected(r))} delivered=${r.delivered_pct}`);
+    process.exit(1);
+  }
 }
 main().catch((e) => { console.error(e); process.exit(1); });
