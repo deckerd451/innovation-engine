@@ -108,7 +108,7 @@ async function open(m, { mobile = false, path: p = '/clubhouse/' } = {}) {
   page.on('pageerror', (e) => page.__errors.push(String(e)));
   page.__console = [];
   page.on('console', (msg) => { page.__console.push(`${msg.type()}: ${msg.text()}`.slice(0, 300)); if (page.__console.length > 60) page.__console.shift(); });
-  page.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(PROD)) page.__console.push(`http ${r.status()} ${r.url().replace(PROD, '')}`); });
+  page.on('response', (r) => { if (r.status() >= 400 && new URL(r.url()).origin === PROD) page.__console.push(`http ${r.status()} ${new URL(r.url()).pathname}`); });
   page.on('dialog', (d) => d.accept());
   page.__member = m;
   await page.goto(BASE + p);
