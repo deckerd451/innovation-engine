@@ -740,38 +740,6 @@ CREATE POLICY "Users can view their own notifications" ON public.notifications A
    FROM community
   WHERE (community.user_id = auth.uid()))));
 
-GRANT DELETE, INSERT, REFERENCES, TRIGGER, TRUNCATE, UPDATE ON public.community TO anon;
-
-GRANT DELETE, INSERT, REFERENCES, TRIGGER, TRUNCATE, UPDATE ON public.community TO authenticated;
-
-GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.theme_circles TO anon;
-
-GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.theme_circles TO authenticated;
-
-GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.projects TO anon;
-
-GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.projects TO authenticated;
-
-GRANT DELETE, INSERT, SELECT, UPDATE ON public.project_members TO authenticated;
-
-GRANT SELECT ON public.project_members TO anon;
-
-GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.opportunities TO anon;
-
-GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.opportunities TO authenticated;
-
-GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.opportunity_interests TO anon;
-
-GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.opportunity_interests TO authenticated;
-
-GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.bbs_channels TO anon;
-
-GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.bbs_channels TO authenticated;
-
-GRANT SELECT ON public.notifications TO anon;
-
-GRANT SELECT ON public.notifications TO authenticated;
-
 CREATE TRIGGER auto_add_creator_as_member AFTER INSERT ON public.projects FOR EACH ROW EXECUTE FUNCTION add_creator_as_member();
 
 CREATE TRIGGER auto_create_project_channel AFTER INSERT ON public.projects FOR EACH ROW EXECUTE FUNCTION create_project_channel();
@@ -831,3 +799,34 @@ REVOKE ALL ON FUNCTION projects_sync_name_title() FROM PUBLIC;
 REVOKE ALL ON FUNCTION projects_sync_skills() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION update_updated_at_column() FROM PUBLIC;
+
+-- Exact table and column privileges for anon/authenticated, from production's ACLs
+-- (read-only extraction, 15 Dec 2026). A local stack grants everything on new tables
+-- by default, so revoke first: the tests then see production's privileges, not broader ones.
+REVOKE ALL ON public.community FROM anon, authenticated;
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, TRIGGER, TRUNCATE, UPDATE ON public.community TO anon;
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, TRIGGER, TRUNCATE, UPDATE ON public.community TO authenticated;
+GRANT SELECT (availability, avatar_storage_path, bids_accepted, bids_submitted, bio, connection_count, created_at, current_streak, daily_quests_completed, endorsements, endorsements_given, endorsements_received, id, image_path, image_url, interests, is_disabled, is_hidden, last_activity_date, last_login, last_seen_at, last_start_view_at, level, login_streak, name, newsletter_opt_in, newsletter_opt_in_at, onboarding_completed, onboarding_completed_at, onboarding_started_at, onboarding_step, photo_consent_at, photo_visible, previous_login_at, profile_completed, projects_created, projects_joined, role, skills, start_view_count, total_xp, updated_at, user_id, user_role, x, xp, y) ON public.community TO anon;
+GRANT SELECT (availability, avatar_storage_path, bids_accepted, bids_submitted, bio, connection_count, created_at, current_streak, daily_quests_completed, endorsements, endorsements_given, endorsements_received, id, image_path, image_url, interests, is_disabled, is_hidden, last_activity_date, last_login, last_seen_at, last_start_view_at, level, login_streak, name, newsletter_opt_in, newsletter_opt_in_at, onboarding_completed, onboarding_completed_at, onboarding_started_at, onboarding_step, photo_consent_at, photo_visible, previous_login_at, profile_completed, projects_created, projects_joined, role, skills, start_view_count, total_xp, updated_at, user_id, user_role, x, xp, y) ON public.community TO authenticated;
+REVOKE ALL ON public.theme_circles FROM anon, authenticated;
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.theme_circles TO anon;
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.theme_circles TO authenticated;
+REVOKE ALL ON public.projects FROM anon, authenticated;
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.projects TO anon;
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.projects TO authenticated;
+REVOKE ALL ON public.project_members FROM anon, authenticated;
+GRANT MAINTAIN, SELECT ON public.project_members TO anon;
+GRANT DELETE, INSERT, MAINTAIN, SELECT, UPDATE ON public.project_members TO authenticated;
+REVOKE ALL ON public.opportunities FROM anon, authenticated;
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.opportunities TO anon;
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.opportunities TO authenticated;
+REVOKE ALL ON public.opportunity_interests FROM anon, authenticated;
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.opportunity_interests TO anon;
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.opportunity_interests TO authenticated;
+REVOKE ALL ON public.bbs_channels FROM anon, authenticated;
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.bbs_channels TO anon;
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON public.bbs_channels TO authenticated;
+REVOKE ALL ON public.notifications FROM anon, authenticated;
+GRANT MAINTAIN, SELECT ON public.notifications TO anon;
+GRANT MAINTAIN, SELECT ON public.notifications TO authenticated;
+GRANT UPDATE (read) ON public.notifications TO authenticated;

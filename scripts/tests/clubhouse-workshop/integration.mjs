@@ -194,6 +194,8 @@ psql(`UPDATE public.community SET is_hidden = false WHERE id = '${linus.cid}'`);
 /* ---- disabled member */
 check(await data(off).loadBoard() === null, 'a disabled member gets no board');
 
+report.clubhouseCommit = process.env.CLUBHOUSE_SHA || null;
+console.log(`Clubhouse commit tested: ${report.clubhouseCommit}`);
 report.finished = new Date().toISOString();
 report.failures = failures;
 if (process.env.REPORT) writeFileSync(process.env.REPORT, JSON.stringify(report, null, 2));
