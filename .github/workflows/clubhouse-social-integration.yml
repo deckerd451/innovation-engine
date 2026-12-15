@@ -14,6 +14,13 @@ on:
       - 'scripts/tests/clubhouse-social/**'
       - '.github/workflows/clubhouse-social-integration.yml'
   workflow_dispatch:
+    inputs:
+      clubhouse_ref:
+        description: charlestonhacks.github.io ref with the Clubhouse pages to test end to end
+        default: 'feat/clubhouse-social'
+      load_sizes:
+        description: Visible visitors per load scenario, comma-separated
+        default: '10,25,50'
 
 permissions:
   contents: read
@@ -26,7 +33,7 @@ jobs:
   supabase-stack:
     name: clubhouse-social (local Supabase stack)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       SUPABASE_CLI: supabase@3.6.0
       SUPABASE_TELEMETRY_DISABLED: '1'
@@ -55,6 +62,35 @@ jobs:
           set -a; . "$RUNNER_TEMP/stack.env"; set +a
           DRIVER=stack node scripts/tests/clubhouse-social/integration.mjs
 
+      - name: Check out the Clubhouse pages (charlestonhacks.github.io)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Charlestonhacks/charlestonhacks.github.io
+          ref: ${{ inputs.clubhouse_ref || 'feat/clubhouse-social' }}
+          path: site
+          persist-credentials: false
+
+      - name: Install Playwright (Chromium)
+        run: |
+          npm i --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: End to end, several members in real browsers
+        env:
+          REPORT: ${{ runner.temp }}/clubhouse-social-e2e.json
+        run: |
+          set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          MODE=stack SITE_DIR="$GITHUB_WORKSPACE/site" node scripts/tests/clubhouse-social/e2e.mjs
+
+      - name: Egress and delivery at 10, 25 and 50 visible visitors
+        env:
+          REPORT: ${{ runner.temp }}/clubhouse-social-load.json
+          LOAD_SIZES: ${{ inputs.load_sizes || '10,25,50' }}
+        run: |
+          set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          node scripts/tests/clubhouse-social/load.mjs | tee "$RUNNER_TEMP/clubhouse-social-load.txt"
+          { echo '### Clubhouse presence + social: egress and delivery'; grep '^|' "$RUNNER_TEMP/clubhouse-social-load.txt"; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Rollback leaves presence intact
         run: |
           set -a; . "$RUNNER_TEMP/stack.env"; set +a
@@ -69,7 +105,10 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: clubhouse-social-report
-          path: ${{ runner.temp }}/clubhouse-social-report.json
+          path: |
+            ${{ runner.temp }}/clubhouse-social-report.json
+            ${{ runner.temp }}/clubhouse-social-e2e.json
+            ${{ runner.temp }}/clubhouse-social-load.json
           if-no-files-found: ignore
           retention-days: 30
 
