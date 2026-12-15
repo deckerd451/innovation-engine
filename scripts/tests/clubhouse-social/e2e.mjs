@@ -70,7 +70,7 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
 const site = http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   let f = path.join(SITE, p);
-  if (!f.startsWith(SITE)) { res.writeHead(403); res.end(); return; }
+  if (f !== SITE && !f.startsWith(SITE + path.sep)) { res.writeHead(403); res.end(); return; }
   if (existsSync(f) && statSync(f).isDirectory()) f = path.join(f, 'index.html');
   if (!existsSync(f)) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' });
