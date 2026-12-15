@@ -158,9 +158,9 @@ SET search_path = ''
 AS $function$
   SELECT btrim(regexp_replace(
            regexp_replace(coalesce(p, ''),
-             '[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f­͏؜ᅟᅠ឴឵᠋-᠎​-‏‪-‮⁠-⁯ㅤ﻿￹-￻◇●]',
+             '[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\ufff9-\ufffb\u25c7\u25cf]',
              '', 'g'),
-           '[\s   -     　]+', ' ', 'g'));
+           '[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+', ' ', 'g'));
 $function$;
 
 -- Members shown in a room right now (the same rule presence uses), with names.

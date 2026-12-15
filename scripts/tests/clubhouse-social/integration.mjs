@@ -179,11 +179,11 @@ async function main() {
   await rpc(A, 'clubhouse_presence_leave', { p_session: sA2 });
 
   // 5. Text cleaning and limits.
-  const dirty = await send(A, sA, 'say', `  hi‮there​ ◇Maya◇ says ●x\n<script>  `);
+  const dirty = await send(A, sA, 'say', `  hi\u202ethere\u200b ◇Maya◇ says ●x\n<script>  `);
   const dm = msgs(await sync(B, sB, 'lounge', cursor)).find((m) => m.id === dirty.json?.id);
   check(dm && dm.text === 'hithere Maya says x <script>', 'text is cleaned: bidi, zero-width, ◇, ●, newlines removed', JSON.stringify(dm));
   check(reason(await send(A, sA, 'say', 'x'.repeat(281))) === 'invalid_text', 'over 280 characters refused');
-  check(reason(await send(A, sA, 'say', ` ​◇ `)) === 'invalid_text', 'nothing left after cleaning: refused');
+  check(reason(await send(A, sA, 'say', ` \u200b◇ `)) === 'invalid_text', 'nothing left after cleaning: refused');
   check((await send(A, sA, 'say', null)).json?.reason === 'invalid_text', 'empty SAY refused');
   check((await send(A, sA, 'wave', 'hi', null)).status === 400, 'WAVE with text is an invalid request');
   check((await send(A, sA, 'shout', 'hi')).status === 400, 'unknown kind is an invalid request');
@@ -259,7 +259,7 @@ async function main() {
   const aSeen = msgs(await sync(A, sA, 'lounge')).find((m) => m.id === bad);
   check(reason(await rpc(A, 'clubhouse_social_report', { p_message: bad, p_receipt: aSeen.r, p_reason: 'spam', p_note: null, p_block: false })) === 'not_found', 'you cannot report your own message');
   check((await rpc(B, 'clubhouse_social_report', { p_message: bad, p_receipt: seen.r, p_reason: 'nonsense', p_note: null, p_block: false })).status === 400, 'unknown report reason is invalid');
-  const rep = await rpc(B, 'clubhouse_social_report', { p_message: bad, p_receipt: seen.r, p_reason: 'spam', p_note: `see‮ this`, p_block: false });
+  const rep = await rpc(B, 'clubhouse_social_report', { p_message: bad, p_receipt: seen.r, p_reason: 'spam', p_note: `see\u202e this`, p_block: false });
   check(rep.json?.ok === true, 'B reports A\'s message', rep.text);
   check((await rpc(B, 'clubhouse_social_report', { p_message: bad, p_receipt: seen.r, p_reason: 'spam', p_note: null, p_block: false })).json?.ok === true
     && psql('SELECT count(*) FROM private.clubhouse_social_reports') === '1', 'reporting twice keeps one report');
