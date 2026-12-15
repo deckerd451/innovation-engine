@@ -50,7 +50,7 @@ No `supabase/**`, `assets/**` or UI edits.
 **Next eligible P2 work:** a direct developmental-instrument proposal (needs separate review per Work); a time-to-outcome model so delays are costed in every family; a strategy-interaction search beyond main effects, with the same transfer gates; wiring `previouslyConnected` into the protocol once Work confirms it.
 
 ## P3 — "Member since" (month and year) on member profiles and the Yarn Wall
-**Status:** Queued 2026-12-15 at the operator's request. Small display-only enhancement. **Blocked on a data decision (below).** No schema, permission or data changes proposed yet.
+**Status:** **Deferred** (operator decision, 2026-12-15) until reliable historical membership dates are available. Documented future enhancement; no work scheduled.
 - Show "Member since Month YYYY" on Innovation Engine member profiles and in the Clubhouse Yarn Wall member detail panel.
 - Respect profile visibility: nothing for hidden (`is_hidden`) or disabled profiles, and only where the viewer can already see that profile. Never shown in lists, sorts or filters.
 - Omit unknown or unreliable dates rather than guessing.
@@ -62,10 +62,7 @@ No `supabase/**`, `assets/**` or UI edits.
 - The February 2026 sign-in migration did **not** reset dates (checked against `community_backup_pre_oauth_migration`).
 - No other table holds a community join date (`joined_at` columns are for projects, teams, themes and organizations).
 
-**Options for the operator to choose (no work starts until chosen):**
-1. Label it honestly as **"On Innovation Engine since Month YYYY"** from `created_at`, and omit it for profiles created in the launch import window (until 2025-04-30) and for unclaimed imported profiles, where it describes the import.
-2. Add a **member-declared, optional** "Member of CharlestonHacks since" (month and year, visible under the same profile visibility). This needs a reviewed migration and is the only route to a true community date.
-3. Defer until an authoritative source (for example a Meetup join-date export, handled outside this public repo) is available.
+**Decided (2026-12-15):** do **not** add a self-reported date field, and do **not** substitute profile creation dates (`community.created_at`) or any label based on them. Revisit only when an authoritative historical source of community membership dates exists and can be matched without publishing member data.
 
 **Acceptance:** month and year only; omitted when unknown or hidden; no ranking or badges; tests for hidden, disabled, unknown and visible profiles on both surfaces; Yarn Wall change in the Clubhouse PR series, with its real-schema integration test updated.
 
