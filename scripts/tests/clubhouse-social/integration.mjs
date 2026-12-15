@@ -114,6 +114,8 @@ async function main() {
     psqlFile('supabase/sql/migrations/20261216_clubhouse_social.sql');
     const ver = psqlRows('supabase/sql/diagnostics/clubhouse_social_verify.sql');
     check(ver.length > 0 && ver.every((r) => r[1] === 't'), 'operator verification passes on the stack', JSON.stringify(ver.filter((r) => r[1] !== 't')));
+    report.fingerprint = (ver.find((r) => r[0].startsWith('function fingerprint')) || [])[2];
+    console.log(`function fingerprint ${report.fingerprint}`);
   }
   check(psql(`SELECT count(*) FROM cron.job WHERE jobname = 'clubhouse-social-cleanup'`) === '1', 'migration applies (twice), one cleanup job');
   check(psql(`SELECT enabled::text || reports_enabled::text FROM private.clubhouse_social_switch`) === 'falsefalse', 'social and reports start switched OFF');

@@ -246,6 +246,8 @@ async function main() {
   await pa.waitForFunction(() => !document.querySelector('#out .has-real'), null, { timeout: 10000 }).catch(() => {});
   const leftover = await pa.evaluate(() => document.querySelector('#out').innerText);
   check(!/Ben Franklin●|Cy Twombly●|back again|Hello from the porch/.test(leftover.replace(/\n?\(real member\)\n?/g, '')), 'signing out clears every member line and your own talk');
+  // Wait until sign-out has finished (it clears the stored session asynchronously) before signing in as Alan.
+  await pa.waitForFunction(() => !localStorage.getItem('supabase.auth.token') && /not signed in|Visiting/i.test(document.querySelector('#who')?.textContent || ''), null, { timeout: 15000 });
   await pa.evaluate((s) => localStorage.setItem('supabase.auth.token', s), JSON.stringify(A2.session));
   await pa.reload();
   await start(pa, 'alan');
