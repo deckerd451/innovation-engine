@@ -49,6 +49,26 @@ No `supabase/**`, `assets/**` or UI edits.
 **In review, PR #418 (2026-11-28, Claude Code session `session_01P7eC6Y7rZXQnDEfN7QGyJb`, branch `hpoe-transfer-learning`, stacked on #412):** offline and synthetic only. It adds six scenario families on #413's planner (prerequisite, team-size, indirect-discovery, branching, convergence, repeated), cross-domain transfer learning, and adversarial and evaluation-gaming suites (`docs/HPOE_TRANSFER_AND_ROBUSTNESS.md`). After the independent review, only `prerequisite: plan` survives every check. It is activated in the offline registry only. Across held-out domains, the transfer learner was harmful in 0 of 36 folds versus 16 of 36 for a naive per-domain learner. "Plan explicit intermediate steps" is the one replicated cross-family principle. The review also reversed the earlier offline activations of branching and repeated propagation. No production promotion.
 **Next eligible P2 work:** a direct developmental-instrument proposal (needs separate review per Work); a time-to-outcome model so delays are costed in every family; a strategy-interaction search beyond main effects, with the same transfer gates; wiring `previouslyConnected` into the protocol once Work confirms it.
 
+## P3 — "Member since" (month and year) on member profiles and the Yarn Wall
+**Status:** Queued 2026-12-15 at the operator's request. Small display-only enhancement. **Blocked on a data decision (below).** No schema, permission or data changes proposed yet.
+- Show "Member since Month YYYY" on Innovation Engine member profiles and in the Clubhouse Yarn Wall member detail panel.
+- Respect profile visibility: nothing for hidden (`is_hidden`) or disabled profiles, and only where the viewer can already see that profile. Never shown in lists, sorts or filters.
+- Omit unknown or unreliable dates rather than guessing.
+- No seniority rankings, badges, tenure tiers, "longest-serving" lists or sorting by date.
+
+**Data finding (read-only check, 2026-12-15):** there is **no reliable original community membership date** in the database.
+- `community.created_at` is present for every profile, but it records when the **Innovation Engine profile** was created. The earliest is 2025-03-24 (Innovation Engine profiles began then), and the launch month alone holds about a quarter of all profiles. Members who joined CharlestonHacks earlier (for example through Meetup) show their Innovation Engine date, not their community date.
+- Most profiles are not linked to a sign-in account. A few profiles predate their account, and a few were created more than 30 days after it (imported, then claimed). So the date can describe an import, not a person's decision to join.
+- The February 2026 sign-in migration did **not** reset dates (checked against `community_backup_pre_oauth_migration`).
+- No other table holds a community join date (`joined_at` columns are for projects, teams, themes and organizations).
+
+**Options for the operator to choose (no work starts until chosen):**
+1. Label it honestly as **"On Innovation Engine since Month YYYY"** from `created_at`, and omit it for profiles created in the launch import window (until 2025-04-30) and for unclaimed imported profiles, where it describes the import.
+2. Add a **member-declared, optional** "Member of CharlestonHacks since" (month and year, visible under the same profile visibility). This needs a reviewed migration and is the only route to a true community date.
+3. Defer until an authoritative source (for example a Meetup join-date export, handled outside this public repo) is available.
+
+**Acceptance:** month and year only; omitted when unknown or hidden; no ranking or badges; tests for hidden, disabled, unknown and visible profiles on both surfaces; Yarn Wall change in the Clubhouse PR series, with its real-schema integration test updated.
+
 ## Agent claim format
 Record agent/session identifier, UTC timestamp, branch, task, paths to be edited, dependencies, acceptance criteria and current status in the relevant PR, or propose a short backlog change PR. Claims are advisory, not mutual exclusion. Keep agent sessions from editing overlapping files. After merge, update backlog and remove stale claims. 
 
