@@ -69,6 +69,7 @@ jobs:
         run: |
           (cd "$RUNNER_TEMP/stack" && npm exec --yes --package="$SUPABASE_CLI" -- supabase status --workdir "$RUNNER_TEMP/stack" -o env) | grep -E '^[A-Z_]+=' > "$RUNNER_TEMP/stack.env"
           set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          export CLUBHOUSE_SHA="$(git -C site rev-parse HEAD)"
           node scripts/tests/clubhouse-yarnwall/integration.mjs
 
       - name: Keep the report

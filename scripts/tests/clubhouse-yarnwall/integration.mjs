@@ -108,9 +108,19 @@ check(await loadReal(off.client) === null, 'a disabled member gets no wall');
   check(JSON.stringify(list.map((x) => x.title)) === JSON.stringify(['Tide Alarm']), 'projects together: real team rows, pending excluded', JSON.stringify(list));
 }
 
+/* ---- an ended connection is gone on the next load (what the wall re-checks before acting) */
+{
+  psql(`DELETE FROM public.connections WHERE from_user_id = '${ada.cid}' AND to_user_id = '${grace.cid}'`);
+  const r = await loadReal(ada.client);
+  check(!r.people.some((p) => p.name === grace.name) && r.people.some((p) => p.name === linus.name), 'an ended connection disappears on the next load', r.people.map((p) => p.name));
+  link(ada, grace, 'accepted');
+}
+
 /* ---- nothing was written */
 check(psql(`SELECT count(*) FROM public.connections`) === '8', 'the wall never creates relationships');
 
+report.clubhouseCommit = process.env.CLUBHOUSE_SHA || null;
+console.log(`Clubhouse commit tested: ${report.clubhouseCommit}`);
 report.finished = new Date().toISOString();
 report.failures = failures;
 if (process.env.REPORT) writeFileSync(process.env.REPORT, JSON.stringify(report, null, 2));
