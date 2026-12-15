@@ -11,7 +11,7 @@
 // Clubhouse's rules (SITE_DIR/clubhouse/lantern.js) and all must agree. Writes REPORT.
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -29,8 +29,8 @@ const ACT_EVERY = Number(process.env.ACT_EVERY_MS || 6000);
 const ROOMS = ['porch', 'lobby', 'lounge', 'workshop', 'sandbox', 'roof', 'cellar'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const psql = (sql) => execFileSync('psql', [DB, '-X', '-At', '-q', '-v', 'ON_ERROR_STOP=1', '-c', sql], { encoding: 'utf8' }).trim();
-const L = await import(pathToFileURL(path.join(process.env.SITE_DIR, 'clubhouse/lantern.js')).href);
-function mulberry32(a) { return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const SITE_VER = (readFileSync(path.join(process.env.SITE_DIR, 'clubhouse/index.html'), 'utf8').match(/app\.js\?v=([0-9a-z]+)/) || [])[1];
+const L = await import(pathToFileURL(path.join(process.env.SITE_DIR, 'clubhouse/lantern.js')).href + (SITE_VER ? `?v=${SITE_VER}` : ''));
 
 async function http(fn, token, body) {
   const t0 = performance.now();
@@ -78,12 +78,12 @@ async function scenario(players, bystanders, nRounds) {
   for (const c of by) await sync('by', c, c.room);
   for (const R of rounds) {
     const [host, ...rest] = R.players;
-    const inv = await http('clubhouse_coop_invite', host.token, { p_session: host.session, p_room: R.room, p_rules: 1 }); tally('player', inv);
+    const inv = await http('clubhouse_coop_invite', host.token, { p_session: host.session, p_room: R.room, p_rules: L.RULES_VERSION }); tally('player', inv);
     R.id = inv.json.round; host.seat = 0;
     for (const c of rest) {
       const seen = await sync('player', c, R.room);
       if (seen.json?.coop?.invite?.round !== R.id) refuse('invite_not_seen');
-      const a = await http('clubhouse_coop_accept', c.token, { p_session: c.session, p_round: R.id, p_rules: 1 }); tally('player', a);
+      const a = await http('clubhouse_coop_accept', c.token, { p_session: c.session, p_round: R.id, p_rules: L.RULES_VERSION }); tally('player', a);
       c.seat = a.json?.seat;
     }
     const st = await http('clubhouse_coop_start', host.token, { p_session: host.session, p_round: R.id }); tally('player', st);
@@ -134,7 +134,7 @@ async function scenario(players, bystanders, nRounds) {
   for (const R of rounds) {
     for (const c of R.players) { for (;;) { const r = await sync('player', c, R.room, { p_round: R.id, p_seq: c.seq, p_roster: c.roster }); see(R, c, r.json?.coop?.round); if (!r.json?.coop?.round?.more) break; } }
     const server = JSON.parse(psql(`SELECT coalesce(json_agg(json_build_array(seq, seat, verb, arg) ORDER BY seq), '[]') FROM private.clubhouse_coop_actions WHERE round_id = '${R.id}'`));
-    const replay = (log) => { const s = L.freshRoom([0, 1, 2, 3].map((i) => ({ id: `s${i}`, name: `S${i}` })), mulberry32(R.seed)); for (const [, seat, verb, arg] of log) (verb === 'leave' ? L.leave(s, `s${seat}`) : L.act(s, `s${seat}`, verb, arg)); return JSON.stringify(s); };
+    const replay = (log) => JSON.stringify(L.replay({ seed: R.seed, log }).state);
     const truth = replay(server);
     for (const c of R.players) {
       const same = JSON.stringify(c.log.map((a) => a[0])) === JSON.stringify(server.map((a) => a[0]));
@@ -142,7 +142,7 @@ async function scenario(players, bystanders, nRounds) {
       else if (replay(c.log) !== truth) { agree = false; console.log(`NOTE replay differs with an identical log: round ${R.room} seat ${c.seat}`); }
     }
     actions += R.appended.size;
-    for (const c of R.players) { const r = await http('clubhouse_coop_leave', c.token, { p_round: R.id }); tally('player', r); }
+    for (const c of R.players) { const r = await http('clubhouse_coop_leave', c.token, { p_session: c.session, p_round: R.id }); tally('player', r); }
   }
   const sizes = psql(`SELECT coalesce(sum(pg_total_relation_size(c.oid)), 0) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'private' AND c.relname LIKE 'clubhouse_coop_%' AND c.relkind = 'r'`);
   const np = players.length || 1;
@@ -178,8 +178,8 @@ async function worstJoin(a, b) {
   psql('DELETE FROM private.clubhouse_presence; DELETE FROM private.clubhouse_coop_rounds');
   const sa = randomUUID(); const sb = randomUUID();
   await http('clubhouse_coop_sync', a.token, { p_session: sa, p_room: 'sandbox' }); await http('clubhouse_coop_sync', b.token, { p_session: sb, p_room: 'sandbox' });
-  const id = (await http('clubhouse_coop_invite', a.token, { p_session: sa, p_room: 'sandbox', p_rules: 1 })).json.round;
-  await http('clubhouse_coop_accept', b.token, { p_session: sb, p_round: id, p_rules: 1 });
+  const id = (await http('clubhouse_coop_invite', a.token, { p_session: sa, p_room: 'sandbox', p_rules: L.RULES_VERSION })).json.round;
+  await http('clubhouse_coop_accept', b.token, { p_session: sb, p_round: id, p_rules: L.RULES_VERSION });
   await http('clubhouse_coop_start', a.token, { p_session: sa, p_round: id });
   psql(`INSERT INTO private.clubhouse_coop_actions (round_id, seq, seat, verb, arg) SELECT '${id}', g, g % 2, 'signal', '{"what":"your call"}'::jsonb FROM generate_series(1, 400) g; UPDATE private.clubhouse_coop_rounds SET next_seq = 400 WHERE id = '${id}'`);
   let seq = 0; let bytes = 0; let gz = 0; let req = 0; let roster = null;
