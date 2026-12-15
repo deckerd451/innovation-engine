@@ -1,0 +1,78 @@
+name: Clubhouse social integration
+
+# Runs 20261216_clubhouse_social.sql (after the presence migrations) on a
+# THROWAWAY LOCAL SUPABASE STACK and checks every rule through the real Auth
+# and Data API. Synthetic accounts only. Never touches a project.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/sql/migrations/20261216_clubhouse_social.sql'
+      - 'supabase/sql/rollback/20261216_clubhouse_social_rollback.sql'
+      - 'supabase/sql/diagnostics/clubhouse_social_*.sql'
+      - 'scripts/tests/clubhouse-social/**'
+      - '.github/workflows/clubhouse-social-integration.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clubhouse-social-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  supabase-stack:
+    name: clubhouse-social (local Supabase stack)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SUPABASE_CLI: supabase@3.6.0
+      SUPABASE_TELEMETRY_DISABLED: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      - name: Start a throwaway local Supabase stack (Postgres 17, Auth, PostgREST)
+        run: |
+          mkdir -p "$RUNNER_TEMP/stack" && cd "$RUNNER_TEMP/stack"
+          npm exec --yes --package="$SUPABASE_CLI" -- supabase init --force --workdir "$RUNNER_TEMP/stack"
+          npm exec --yes --package="$SUPABASE_CLI" -- supabase start --workdir "$RUNNER_TEMP/stack" \
+            --exclude studio,imgproxy,mailpit,storage-api,edge-runtime,logflare,vector,supavisor,postgres-meta,realtime
+          psql --version
+
+      - name: Integration checks
+        env:
+          REPORT: ${{ runner.temp }}/clubhouse-social-report.json
+        run: |
+          (cd "$RUNNER_TEMP/stack" && npm exec --yes --package="$SUPABASE_CLI" -- supabase status --workdir "$RUNNER_TEMP/stack" -o env) | grep -E '^[A-Z_]+=' > "$RUNNER_TEMP/stack.env"
+          set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          DRIVER=stack node scripts/tests/clubhouse-social/integration.mjs
+
+      - name: Rollback leaves presence intact
+        run: |
+          set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -f supabase/sql/rollback/20261216_clubhouse_social_rollback.sql
+          test "$(psql "$DB_URL" -X -At -c "select count(*) from pg_proc where proname like 'clubhouse_social%'")" = 0
+          test "$(psql "$DB_URL" -X -At -c "select count(*) from pg_class where relname like 'clubhouse_social%'")" = 0
+          test "$(psql "$DB_URL" -X -At -c "select count(*) from pg_proc where proname like 'clubhouse_presence%'")" = 5
+          echo "rollback ok"
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: clubhouse-social-report
+          path: ${{ runner.temp }}/clubhouse-social-report.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Stop the stack
+        if: always()
+        run: cd "$RUNNER_TEMP/stack" && npm exec --yes --package="$SUPABASE_CLI" -- supabase stop --workdir "$RUNNER_TEMP/stack" --no-backup || true
