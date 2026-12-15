@@ -16,7 +16,7 @@ on:
     inputs:
       clubhouse_ref:
         description: charlestonhacks.github.io ref with clubhouse/workshop.js
-        default: 'feat/clubhouse-workshop'
+        default: 'main'
 
 permissions:
   contents: read
@@ -46,7 +46,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Charlestonhacks/charlestonhacks.github.io
-          ref: ${{ inputs.clubhouse_ref || 'feat/clubhouse-workshop' }}
+          ref: ${{ inputs.clubhouse_ref || 'main' }}
           path: site
           persist-credentials: false
 
@@ -67,6 +67,7 @@ jobs:
         run: |
           (cd "$RUNNER_TEMP/stack" && npm exec --yes --package="$SUPABASE_CLI" -- supabase status --workdir "$RUNNER_TEMP/stack" -o env) | grep -E '^[A-Z_]+=' > "$RUNNER_TEMP/stack.env"
           set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          export CLUBHOUSE_SHA="$(git -C site rev-parse HEAD)"
           node scripts/tests/clubhouse-workshop/integration.mjs
 
       - name: Keep the report

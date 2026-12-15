@@ -280,10 +280,6 @@ CREATE POLICY "Users can view their connections" ON public.connections AS PERMIS
    FROM community
   WHERE (community.user_id = auth.uid())))));
 
-GRANT DELETE, INSERT, SELECT, UPDATE ON public.connections TO authenticated;
-
-GRANT SELECT ON public.connections TO anon;
-
 CREATE TRIGGER enforce_connection_authorization BEFORE INSERT OR UPDATE ON public.connections FOR EACH ROW EXECUTE FUNCTION enforce_connection_authorization();
 
 CREATE TRIGGER trigger_notify_connection_accepted AFTER UPDATE ON public.connections FOR EACH ROW EXECUTE FUNCTION notify_connection_accepted();
@@ -299,3 +295,10 @@ REVOKE ALL ON FUNCTION notify_connection_accepted() FROM PUBLIC;
 REVOKE ALL ON FUNCTION notify_connection_request() FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION update_connection_count() FROM PUBLIC;
+
+-- Exact table and column privileges for anon/authenticated, from production's ACLs
+-- (read-only extraction, 15 Dec 2026). A local stack grants everything on new tables
+-- by default, so revoke first: the tests then see production's privileges, not broader ones.
+REVOKE ALL ON public.connections FROM anon, authenticated;
+GRANT MAINTAIN, SELECT ON public.connections TO anon;
+GRANT DELETE, INSERT, MAINTAIN, SELECT, UPDATE ON public.connections TO authenticated;

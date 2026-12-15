@@ -1,0 +1,86 @@
+name: Clubhouse Guestbook integration
+
+# Runs the Clubhouse Guestbook data layer (charlestonhacks.github.io
+# clubhouse/guestbook.js) against the CharlestonHacks BBS's production
+# bbs_messages schema, policies, privileges and helpers
+# (scripts/tests/clubhouse-workshop/ and clubhouse-guestbook/stack-fixtures.sql,
+# schema only) on a THROWAWAY LOCAL SUPABASE STACK, through the real Auth and
+# Data API. Synthetic accounts only. Never touches a project.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/tests/clubhouse-guestbook/**'
+      - 'scripts/tests/clubhouse-workshop/stack-fixtures.sql'
+      - '.github/workflows/clubhouse-guestbook-integration.yml'
+  workflow_dispatch:
+    inputs:
+      clubhouse_ref:
+        description: charlestonhacks.github.io ref with clubhouse/guestbook.js
+        default: 'main'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clubhouse-guestbook-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  supabase-stack:
+    name: clubhouse-guestbook (local Supabase stack)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SUPABASE_CLI: supabase@3.6.0
+      SUPABASE_TELEMETRY_DISABLED: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      - name: Check out the Clubhouse (charlestonhacks.github.io)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Charlestonhacks/charlestonhacks.github.io
+          ref: ${{ inputs.clubhouse_ref || 'main' }}
+          path: site
+          persist-credentials: false
+
+      - name: Start a throwaway local Supabase stack (Postgres 17, Auth, PostgREST)
+        run: |
+          mkdir -p "$RUNNER_TEMP/stack" && cd "$RUNNER_TEMP/stack"
+          npm exec --yes --package="$SUPABASE_CLI" -- supabase init --force --workdir "$RUNNER_TEMP/stack"
+          npm exec --yes --package="$SUPABASE_CLI" -- supabase start --workdir "$RUNNER_TEMP/stack" \
+            --exclude studio,imgproxy,mailpit,storage-api,edge-runtime,logflare,vector,supavisor,postgres-meta,realtime
+
+      - name: Install supabase-js (test driver only)
+        run: npm i --no-save --no-package-lock @supabase/supabase-js@2.58.0
+
+      - name: Guestbook against production BBS schema, policies and privileges
+        env:
+          REPORT: ${{ runner.temp }}/clubhouse-guestbook-report.json
+          SITE_DIR: ${{ github.workspace }}/site
+        run: |
+          (cd "$RUNNER_TEMP/stack" && npm exec --yes --package="$SUPABASE_CLI" -- supabase status --workdir "$RUNNER_TEMP/stack" -o env) | grep -E '^[A-Z_]+=' > "$RUNNER_TEMP/stack.env"
+          set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          export CLUBHOUSE_SHA="$(git -C site rev-parse HEAD)"
+          node scripts/tests/clubhouse-guestbook/integration.mjs
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: clubhouse-guestbook-report
+          path: ${{ runner.temp }}/clubhouse-guestbook-report.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Stop the stack
+        if: always()
+        run: cd "$RUNNER_TEMP/stack" && npm exec --yes --package="$SUPABASE_CLI" -- supabase stop --workdir "$RUNNER_TEMP/stack" --no-backup || true
