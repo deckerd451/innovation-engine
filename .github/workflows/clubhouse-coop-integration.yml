@@ -1,0 +1,102 @@
+name: Clubhouse coop integration
+
+# Runs the DRAFT 20261217_clubhouse_coop.sql (after the presence and social migrations) on a
+# THROWAWAY LOCAL SUPABASE STACK: every rule through the real Auth and Data API, replay
+# agreement through the Clubhouse's own rules, and measured operating costs. Synthetic
+# accounts only. Never touches a project. Nothing here applies anything to production.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/sql/migrations/20261217_clubhouse_coop.sql'
+      - 'supabase/sql/rollback/20261217_clubhouse_coop_rollback.sql'
+      - 'scripts/tests/clubhouse-coop/**'
+      - '.github/workflows/clubhouse-coop-integration.yml'
+  workflow_dispatch:
+    inputs:
+      clubhouse_ref:
+        description: charlestonhacks.github.io ref with clubhouse/lantern.js
+        default: 'main'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clubhouse-coop-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  supabase-stack:
+    name: clubhouse-coop (local Supabase stack)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SUPABASE_CLI: supabase@3.6.0
+      SUPABASE_TELEMETRY_DISABLED: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+      - name: Check out the Clubhouse rules (charlestonhacks.github.io)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Charlestonhacks/charlestonhacks.github.io
+          ref: ${{ inputs.clubhouse_ref || 'main' }}
+          path: site
+          persist-credentials: false
+
+      - name: Start a throwaway local Supabase stack (Postgres 17, Auth, PostgREST)
+        run: |
+          mkdir -p "$RUNNER_TEMP/stack" && cd "$RUNNER_TEMP/stack"
+          npm exec --yes --package="$SUPABASE_CLI" -- supabase init --force --workdir "$RUNNER_TEMP/stack"
+          npm exec --yes --package="$SUPABASE_CLI" -- supabase start --workdir "$RUNNER_TEMP/stack" \
+            --exclude studio,imgproxy,mailpit,storage-api,edge-runtime,logflare,vector,supavisor,postgres-meta,realtime
+
+      - name: Integration checks
+        env:
+          REPORT: ${{ runner.temp }}/clubhouse-coop-report.json
+        run: |
+          (cd "$RUNNER_TEMP/stack" && npm exec --yes --package="$SUPABASE_CLI" -- supabase status --workdir "$RUNNER_TEMP/stack" -o env) | grep -E '^[A-Z_]+=' > "$RUNNER_TEMP/stack.env"
+          set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          echo "Clubhouse rules tested: $(git -C site rev-parse HEAD)"
+          DRIVER=stack SITE_DIR="$GITHUB_WORKSPACE/site" node scripts/tests/clubhouse-coop/integration.mjs
+
+      - name: Measured operating costs (1, 3 and 6 rounds of 4, plus bystanders)
+        env:
+          REPORT: ${{ runner.temp }}/clubhouse-coop-load.json
+        run: |
+          set -o pipefail
+          set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          SITE_DIR="$GITHUB_WORKSPACE/site" node scripts/tests/clubhouse-coop/load.mjs | tee "$RUNNER_TEMP/clubhouse-coop-load.txt"
+          { echo '### Lantern Hour multiplayer: measured costs'; grep -E '^(\||PROJECTION|NOTE|FAIL)' "$RUNNER_TEMP/clubhouse-coop-load.txt" || true; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Rollback leaves presence and social intact
+        run: |
+          set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -f supabase/sql/rollback/20261217_clubhouse_coop_rollback.sql
+          test "$(psql "$DB_URL" -X -At -c "select count(*) from pg_proc where proname like 'clubhouse_coop%'")" = 0
+          test "$(psql "$DB_URL" -X -At -c "select count(*) from pg_class where relname like 'clubhouse_coop%'")" = 0
+          test "$(psql "$DB_URL" -X -At -c "select count(*) from cron.job where jobname = 'clubhouse-coop-cleanup'")" = 0
+          test "$(psql "$DB_URL" -X -At -c "select count(*) from pg_proc where proname like 'clubhouse_social%'")" -gt 0
+          test "$(psql "$DB_URL" -X -At -c "select count(*) from pg_proc where proname like 'clubhouse_presence%'")" = 5
+          echo "rollback ok"
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: clubhouse-coop-report
+          path: |
+            ${{ runner.temp }}/clubhouse-coop-report.json
+            ${{ runner.temp }}/clubhouse-coop-load.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Stop the stack
+        if: always()
+        run: cd "$RUNNER_TEMP/stack" && npm exec --yes --package="$SUPABASE_CLI" -- supabase stop --workdir "$RUNNER_TEMP/stack" --no-backup || true
