@@ -264,22 +264,73 @@ async function main() {
   check((await rpc(B, 'clubhouse_social_report', { p_message: bad, p_receipt: seen.r, p_reason: 'spam', p_note: null, p_block: false })).json?.ok === true
     && psql('SELECT count(*) FROM private.clubhouse_social_reports') === '1', 'reporting twice keeps one report');
   check(psql(`SELECT text || '|' || sender_name || '|' || note FROM private.clubhouse_social_reports`) === 'buy cheap things|Ada Lovelace|see this', 'the report keeps that one message, cleaned');
-  check((await rpc(B, 'clubhouse_social_admin_reports', { p_status: 'open' })).status >= 400, 'members cannot read reports');
-  check((await rpc(A, 'clubhouse_social_admin_reports', { p_status: 'open' })).status >= 400, 'the reported member cannot read reports');
-  const open = await rpc(ADM, 'clubhouse_social_admin_reports', { p_status: 'open' });
-  check(Array.isArray(open.json) && open.json.length === 1 && open.json[0].text === 'buy cheap things' && open.json[0].reporter === 'Ben Franklin', 'an admin sees the report', open.text);
+  check((await rpc(B, 'clubhouse_social_mod_reports', { p_status: 'open' })).status >= 400, 'members cannot read reports');
+  check((await rpc(A, 'clubhouse_social_mod_reports', { p_status: 'open' })).status >= 400, 'the reported member cannot read reports');
+  check((await rpc(B, 'clubhouse_social_moderation')).json?.moderator === false && !(await rpc(B, 'clubhouse_social_moderation')).text.includes('open'), 'members learn only that they are not moderators');
+  check((await rpc(ADM, 'clubhouse_social_mod_reports', { p_status: 'open' })).status >= 400, 'an admin who is not a designated moderator cannot read reports');
+  check((await rpc(ADM, 'clubhouse_social_moderation')).json?.moderator === false, 'nor see the moderation status');
+  psql(`INSERT INTO private.clubhouse_social_moderators (community_id) VALUES ('${B.cid}')`);
+  check((await rpc(B, 'clubhouse_social_mod_reports', { p_status: 'open' })).status >= 400, 'a designated member who is not an admin cannot moderate');
+  psql(`DELETE FROM private.clubhouse_social_moderators WHERE community_id = '${B.cid}'`);
+  psql(`INSERT INTO private.clubhouse_social_moderators (community_id) VALUES ('${ADM.cid}')`);
+  const status = await rpc(ADM, 'clubhouse_social_moderation');
+  check(status.json?.moderator === true && status.json.open === 1 && status.json.reports_enabled === true && status.json.moderators.includes('Admin Person'), 'a designated moderator sees the status', status.text);
+  const open = await rpc(ADM, 'clubhouse_social_mod_reports', { p_status: 'open' });
+  check(Array.isArray(open.json) && open.json.length === 1 && open.json[0].text === 'buy cheap things' && open.json[0].reporter === 'Ben Franklin' && open.json[0].still_live === true, 'the moderator sees the report and its content', open.text);
+  check(Math.abs(new Date(open.json[0].delete_after) - new Date(open.json[0].reported_at) - 90 * 86400000) <= 3600000, 'an open report shows its 90-day deletion date');
+  check((await rpc(ADM, 'clubhouse_social_mod_act', { p_report: open.json[0].id, p_action: 'lift', p_note: null })).status === 400, 'unknown moderation action is invalid');
   const cC = (await sync(B, sB, 'lounge')).json.social.cursor;
-  check((await rpc(ADM, 'clubhouse_social_admin_act', { p_report: open.json[0].id, p_action: 'silence_1d' })).json?.ok === true, 'admin silences the sender for a day');
+  check((await rpc(ADM, 'clubhouse_social_mod_act', { p_report: open.json[0].id, p_action: 'silence_1d', p_note: 'first warning' })).json?.ok === true, 'the moderator silences the sender for a day');
+  check(reason(await rpc(ADM, 'clubhouse_social_mod_act', { p_report: open.json[0].id, p_action: 'dismiss', p_note: null })) === 'already_resolved', 'a resolved report cannot be acted on twice');
+  const recent = await rpc(ADM, 'clubhouse_social_mod_reports', { p_status: 'recent' });
+  check(recent.json?.[0]?.resolved_by === 'Admin Person' && recent.json[0].resolution_note === 'first warning' && recent.json[0].action === 'silence_1d'
+    && Math.abs(new Date(recent.json[0].delete_after) - new Date(recent.json[0].resolved_at) - 30 * 86400000) <= 3600000, 'recently resolved: who, what, note, and the 30-day deletion date', recent.text);
+  check((await rpc(ADM, 'clubhouse_social_moderation')).json.silences.some((x) => x.name === 'Ada Lovelace'), 'the silence is listed for moderators');
   check((await sync(B, sB, 'lounge', cC)).json.social.removed.includes(bad), 'the removed message is taken off open screens');
   check(reason(await send(A, sA, 'say', 'hello again')) === 'silenced', 'a silenced member cannot send');
   check((await sync(A, sA, 'lounge')).json.social.on === true, 'a silenced member still receives');
   check(psql(`SELECT status || ':' || action FROM private.clubhouse_social_reports`) === 'actioned:silence_1d', 'the report is resolved');
-  check((await rpc(ADM, 'clubhouse_social_admin_act', { p_report: open.json[0].id, p_action: 'lift' })).json?.ok === true && !reason(await send(A, sA, 'say', 'hello again')), 'lifting the silence restores sending');
+  check((await rpc(B, 'clubhouse_social_mod_lift', { p_member: A.cid })).status >= 400, 'members cannot lift silences');
+  check((await rpc(ADM, 'clubhouse_social_mod_lift', { p_member: A.cid })).json?.ok === true && !reason(await send(A, sA, 'say', 'hello again')), 'lifting the silence restores sending');
+  // Two members report the same message: removing it resolves both.
+  await sync(C, sC, 'lounge');
+  const twice = (await send(A, sA, 'say', 'reported twice')).json.id;
+  for (const [mm, ss] of [[B, sB], [C, sC]]) {
+    const got2 = msgs(await sync(mm, ss, 'lounge')).find((x) => x.id === twice);
+    await rpc(mm, 'clubhouse_social_report', { p_message: twice, p_receipt: got2.r, p_reason: 'harassment', p_note: null, p_block: false });
+  }
+  const two = (await rpc(ADM, 'clubhouse_social_mod_reports', { p_status: 'open' })).json.filter((x) => x.text === 'reported twice');
+  check(two.length === 2, 'two reports of one message are both listed');
+  await rpc(ADM, 'clubhouse_social_mod_act', { p_report: two[0].id, p_action: 'remove', p_note: null });
+  check((await rpc(ADM, 'clubhouse_social_mod_reports', { p_status: 'open' })).json.filter((x) => x.text === 'reported twice').length === 0, 'removing the message resolves every report of it');
+  psql(`UPDATE public.community SET user_role = NULL WHERE id = '${ADM.cid}'`);
+  check((await rpc(ADM, 'clubhouse_social_mod_reports', { p_status: 'open' })).status >= 400, 'losing the admin role ends moderation access at once');
+  psql(`UPDATE public.community SET user_role = 'Admin' WHERE id = '${ADM.cid}'`);
   for (let i = 0; i < 10; i++) psql(`INSERT INTO private.clubhouse_social_reports (message_id, reporter, sender, sender_name, room, kind, text, sent_at, reason) VALUES (${1000 + i}, '${B.cid}', '${A.cid}', 'x', 'lounge', 'say', 'x', now(), 'spam')`);
   const more = (await send(A, sA, 'say', 'one more thing')).json.id;
   const mm = msgs(await sync(B, sB, 'lounge')).find((m) => m.id === more);
   const lim = await rpc(B, 'clubhouse_social_report', { p_message: more, p_receipt: mm.r, p_reason: 'spam', p_note: null, p_block: true });
   check(reason(lim) === 'slow_down' && lim.json.blocked === true && psql(`SELECT count(*) FROM private.clubhouse_social_blocks WHERE blocker = '${B.cid}'`) === '1', '10 reports a day; report-and-block still blocks');
+  reset();
+
+  // 9b. Operator scripts: talk and reports can't be turned on before moderation works; pause is independent of presence.
+  psql('UPDATE private.clubhouse_social_switch SET enabled = false, reports_enabled = false; DELETE FROM private.clubhouse_social_moderators');
+  const opsFails = (rel) => { try { psqlFile(rel); return false; } catch { return true; } };
+  check(opsFails('supabase/sql/ops/clubhouse_social_resume.sql'), 'resume refuses while reports are off');
+  check(opsFails('supabase/sql/ops/clubhouse_social_reports_on.sql'), 'reports can\'t be turned on without a designated moderator');
+  psql(`INSERT INTO private.clubhouse_social_moderators (community_id) VALUES ('${ADM.cid}')`);
+  check(!opsFails('supabase/sql/ops/clubhouse_social_reports_on.sql') && !opsFails('supabase/sql/ops/clubhouse_social_resume.sql')
+    && psql('SELECT enabled::text || reports_enabled::text FROM private.clubhouse_social_switch') === 'truetrue', 'with a moderator: reports on, then talk on');
+  await sync(A, sA, 'lounge'); await sync(B, sB, 'lounge');
+  await send(A, sA, 'say', 'mid-conversation');
+  psqlFile('supabase/sql/ops/clubhouse_social_pause.sql');
+  const paused = await sync(B, sB, 'lounge');
+  check(paused.json?.ok === true && paused.json.people?.length >= 2 && paused.json.social.on === false, 'pausing talk leaves presence working', paused.text);
+  check(reason(await send(A, sA, 'say', 'still there?')) === 'social_off' && psql('SELECT count(*) FROM private.clubhouse_social_messages') === '0', 'paused: sending refused, messages in transit deleted');
+  check(!opsFails('supabase/sql/ops/clubhouse_social_resume.sql') && !reason(await send(A, sA, 'say', 'back again')), 'resume brings talk back');
+  psql(`UPDATE private.clubhouse_presence_switch SET enabled = false`);
+  check((await sync(B, sB, 'lounge')).json?.reason === 'paused' && reason(await send(A, sA, 'say', 'x')) === 'paused', 'the presence switch pauses both');
+  psql(`UPDATE private.clubhouse_presence_switch SET enabled = true`);
   reset();
 
   // 10. Eligibility changes take effect at once.
@@ -325,6 +376,19 @@ async function main() {
   if (DRIVER === 'stack') {
     let worst = 0; for (let i = 0; i < 30; i++) worst = Math.max(worst, (await sync(B2, sB2, 'lounge', 0)).ms);
     report.timings.syncWorstMs = Math.round(worst);
+  }
+
+  // 12. The scheduled job deletes expired data on its own (real pg_cron on the stack).
+  if (DRIVER === 'stack') {
+    psql(`INSERT INTO private.clubhouse_social_messages (room, sender, sender_name, kind, text, created_at) VALUES ('lounge', '${A.cid}', 'x', 'say', 'expired', now() - interval '11 minutes')`);
+    psql(`INSERT INTO private.clubhouse_social_reports (message_id, reporter, sender, sender_name, room, kind, text, sent_at, reason, created_at, status, resolved_at)
+          VALUES (9001, '${B.cid}', '${A.cid}', 'x', 'lounge', 'say', 'x', now(), 'spam', now() - interval '91 days', 'open', NULL),
+                 (9002, '${B.cid}', '${A.cid}', 'x', 'lounge', 'say', 'x', now(), 'spam', now() - interval '35 days', 'dismissed', now() - interval '31 days'),
+                 (9003, '${B.cid}', '${A.cid}', 'x', 'lounge', 'say', 'x', now(), 'spam', now() - interval '35 days', 'dismissed', now() - interval '29 days')`);
+    let left = '';
+    for (let i = 0; i < 16; i++) { await new Promise((r) => setTimeout(r, 5000)); left = psql(`SELECT (SELECT count(*) FROM private.clubhouse_social_messages WHERE text = 'expired') || ',' || (SELECT string_agg(message_id::text, ',' ORDER BY message_id) FROM private.clubhouse_social_reports WHERE message_id > 9000)`); if (left === '0,9003') break; }
+    check(left === '0,9003', `the cleanup job removes expired messages and reports by itself, keeping the one still in retention (${left})`);
+    check(psql(`SELECT count(*) FROM cron.job_run_details d JOIN cron.job j USING (jobid) WHERE j.jobname = 'clubhouse-social-cleanup' AND d.status = 'succeeded'`) !== '0', 'the job ran and succeeded');
   }
 
   psql('UPDATE private.clubhouse_social_switch SET enabled = false, reports_enabled = false');

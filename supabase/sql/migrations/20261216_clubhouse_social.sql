@@ -29,7 +29,12 @@
 --     (off by default until the moderation policy is approved). Deleted 30
 --     days after resolution and at most 90 days after the report.
 --   * Rate limits per member, per room and overall; blocks (persistent, both
---     ways, silent); admin silences; an operator switch (off by default).
+--     ways, silent); moderator silences; an operator switch (off by default).
+--   * Moderation (reports, removal, silences) only for DESIGNATED MODERATORS:
+--     an active admin (private.is_admin()) who is also listed in
+--     private.clubhouse_social_moderators. Checked here on every call; the
+--     moderation panel (charlestonhacks.github.io /clubhouse/moderate/) only
+--     displays what these functions return.
 --
 -- Re-runnable: objects are created if missing and functions replaced.
 
@@ -119,11 +124,20 @@ CREATE TABLE IF NOT EXISTS private.clubhouse_social_reports (
   action      text,
   resolved_at timestamptz,
   resolved_by uuid,
+  resolution_note text CHECK (resolution_note IS NULL OR char_length(resolution_note) <= 500),
   UNIQUE (reporter, message_id)
 );
 CREATE INDEX IF NOT EXISTS clubhouse_social_reports_status_idx ON private.clubhouse_social_reports (status, created_at);
 COMMENT ON TABLE private.clubhouse_social_reports IS
   'Reported Clubhouse messages (that message only). Admins only. Deleted 30 days after resolution, 90 days after the report at most.';
+
+CREATE TABLE IF NOT EXISTS private.clubhouse_social_moderators (
+  community_id uuid PRIMARY KEY REFERENCES public.community (id) ON DELETE CASCADE,
+  added_at     timestamptz NOT NULL DEFAULT now(),
+  note         text
+);
+COMMENT ON TABLE private.clubhouse_social_moderators IS
+  'Designated Clubhouse moderators. Must also be active admins. ops/clubhouse_social_moderator_add.sql and _remove.sql.';
 
 CREATE TABLE IF NOT EXISTS private.clubhouse_social_silences (
   community_id uuid PRIMARY KEY REFERENCES public.community (id) ON DELETE CASCADE,
@@ -138,7 +152,7 @@ DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['clubhouse_social_switch', 'clubhouse_social_secret', 'clubhouse_social_messages',
                            'clubhouse_social_retracted', 'clubhouse_social_blocks', 'clubhouse_social_reports',
-                           'clubhouse_social_silences'] LOOP
+                           'clubhouse_social_silences', 'clubhouse_social_moderators'] LOOP
     EXECUTE format('ALTER TABLE private.%I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('REVOKE ALL ON TABLE private.%I FROM PUBLIC, anon, authenticated', t);
   END LOOP;
@@ -545,9 +559,26 @@ BEGIN
 END;
 $function$;
 
--- ---------------------------------------------------------------- admin
+-- ---------------------------------------------------------------- moderation
 
-CREATE OR REPLACE FUNCTION public.clubhouse_social_admin_reports(p_status text DEFAULT 'open')
+-- A designated moderator: an active admin with a live session who is listed
+-- in private.clubhouse_social_moderators.
+CREATE OR REPLACE FUNCTION private.clubhouse_social_moderator()
+RETURNS uuid
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT m.community_id
+  FROM private.clubhouse_social_moderators AS m
+  WHERE m.community_id = (SELECT p.community_id FROM private.clubhouse_presence_member() AS p)
+    AND private.is_admin();
+$function$;
+
+-- For the moderation panel: whether the caller may moderate, and the state
+-- of the switches. Everyone else learns only { moderator: false }.
+CREATE OR REPLACE FUNCTION public.clubhouse_social_moderation()
 RETURNS jsonb
 LANGUAGE plpgsql
 STABLE
@@ -555,23 +586,55 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 BEGIN
-  IF NOT private.is_admin() THEN RAISE EXCEPTION 'Admins only' USING ERRCODE = '42501'; END IF;
+  IF private.clubhouse_social_moderator() IS NULL THEN
+    RETURN jsonb_build_object('moderator', false);
+  END IF;
+  RETURN (SELECT jsonb_build_object(
+    'moderator', true,
+    'social_enabled', w.enabled, 'reports_enabled', w.reports_enabled, 'switch_changed_at', w.changed_at,
+    'open', (SELECT count(*) FROM private.clubhouse_social_reports AS r WHERE r.status = 'open'),
+    'oldest_open', (SELECT min(r.created_at) FROM private.clubhouse_social_reports AS r WHERE r.status = 'open'),
+    'moderators', (SELECT coalesce(jsonb_agg(left(btrim(c.name), 80) ORDER BY m.added_at), '[]'::jsonb)
+                   FROM private.clubhouse_social_moderators AS m JOIN public.community AS c ON c.id = m.community_id),
+    'silences', (SELECT coalesce(jsonb_agg(jsonb_build_object('member', s.community_id, 'name', left(btrim(c.name), 80), 'until', s.until, 'reason', s.reason) ORDER BY s.until), '[]'::jsonb)
+                 FROM private.clubhouse_social_silences AS s JOIN public.community AS c ON c.id = s.community_id WHERE s.until > now()))
+    FROM private.clubhouse_social_switch AS w WHERE w.id);
+END;
+$function$;
+
+-- Reports for moderators: 'open' (default), or 'recent' (resolved in the last 30 days).
+CREATE OR REPLACE FUNCTION public.clubhouse_social_mod_reports(p_status text DEFAULT 'open')
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF private.clubhouse_social_moderator() IS NULL THEN RAISE EXCEPTION 'Moderators only' USING ERRCODE = '42501'; END IF;
+  IF p_status IS NULL OR p_status NOT IN ('open', 'recent') THEN RAISE EXCEPTION 'Invalid status' USING ERRCODE = '22023'; END IF;
   RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object(
       'id', r.id, 'status', r.status, 'reason', r.reason, 'note', r.note, 'reported_at', r.created_at,
-      'sender', r.sender_name, 'sender_id', r.sender, 'reporter', left(btrim(c.name), 80),
+      'sender', r.sender_name, 'sender_id', r.sender, 'reporter', left(btrim(rc.name), 80),
       'room', r.room, 'kind', r.kind, 'text', r.text, 'to', r.target_name, 'sent_at', r.sent_at,
+      'still_live', EXISTS (SELECT 1 FROM private.clubhouse_social_messages AS m WHERE m.id = r.message_id),
       'reports_about_sender_30d', (SELECT count(*) FROM private.clubhouse_social_reports AS x WHERE x.sender = r.sender AND x.created_at > now() - interval '30 days'),
       'silenced_until', (SELECT s.until FROM private.clubhouse_social_silences AS s WHERE s.community_id = r.sender AND s.until > now()),
-      'action', r.action, 'resolved_at', r.resolved_at) ORDER BY r.created_at), '[]'::jsonb)
+      'action', r.action, 'resolved_at', r.resolved_at, 'resolved_by', left(btrim(mc.name), 80), 'resolution_note', r.resolution_note,
+      'delete_after', CASE WHEN r.resolved_at IS NULL THEN r.created_at + interval '90 days'
+                           ELSE LEAST(r.resolved_at + interval '30 days', r.created_at + interval '90 days') END)
+      ORDER BY r.created_at), '[]'::jsonb)
     FROM private.clubhouse_social_reports AS r
-    JOIN public.community AS c ON c.id = r.reporter
-    WHERE p_status = 'all' OR r.status = p_status);
+    JOIN public.community AS rc ON rc.id = r.reporter
+    LEFT JOIN public.community AS mc ON mc.id = r.resolved_by
+    WHERE (p_status = 'open' AND r.status = 'open')
+       OR (p_status = 'recent' AND r.status <> 'open' AND r.resolved_at > now() - interval '30 days'));
 END;
 $function$;
 
 -- p_action: dismiss | remove (take the message off open screens) |
--- silence_1d | silence_7d (also removes) | lift (end a silence).
-CREATE OR REPLACE FUNCTION public.clubhouse_social_admin_act(p_report uuid, p_action text)
+-- silence_1d | silence_7d (also removes). Optional note for the record.
+CREATE OR REPLACE FUNCTION public.clubhouse_social_mod_act(p_report uuid, p_action text, p_note text DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql
 VOLATILE
@@ -579,31 +642,50 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 DECLARE
-  r private.clubhouse_social_reports; v_admin uuid;
+  r private.clubhouse_social_reports; v_mod uuid;
 BEGIN
-  IF NOT private.is_admin() THEN RAISE EXCEPTION 'Admins only' USING ERRCODE = '42501'; END IF;
-  IF p_action IS NULL OR p_action NOT IN ('dismiss', 'remove', 'silence_1d', 'silence_7d', 'lift') THEN
+  v_mod := private.clubhouse_social_moderator();
+  IF v_mod IS NULL THEN RAISE EXCEPTION 'Moderators only' USING ERRCODE = '42501'; END IF;
+  IF p_action IS NULL OR p_action NOT IN ('dismiss', 'remove', 'silence_1d', 'silence_7d') THEN
     RAISE EXCEPTION 'Invalid action' USING ERRCODE = '22023';
   END IF;
-  SELECT * INTO r FROM private.clubhouse_social_reports AS x WHERE x.id = p_report;
+  SELECT * INTO r FROM private.clubhouse_social_reports AS x WHERE x.id = p_report FOR UPDATE;
   IF r.id IS NULL THEN RETURN jsonb_build_object('ok', false, 'reason', 'not_found'); END IF;
-  v_admin := private.current_active_community_id();
+  IF r.status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'reason', 'already_resolved'); END IF;
   IF p_action IN ('remove', 'silence_1d', 'silence_7d') THEN
     DELETE FROM private.clubhouse_social_messages WHERE id = r.message_id;
     INSERT INTO private.clubhouse_social_retracted (message_id) VALUES (r.message_id) ON CONFLICT DO NOTHING;
   END IF;
   IF p_action IN ('silence_1d', 'silence_7d') THEN
     INSERT INTO private.clubhouse_social_silences (community_id, until, reason, created_by)
-    VALUES (r.sender, now() + CASE p_action WHEN 'silence_1d' THEN interval '1 day' ELSE interval '7 days' END, r.reason, v_admin)
-    ON CONFLICT (community_id) DO UPDATE SET until = GREATEST(private.clubhouse_social_silences.until, EXCLUDED.until), reason = EXCLUDED.reason, created_by = EXCLUDED.created_by;
-  ELSIF p_action = 'lift' THEN
-    DELETE FROM private.clubhouse_social_silences WHERE community_id = r.sender;
+    VALUES (r.sender, now() + CASE p_action WHEN 'silence_1d' THEN interval '1 day' ELSE interval '7 days' END, r.reason, v_mod)
+    ON CONFLICT (community_id) DO UPDATE
+      SET until = GREATEST(private.clubhouse_social_silences.until, EXCLUDED.until), reason = EXCLUDED.reason, created_by = EXCLUDED.created_by;
   END IF;
+  -- Other open reports about the same message are resolved with it.
   UPDATE private.clubhouse_social_reports
   SET status = CASE WHEN p_action = 'dismiss' THEN 'dismissed' ELSE 'actioned' END,
-      action = p_action, resolved_at = now(), resolved_by = v_admin
-  WHERE id = r.id;
+      action = p_action, resolved_at = now(), resolved_by = v_mod,
+      resolution_note = nullif(left(private.clubhouse_social_clean(p_note), 500), '')
+  WHERE status = 'open' AND (id = r.id OR (message_id = r.message_id AND p_action <> 'dismiss'));
   RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
+-- End a silence early.
+CREATE OR REPLACE FUNCTION public.clubhouse_social_mod_lift(p_member uuid)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE n integer;
+BEGIN
+  IF private.clubhouse_social_moderator() IS NULL THEN RAISE EXCEPTION 'Moderators only' USING ERRCODE = '42501'; END IF;
+  DELETE FROM private.clubhouse_social_silences WHERE community_id = p_member;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN jsonb_build_object('ok', n > 0);
 END;
 $function$;
 
@@ -650,14 +732,16 @@ BEGIN
   FOREACH f IN ARRAY ARRAY[
     'private.clubhouse_social_clean(text)', 'private.clubhouse_social_room(text)', 'private.clubhouse_social_shown(uuid)',
     'private.clubhouse_social_blocked(uuid, uuid)', 'private.clubhouse_social_receipt(bigint, uuid)',
-    'private.clubhouse_social_find(uuid, text, text)', 'private.clubhouse_social_caller()', 'private.clubhouse_social_cleanup()'] LOOP
+    'private.clubhouse_social_find(uuid, text, text)', 'private.clubhouse_social_caller()', 'private.clubhouse_social_cleanup()',
+    'private.clubhouse_social_moderator()'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);
   END LOOP;
   FOREACH f IN ARRAY ARRAY[
     'public.clubhouse_social_sync(uuid, text, text, bigint)', 'public.clubhouse_social_send(uuid, text, text, text)',
     'public.clubhouse_social_block(bigint, text, text)', 'public.clubhouse_social_blocks()', 'public.clubhouse_social_unblock(uuid)',
     'public.clubhouse_social_report(bigint, text, text, text, boolean)',
-    'public.clubhouse_social_admin_reports(text)', 'public.clubhouse_social_admin_act(uuid, text)'] LOOP
+    'public.clubhouse_social_moderation()', 'public.clubhouse_social_mod_reports(text)',
+    'public.clubhouse_social_mod_act(uuid, text, text)', 'public.clubhouse_social_mod_lift(uuid)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', f);
   END LOOP;
