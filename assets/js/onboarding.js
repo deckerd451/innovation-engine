@@ -8,16 +8,25 @@ let onboardingState = {
 };
 
 function showOnboarding(profile) {
+  if (!profile?.id || !profile.user_id || profile.user_id !== window.currentAuthUser?.id) return;
+  if (onboardingState.profile?.id === profile.id) return;
+  closeEnrollment();
   onboardingState.profile = profile;
+  onboardingState.draft = Object.fromEntries(["name", "bio", "skills", "interests"].map(key =>
+    [key, Array.isArray(profile[key]) ? profile[key].join(", ") : profile[key] ?? ""]));
   onboardingState.currentStep = 0;
   
   const modal = createOnboardingModal();
   document.body.appendChild(modal);
   showOnboardingStep(0);
+  modal.showModal();
+  modal.oncancel = event => { event.preventDefault(); skipOnboarding(); };
 }
 
 function createOnboardingModal() {
-  const modal = document.createElement('div');
+  const modal = document.createElement('dialog');
+  modal.style.color = 'white';
+  modal.setAttribute('aria-label', 'Community profile');
   modal.id = 'onboarding-modal';
   modal.className = 'onboarding-modal';
   modal.innerHTML = `
@@ -30,6 +39,7 @@ function createOnboardingModal() {
         <p class="step-indicator">Step <span id="current-step">1</span> of ${onboardingState.totalSteps}</p>
       </div>
       <div class="onboarding-body" id="onboarding-body"></div>
+      <p role="alert" id="onboarding-error"></p>
       <div class="onboarding-footer">
         <button id="onboarding-skip" class="btn-secondary">Skip for now</button>
         <div class="nav-buttons">
@@ -67,6 +77,11 @@ function showOnboardingStep(step) {
   
   body.innerHTML = '';
   body.appendChild(steps[step]());
+  for (const input of body.querySelectorAll("input, textarea")) {
+    const key = input.id.slice("onboarding-".length);
+    input.value = onboardingState.draft[key];
+    input.oninput = () => { onboardingState.draft[key] = input.value; };
+  }
   
   if (step === onboardingState.totalSteps - 1) {
     nextBtn.textContent = 'Complete';
@@ -111,15 +126,11 @@ function createProfileStep() {
       <p>Help others discover you by completing your profile.</p>
       <div class="form-group">
         <label>Display Name *</label>
-        <input type="text" id="onboarding-name" placeholder="Your name" value="${onboardingState.profile?.display_name || ''}" />
+        <input type="text" id="onboarding-name" placeholder="Your name" />
       </div>
       <div class="form-group">
         <label>Bio</label>
-        <textarea id="onboarding-bio" placeholder="A brief description about yourself" rows="3">${onboardingState.profile?.bio || ''}</textarea>
-      </div>
-      <div class="form-group">
-        <label>Location</label>
-        <input type="text" id="onboarding-location" placeholder="City, State" value="${onboardingState.profile?.location || ''}" />
+        <textarea id="onboarding-bio" placeholder="A brief description about yourself" rows="3"></textarea>
       </div>
     </div>
   `;
@@ -135,7 +146,7 @@ function createSkillsStep() {
       <p>Add skills to help others find you for collaboration.</p>
       <div class="form-group">
         <label>Skills (comma-separated)</label>
-        <input type="text" id="onboarding-skills" placeholder="e.g., JavaScript, Design, Marketing" value="${(onboardingState.profile?.skills || []).join(', ')}" />
+        <input type="text" id="onboarding-skills" placeholder="e.g., JavaScript, Design, Marketing" />
       </div>
       <div class="skill-suggestions">
         <p>Popular skills:</p>
@@ -159,7 +170,7 @@ function createInterestsStep() {
       <p>Select topics you're passionate about to connect with like-minded people.</p>
       <div class="form-group">
         <label>Interests (comma-separated)</label>
-        <input type="text" id="onboarding-interests" placeholder="e.g., AI, Healthcare, Education" value="${(onboardingState.profile?.interests || []).join(', ')}" />
+        <input type="text" id="onboarding-interests" placeholder="e.g., AI, Healthcare, Education" />
       </div>
       <div class="interest-suggestions">
         <p>Popular interests:</p>
@@ -188,48 +199,81 @@ function navigateOnboarding(direction) {
   showOnboardingStep(newStep);
 }
 
-async function completeOnboarding() {
-  const name = document.getElementById('onboarding-name')?.value;
-  const bio = document.getElementById('onboarding-bio')?.value;
-  const location = document.getElementById('onboarding-location')?.value;
-  const skills = document.getElementById('onboarding-skills')?.value.split(',').map(s => s.trim()).filter(Boolean);
-  const interests = document.getElementById('onboarding-interests')?.value.split(',').map(s => s.trim()).filter(Boolean);
-  
-  if (!name) {
-    showToast('Please enter your name', 'error');
-    onboardingState.currentStep = 1;
-    showOnboardingStep(1);
+function closeEnrollment() {
+  document.getElementById("onboarding-modal")?.remove();
+  onboardingState.profile = onboardingState.draft = null;
+}
+
+// Enrollment is voluntary. Other IE activities stay available after Skip.
+function resetEnrollment() {
+  closeEnrollment();
+  document.getElementById("open-enrollment")?.remove();
+}
+
+window.addEventListener("user-logged-out", resetEnrollment);
+window.addEventListener("profile-loaded", ({ detail }) => {
+  const profile = detail?.profile;
+  if (detail?.user?.id !== window.currentAuthUser?.id) return;
+  if (!profile?._needsOnboarding) {
+    resetEnrollment();
     return;
   }
-  
+  if (!profile.user_id || profile.user_id !== detail.user.id) return;
+  if (onboardingState.profile?.id === profile.id) return;
+  resetEnrollment();
+  const button = document.createElement("button");
+  button.id = "open-enrollment";
+  button.type = "button";
+  button.textContent = "Complete community profile";
+  button.style.cssText = "position:fixed;right:1rem;bottom:6rem;z-index:1000;padding:.75rem;border-radius:1rem;background:#0ef;color:#012";
+  button.onclick = () => showOnboarding(profile);
+  document.body.appendChild(button);
+});
+
+async function completeOnboarding() {
+  const { profile, draft } = onboardingState;
+  const user = window.currentAuthUser;
+  if (!profile || !user || profile.user_id !== user.id) return;
+  const errorBox = document.getElementById("onboarding-error");
+  const items = text => text.split(",").map(s => s.trim()).filter(Boolean);
+  const name = draft.name.trim();
+  const skills = items(draft.skills);
+  if (!name || !skills.length) {
+    errorBox.textContent = !name ? "Enter your name." : "Enter at least one skill.";
+    onboardingState.currentStep = name ? 2 : 1;
+    showOnboardingStep(onboardingState.currentStep);
+    return;
+  }
+  const modal = document.getElementById("onboarding-modal");
+  modal.oncancel = event => event.preventDefault();
+  const controls = modal.querySelectorAll("button, input, textarea");
+  controls.forEach(control => { control.disabled = true; });
+  const current = () => onboardingState.draft === draft && user.id === window.currentAuthUser?.id;
   try {
-    const { error } = await window.supabase
-      .from('community')
-      .update({
-        display_name: name,
-        bio: bio || null,
-        location: location || null,
-        skills: skills.length > 0 ? skills : null,
-        interests: interests.length > 0 ? interests : null,
-        onboarding_completed: true,
-        profile_completed: true
-      })
-      .eq('id', onboardingState.profile.id);
-    
-    if (error) throw error;
-    
-    document.getElementById('onboarding-modal').remove();
-    showSuccessToast('Profile completed! Welcome to CharlestonHacks!');
-    
-    setTimeout(() => location.reload(), 1000);
-  } catch (err) {
-    showToast('Failed to save profile. Please try again.', 'error');
+    const { data, error } = await window.supabase.from("community").update({
+      name, bio: draft.bio.trim() || null, skills: skills.join(", "),
+      interests: items(draft.interests), onboarding_completed: true, profile_completed: true
+    }).eq("id", profile.id).eq("user_id", user.id)
+      .select(window.BuildspaceProfileColumns.own).single();
+    if (!current()) return;
+    if (error || data?.id !== profile.id || data.user_id !== user.id ||
+        !data.name?.trim() || !data.onboarding_completed || !data.profile_completed) {
+      throw new Error("Incomplete profile");
+    }
+    resetEnrollment();
+    window.currentUserProfile = data;
+    window.dispatchEvent(new CustomEvent("profile-loaded", { detail: { user, profile: data } }));
+  } catch {
+    if (current()) errorBox.textContent = "Could not confirm completion. Check your details and try again.";
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+    modal.oncancel = event => { event.preventDefault(); skipOnboarding(); };
   }
 }
 
 function skipOnboarding() {
   if (confirm('You can complete your profile later from the profile menu. Continue?')) {
-    document.getElementById('onboarding-modal').remove();
+    closeEnrollment();
   }
 }
 
@@ -239,6 +283,7 @@ function addSkillToInput(skill) {
   if (!current.includes(skill)) {
     current.push(skill);
     input.value = current.join(', ');
+    input.dispatchEvent(new Event('input'));
   }
 }
 
@@ -248,6 +293,7 @@ function addInterestToInput(interest) {
   if (!current.includes(interest)) {
     current.push(interest);
     input.value = current.join(', ');
+    input.dispatchEvent(new Event('input'));
   }
 }
 
