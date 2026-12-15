@@ -120,14 +120,14 @@ async function scenario(players, bystanders, nRounds) {
     }
   }
   async function idle(c) { await sleep(Math.random() * 10000); while (!stop) { const t0 = Date.now(); await sync('by', c, c.room); await sleep(Math.max(0, 10000 - (Date.now() - t0))); } }
-  const before = { p: { ...stats.player }, b: { ...stats.by } };
+  const before = { p: { ...stats.player, n: stats.player.ms.length }, b: { ...stats.by } };
   const t0 = Date.now();
   const loops = [...rounds.flatMap((R) => R.players.map((c) => play(R, c))), ...by.map(idle)];
   await sleep(PLAY_S * 1000);
   stop = true;
   await Promise.allSettled(loops);
   const elapsed = (Date.now() - t0) / 1000;
-  const playStats = { req: stats.player.req - before.p.req, body: stats.player.body - before.p.body, gz: stats.player.gz - before.p.gz, headers: stats.player.headers - before.p.headers };
+  const playStats = { req: stats.player.req - before.p.req, body: stats.player.body - before.p.body, gz: stats.player.gz - before.p.gz, headers: stats.player.headers - before.p.headers, ms: stats.player.ms.slice(before.p.n) };
   const byPlay = { req: stats.by.req - before.b.req, body: stats.by.body - before.b.body };
   // Final catch-up, then every player's replay must agree.
   let agree = true; let actions = 0;
