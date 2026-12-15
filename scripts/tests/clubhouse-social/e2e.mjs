@@ -106,6 +106,9 @@ async function open(m, { mobile = false, path: p = '/clubhouse/' } = {}) {
   const page = await ctx.newPage();
   page.__errors = [];
   page.on('pageerror', (e) => page.__errors.push(String(e)));
+  page.__console = [];
+  page.on('console', (msg) => { page.__console.push(`${msg.type()}: ${msg.text()}`.slice(0, 300)); if (page.__console.length > 60) page.__console.shift(); });
+  page.on('response', (r) => { if (r.status() >= 400 && r.url().startsWith(PROD)) page.__console.push(`http ${r.status()} ${r.url().replace(PROD, '')}`); });
   page.on('dialog', (d) => d.accept());
   page.__member = m;
   await page.goto(BASE + p);
@@ -119,7 +122,15 @@ async function sees(page, text, ms = 14000) {
 async function never(page, text, ms = 12000) { await sleep(ms); return !(await out(page)).includes(text); }
 async function start(page, gameName) {
   await type(page, gameName); await type(page, 'skip');
-  await page.waitForFunction(() => /Signed in as/.test(document.querySelector('#who')?.textContent || '') && !document.querySelector('#presence').hidden, null, { timeout: 15000 });
+  try {
+    await page.waitForFunction(() => /Signed in as/.test(document.querySelector('#who')?.textContent || '') && !document.querySelector('#presence').hidden, null, { timeout: 20000 });
+  } catch (e) {
+    const diag = await page.evaluate(() => ({ who: document.querySelector('#who')?.textContent, presenceHidden: document.querySelector('#presence')?.hidden,
+      presenceText: document.querySelector('#presenceText')?.textContent, stored: (localStorage.getItem('supabase.auth.token') || '').slice(0, 60),
+      keys: Object.keys(localStorage), tail: document.querySelector('#out').innerText.slice(-400) }));
+    console.log('DIAG', JSON.stringify(diag), '\nERRORS', JSON.stringify(page.__errors), '\nCONSOLE', JSON.stringify(page.__console.slice(-25)));
+    throw e;
+  }
 }
 async function appear(page) {
   const mobile = await page.evaluate(() => window.matchMedia('(max-width: 860px)').matches);

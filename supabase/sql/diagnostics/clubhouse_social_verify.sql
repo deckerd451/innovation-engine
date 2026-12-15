@@ -32,6 +32,10 @@ SELECT check_name, pass, detail FROM (VALUES
       to_regprocedure('public.clubhouse_presence_sync(uuid, text, text)') IS NOT NULL
         AND has_function_privilege('authenticated', 'public.clubhouse_presence_sync(uuid, text, text)', 'EXECUTE'), ''),
   (11, 'no moderators yet (designate them with ops/clubhouse_social_moderator_add.sql)',
-      true, (SELECT count(*) FROM private.clubhouse_social_moderators)::text || ' moderator(s)')
+      true, (SELECT count(*) FROM private.clubhouse_social_moderators)::text || ' moderator(s)'),
+  (12, 'function fingerprint: must equal the value in docs/CLUBHOUSE_SOCIAL.md (catches any change in transport)',
+      true, (SELECT md5(string_agg(p.proname || ':' || md5(p.prosrc), ',' ORDER BY p.proname))
+             FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE n.nspname IN ('public', 'private') AND p.proname LIKE 'clubhouse_social%'))
 ) AS c(n, check_name, pass, detail)
 ORDER BY n;
