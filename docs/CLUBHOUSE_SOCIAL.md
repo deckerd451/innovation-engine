@@ -64,7 +64,7 @@ All of the following ran in CI (`clubhouse-social-integration.yml`) on a throwaw
   - nothing in saved adventures, and no page errors.
 - **Rollback:** after all of the above, the rollback removes every social object and leaves the 5 presence functions.
 
-**Function fingerprint** (verify row 12) for the reviewed migration: **`484e9c7ba19776fce58b2431f2d6d84b`**. It is computed from the function source text, so it doesn't depend on the Postgres version.
+**Function fingerprint** (verify row 12) for the reviewed migration: **`0f532b85d8f4567f374edc848d2322f6`**. It is computed from the function source text, so it doesn't depend on the Postgres version.
 
 ## Egress
 
@@ -112,10 +112,10 @@ Assuming 4 hours a day for 30 days:
 **Order:** database (switches off) → moderators → site → moderator check → reports on → talk on → two-member check. The site is safe in either order: without the new functions it falls back to the presence sync, and with talk switched off it shows nothing new.
 
 1. **Pre-check (read-only).** Run `supabase/sql/diagnostics/clubhouse_social_precheck.sql` in project `mqbsjlgnsirqsmfnreqd`. All 7 rows must say `pass = true`.
-2. **Apply** `supabase/sql/migrations/20261216_clubhouse_social.sql` as one SQL editor run. It is transactional and re-runnable, and leaves **talk and reports switched off**. Paste the file as it is: past tools have rewritten `\uXXXX` escapes, so step 3 checks for that.
+2. **Apply** `supabase/sql/migrations/20261216_clubhouse_social.sql` as one run. It is transactional and re-runnable, and leaves **talk and reports switched off**. The file is plain ASCII with no backslash escapes (the text-cleaning character classes are built with `chr()`), so no transport can rewrite it; step 3 still checks.
 3. **Verify (read-only).** Run `supabase/sql/diagnostics/clubhouse_social_verify.sql`.
    - Rows 1–10 must say `pass = true`. Row 7 proves the text-cleaning escapes survived the transport.
-   - Row 12's fingerprint must equal the value for the reviewed file (`484e9c7ba19776fce58b2431f2d6d84b`). If it differs, run the rollback and apply again.
+   - Row 12's fingerprint must equal the value for the reviewed file (`0f532b85d8f4567f374edc848d2322f6`). If it differs, run the rollback and apply again.
    - After 2 minutes, `clubhouse_social_monitor.sql` should show the cleanup job `succeeded`.
 4. **Designate moderators.** Edit the email in `supabase/sql/ops/clubhouse_social_moderator_add.sql` and run it for the owner, then for the backup administrator once named. Each must already be an active admin.
 5. **Deploy the site.** Mark charlestonhacks.github.io #585 ready and merge; Pages deploys it. Run the "Clubhouse release smoke test" workflow (stage `released`). With talk off, members see no change.

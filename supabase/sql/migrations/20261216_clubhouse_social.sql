@@ -162,7 +162,7 @@ $lock$;
 -- ---------------------------------------------------------------- helpers
 
 -- Member text, cleaned: control, format, bidi and zero-width characters, the
--- game's ◇ (characters) and ● (real members) marks removed; whitespace
+-- game's character mark (U+25C7) and real-member mark (U+25CF) removed; whitespace
 -- (including newlines) collapsed to single spaces.
 CREATE OR REPLACE FUNCTION private.clubhouse_social_clean(p text)
 RETURNS text
@@ -170,11 +170,18 @@ LANGUAGE sql
 IMMUTABLE
 SET search_path = ''
 AS $function$
-  SELECT btrim(regexp_replace(
-           regexp_replace(coalesce(p, ''),
-             '[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufeff\ufff9-\ufffb\u25c7\u25cf]',
-             '', 'g'),
-           '[\s\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+', ' ', 'g'));
+  -- The character classes are built from code points with chr(), so this file
+  -- contains no backslash escapes for any SQL transport to rewrite.
+  WITH cls AS (
+    SELECT
+      '[' || (SELECT string_agg(chr(r.lo) || CASE WHEN r.hi > r.lo THEN '-' || chr(r.hi) ELSE '' END, '' ORDER BY r.lo)
+              FROM (VALUES (1, 8), (11, 12), (14, 31), (127, 159), (173, 173), (847, 847), (1564, 1564), (4447, 4448),
+                           (6068, 6069), (6155, 6158), (8203, 8207), (8234, 8238), (8288, 8303), (9671, 9671), (9679, 9679),
+                           (12644, 12644), (65279, 65279), (65529, 65531)) AS r(lo, hi)) || ']' AS strip,
+      '[[:space:]' || chr(160) || chr(5760) || chr(8192) || '-' || chr(8202) || chr(8232) || chr(8233) || chr(8239)
+        || chr(8287) || chr(12288) || ']+' AS space
+  )
+  SELECT btrim(regexp_replace(regexp_replace(coalesce(p, ''), cls.strip, '', 'g'), cls.space, ' ', 'g')) FROM cls;
 $function$;
 
 -- Members shown in a room right now (the same rule presence uses), with names.
