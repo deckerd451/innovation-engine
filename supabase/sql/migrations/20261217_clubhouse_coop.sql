@@ -259,7 +259,7 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $function$
-DECLARE r record; v_roster jsonb; v_actions jsonb; v_last integer; v_me smallint;
+DECLARE r record; v_roster jsonb; v_actions jsonb; v_last integer; v_n integer; v_me smallint;
 BEGIN
   SELECT * INTO r FROM private.clubhouse_coop_rounds WHERE id = p_round;
   IF NOT FOUND THEN RETURN jsonb_build_object('id', p_round, 'status', 'gone'); END IF;
@@ -269,8 +269,8 @@ BEGIN
     INTO v_roster FROM private.clubhouse_coop_seats AS s WHERE s.round_id = p_round;
   END IF;
   IF v_me IS NOT NULL OR EXISTS (SELECT 1 FROM private.clubhouse_coop_seats AS s WHERE s.round_id = p_round AND s.community_id = p_cid) THEN
-    SELECT coalesce(jsonb_agg(jsonb_build_array(a.seq, a.seat, a.verb, a.arg) ORDER BY a.seq), '[]'::jsonb), max(a.seq)
-    INTO v_actions, v_last
+    SELECT coalesce(jsonb_agg(jsonb_build_array(a.seq, a.seat, a.verb, a.arg) ORDER BY a.seq), '[]'::jsonb), max(a.seq), count(*)
+    INTO v_actions, v_last, v_n
     FROM (SELECT * FROM private.clubhouse_coop_actions AS x WHERE x.round_id = p_round AND x.seq > COALESCE(p_seq, 0) ORDER BY x.seq LIMIT 100) AS a;
   END IF;
   RETURN jsonb_strip_nulls(jsonb_build_object(
@@ -278,7 +278,7 @@ BEGIN
     'seat', v_me, 'roster_ver', r.roster_ver, 'roster', v_roster,
     'actions', CASE WHEN v_actions = '[]'::jsonb THEN NULL ELSE v_actions END,
     'seq', GREATEST(COALESCE(p_seq, 0), COALESCE(v_last, 0)),
-    'more', CASE WHEN COALESCE(v_last, 0) < r.next_seq THEN true END));
+    'more', CASE WHEN v_n = 100 THEN true END));  -- a full page: ask again from 'seq'
 END;
 $function$;
 

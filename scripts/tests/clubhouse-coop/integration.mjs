@@ -186,7 +186,7 @@ async function main() {
   check(full.roster && full.roster.length === 4 && Array.isArray(full.actions) && full.actions.length >= 4, 'joining: roster plus the log so far', JSON.stringify(full).slice(0, 200));
   const quiet = await sync(A, sA, 'lounge', R, full.seq, full.roster_ver);
   const qr = coop(quiet).round;
-  check(!qr.actions && !qr.roster && qr.seq === full.seq, 'nothing new: no actions and no roster are sent again', JSON.stringify(qr));
+  check(!qr.actions && !qr.roster && !qr.more && qr.seq === full.seq, 'nothing new: no actions, no roster and no "more" are sent', JSON.stringify(qr));
   report.bytes = { full: Buffer.byteLength(JSON.stringify(full)), quietRound: Buffer.byteLength(JSON.stringify(qr)) };
   await act(B, sB, R, 'signal', { what: 'your call' });
   const delta = coop(await sync(A, sA, 'lounge', R, full.seq, full.roster_ver)).round;

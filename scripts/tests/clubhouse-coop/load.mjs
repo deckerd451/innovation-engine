@@ -120,24 +120,33 @@ async function scenario(players, bystanders, nRounds) {
     }
   }
   async function idle(c) { await sleep(Math.random() * 10000); while (!stop) { const t0 = Date.now(); await sync('by', c, c.room); await sleep(Math.max(0, 10000 - (Date.now() - t0))); } }
+  const before = { p: { ...stats.player }, b: { ...stats.by } };
   const t0 = Date.now();
   const loops = [...rounds.flatMap((R) => R.players.map((c) => play(R, c))), ...by.map(idle)];
   await sleep(PLAY_S * 1000);
   stop = true;
   await Promise.allSettled(loops);
+  const elapsed = (Date.now() - t0) / 1000;
+  const playStats = { req: stats.player.req - before.p.req, body: stats.player.body - before.p.body, gz: stats.player.gz - before.p.gz, headers: stats.player.headers - before.p.headers };
+  const byPlay = { req: stats.by.req - before.b.req, body: stats.by.body - before.b.body };
   // Final catch-up, then every player's replay must agree.
   let agree = true; let actions = 0;
   for (const R of rounds) {
     for (const c of R.players) { for (;;) { const r = await sync('player', c, R.room, { p_round: R.id, p_seq: c.seq, p_roster: c.roster }); see(R, c, r.json?.coop?.round); if (!r.json?.coop?.round?.more) break; } }
-    const states = R.players.map((c) => { const s = L.freshRoom([0, 1, 2, 3].map((i) => ({ id: `s${i}`, name: `S${i}` })), mulberry32(R.seed)); for (const [, seat, verb, arg] of c.log) (verb === 'leave' ? L.leave(s, `s${seat}`) : L.act(s, `s${seat}`, verb, arg)); return JSON.stringify(s); });
-    if (new Set(states).size !== 1) agree = false;
+    const server = JSON.parse(psql(`SELECT coalesce(json_agg(json_build_array(seq, seat, verb, arg) ORDER BY seq), '[]') FROM private.clubhouse_coop_actions WHERE round_id = '${R.id}'`));
+    const replay = (log) => { const s = L.freshRoom([0, 1, 2, 3].map((i) => ({ id: `s${i}`, name: `S${i}` })), mulberry32(R.seed)); for (const [, seat, verb, arg] of log) (verb === 'leave' ? L.leave(s, `s${seat}`) : L.act(s, `s${seat}`, verb, arg)); return JSON.stringify(s); };
+    const truth = replay(server);
+    for (const c of R.players) {
+      const same = JSON.stringify(c.log.map((a) => a[0])) === JSON.stringify(server.map((a) => a[0]));
+      if (!same) { agree = false; console.log(`NOTE log mismatch round ${R.room} seat ${c.seat}: got ${c.log.length} actions, server ${server.length}; first diff at ${c.log.findIndex((a, k) => !server[k] || a[0] !== server[k][0])}`); }
+      else if (replay(c.log) !== truth) { agree = false; console.log(`NOTE replay differs with an identical log: round ${R.room} seat ${c.seat}`); }
+    }
     actions += R.appended.size;
     for (const c of R.players) { const r = await http('clubhouse_coop_leave', c.token, { p_round: R.id }); tally('player', r); }
   }
   const sizes = psql(`SELECT coalesce(sum(pg_total_relation_size(c.oid)), 0) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'private' AND c.relname LIKE 'clubhouse_coop_%' AND c.relkind = 'r'`);
-  const elapsed = (Date.now() - t0) / 1000;
   const np = players.length || 1;
-  const P = stats.player; const B = stats.by;
+  const P = playStats; const B = byPlay;
   return {
     rounds: nRounds, players: players.length, bystanders: by.length, seconds: Math.round(elapsed), actions,
     player_requests_per_min: +(P.req / np / (elapsed / 60)).toFixed(2),
