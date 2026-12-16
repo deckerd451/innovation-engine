@@ -82,6 +82,7 @@ const accept = (m, s, round, rules = RULES) => rpc(m, 'clubhouse_coop_accept', {
 const start = (m, s, round) => rpc(m, 'clubhouse_coop_start', { p_session: s, p_round: round });
 const act = (m, s, round, verb, arg = {}, client = randomUUID(), seq = null) => rpc(m, 'clubhouse_coop_act', { p_session: s, p_round: round, p_client: client, p_verb: verb, p_arg: arg, p_seq: seq });
 const leave = (m, s, round) => rpc(m, 'clubhouse_coop_leave', { p_session: s, p_round: round });
+const away = (m, s, round) => rpc(m, 'clubhouse_coop_away', { p_session: s, p_round: round });
 const coop = (r) => (r.json && r.json.coop) || {};
 const visible = (m, s, room) => rpc(m, 'clubhouse_presence_sync', { p_session: s, p_room: room, p_known: null });
 const reset = () => psql('DELETE FROM private.clubhouse_coop_rounds; DELETE FROM private.clubhouse_social_blocks; DELETE FROM private.clubhouse_social_silences');
@@ -116,6 +117,8 @@ async function main() {
     psqlFile('supabase/sql/migrations/20261216_clubhouse_social.sql');
     psqlFile('supabase/sql/migrations/20261217_clubhouse_coop.sql');
     psqlFile('supabase/sql/migrations/20261217_clubhouse_coop.sql');
+    psqlFile('supabase/sql/migrations/20261222_clubhouse_coop_away.sql');
+    psqlFile('supabase/sql/migrations/20261222_clubhouse_coop_away.sql');
   }
   check(psql(`SELECT count(*) FROM cron.job WHERE jobname = 'clubhouse-coop-cleanup'`) === '1', 'migration applies (twice), one cleanup job');
   check(psql(`SELECT enabled::text || '/' || pilot_only::text FROM private.clubhouse_coop_switch`) === 'false/true', 'multiplayer starts switched OFF, and limited to a pilot list (empty) once on');
@@ -496,6 +499,99 @@ async function main() {
     await sync(A, sA, 'lounge', Rp, null, null);
     check(psql(`SELECT left_reason FROM private.clubhouse_coop_seats WHERE round_id = '${Rp}' AND seat = 1`) === 'paused' && sealed(coop(await sync(B, sB, 'lounge', Rp, 0, null)).round), 'pilot: removing someone from the list steps them out at once');
     psql(`UPDATE private.clubhouse_coop_switch SET enabled = false, pilot_only = true; DELETE FROM private.clubhouse_coop_pilot`);
+  }
+
+  // ---------------------------------------------------------------- 12. background tabs (20261222_clubhouse_coop_away)
+  {
+    reset();
+    psql('UPDATE private.clubhouse_coop_switch SET enabled = true, pilot_only = false');
+    const lapse = (s) => psql(`UPDATE private.clubhouse_presence SET expires_at = now() - interval '1 second' WHERE session_id = '${s}'`);
+    const seat = (R, cid, col = 'left_reason') => psql(`SELECT coalesce(${col}::text, '') FROM private.clubhouse_coop_seats WHERE round_id = '${R}' AND community_id = '${cid}'`);
+    const play = async (room) => {
+      for (const [m, s] of [[A, sA], [B, sB], [C, sC]]) await visible(m, s, room);
+      const R = (await invite(A, sA, room)).json.round; await accept(B, sB, R); await start(A, sA, R); return R;
+    };
+    let R = await play('lounge');
+    const ver = Number(psql(`SELECT roster_ver FROM private.clubhouse_coop_rounds WHERE id = '${R}'`));
+    check((await away(B, sB, R)).json.ok === true && (await away(B, sB, R)).json.ok === true, 'away: a seated tab can say it stepped away (safe to repeat)');
+    check(Number(psql(`SELECT roster_ver FROM private.clubhouse_coop_rounds WHERE id = '${R}'`)) === ver + 1, 'away: the roster changes once');
+    const outsider = await away(C, sC, R); const otherTab = await away(B, randomUUID(), R);
+    check(outsider.json.ok === false && otherTab.json.ok === false && Number(psql(`SELECT roster_ver FROM private.clubhouse_coop_rounds WHERE id = '${R}'`)) === ver + 1, 'away: an outsider or another tab of the member changes nothing');
+    lapse(sB);
+    const seen = coop(await sync(A, sA, 'lounge', R, 0, null)).round;
+    check(seat(R, B.cid, 'left_at') === '' && seen.roster.find((p) => p.seat === 1).away === true && !seen.roster.find((p) => p.seat === 0).away, 'away: a lapsed lease no longer steps an away seat out; round-mates see away: true', JSON.stringify(seen.roster));
+    check(!coop(await sync(C, sC, 'lounge')).round && !JSON.stringify(coop(await sync(C, sC, 'lounge'))).includes('away'), 'away: nobody outside the round learns of it');
+    check(psql(`SELECT count(*) FROM private.clubhouse_presence WHERE session_id = '${sB}' AND expires_at > now()`) === '0', 'away: general presence is unchanged (the member is no longer visible in the room)');
+    // Back: presence renewed after going away clears it.
+    await visible(B, sB, 'lounge');
+    const back = coop(await sync(B, sB, 'lounge', R, 0, null)).round;
+    check(back.state === 'member' && seat(R, B.cid, 'away_since') === '' && !back.roster.find((p) => p.seat === 1).away, 'away: back in time, the seat is simply back');
+    unthrottle(R);
+    check((await act(B, sB, R, 'signal', { what: 'ha' })).json.ok === true, 'away: and can act again');
+    // Still visible while hidden (within the lease): not cleared until presence is renewed after going away.
+    await away(B, sB, R); await sync(A, sA, 'lounge', R, null, null);
+    check(seat(R, B.cid, 'away_since') !== '', 'away: a lease that is still running from before does not count as back');
+    // Out of time: stepped out as away, logged gently, name forgotten.
+    lapse(sB); psql(`UPDATE private.clubhouse_coop_seats SET away_since = now() - interval '7 minutes' WHERE round_id = '${R}' AND community_id = '${B.cid}'`);
+    psql('SELECT private.clubhouse_coop_cleanup()');
+    check(seat(R, B.cid) === 'away' && seat(R, B.cid, 'name') === '', 'away: not back within the hold, the seat leaves as away and its name is forgotten');
+    check(psql(`SELECT arg::text FROM private.clubhouse_coop_actions WHERE round_id = '${R}' AND verb = 'leave' ORDER BY seq DESC LIMIT 1`) === '{"why": "away"}', 'away: logged as leave { why: away }');
+    check(sealed(coop(await sync(B, sB, 'lounge', R, 0, null)).round), 'away: the returning tab learns nothing more about the round');
+    const { log } = await fullLog(A, sA, 'lounge', R);
+    const st = replayOf(seedOf(R), log);
+    check(st.seats.find((p) => p.id === 's1').present === false && log.some((a) => a[2] === 'leave' && a[3] && a[3].why === 'away'), 'away: every browser replays the departure');
+    // The hold is tied to the Auth session that declared it: signing out anywhere ends it.
+    reset(); psql('UPDATE private.clubhouse_coop_switch SET enabled = true');
+    {
+      const R3 = await play('roof');
+      await away(B, sB, R3); lapse(sB);
+      await sync(A, sA, 'roof', R3, null, null);
+      check(seat(R3, B.cid, 'left_at') === '' && psql(`SELECT away_auth_session IS NOT NULL FROM private.clubhouse_coop_seats WHERE round_id = '${R3}' AND community_id = '${B.cid}'`) === 't', 'away: the hold records the Auth session that declared it');
+      const saved = psql(`SELECT row_to_json(s)::text FROM auth.sessions s WHERE user_id = '${B.userId}' LIMIT 1`);
+      psql(`DELETE FROM auth.sessions WHERE user_id = '${B.userId}'`);
+      psql('SELECT private.clubhouse_coop_cleanup()');
+      check(seat(R3, B.cid) === 'idle' && seat(R3, B.cid, 'name') === '', 'away: signed out anywhere, the hold ends at the next reconcile (no 6-minute wait), name forgotten');
+      // Restore B's session for the rest of the run (synthetic).
+      if (saved) psql(`INSERT INTO auth.sessions SELECT * FROM json_populate_record(NULL::auth.sessions, ${q(saved)})`);
+    }
+    // A lapsed lease used to mask the block check while its owner was away.
+    reset(); psql('UPDATE private.clubhouse_coop_switch SET enabled = true');
+    {
+      const blockedRound = await play('lounge');
+      await away(B, sB, blockedRound); lapse(sB);
+      psql(`INSERT INTO private.clubhouse_social_blocks (blocker, blocked) VALUES ('${B.cid}', '${A.cid}')`);
+      const afterBlock = coop(await sync(A, sA, 'lounge', blockedRound, 0, null)).round;
+      check(seat(blockedRound, B.cid) === 'blocked' && seat(blockedRound, B.cid, 'name') === ''
+        && !afterBlock.roster.some(p => p.seat === 1), 'away: a block after lease expiry removes the blocker and forgets their name');
+    }
+    // Never protects anything deliberate or revoked.
+    for (const [label, revoke, want] of [
+      ['QUIT / Hide me / sign-out (leave)', async (R2) => leave(B, sB, R2), 'leave'],
+      ['a silence', async () => psql(`INSERT INTO private.clubhouse_social_silences (community_id, until) VALUES ('${B.cid}', now() + interval '1 hour')`), 'silenced'],
+      ['switching multiplayer off', async () => psql('UPDATE private.clubhouse_coop_switch SET enabled = false'), 'paused'],
+      ['a hidden profile', async () => psql(`UPDATE public.community SET is_hidden = true WHERE id = '${B.cid}'`), 'hidden'],
+      ['a live lease in another room', async () => psql(`UPDATE private.clubhouse_presence SET room = 'roof' WHERE session_id = '${sB}'`), 'idle'],
+    ]) {
+      reset(); psql(`UPDATE private.clubhouse_coop_switch SET enabled = true; UPDATE public.community SET is_hidden = false WHERE id = '${B.cid}'`);
+      const R2 = await play('workshop');
+      await away(B, sB, R2); await revoke(R2);
+      await sync(A, sA, 'workshop', R2, null, null);
+      check(seat(R2, B.cid) === want, `away: ${label} still steps the seat out at once (${want})`, seat(R2, B.cid));
+    }
+    psql(`DELETE FROM private.clubhouse_social_silences; UPDATE public.community SET is_hidden = false WHERE id = '${B.cid}'`);
+    // A finished round: held for the hold too, then stepped out and forgotten.
+    reset(); psql('UPDATE private.clubhouse_coop_switch SET enabled = true');
+    R = await play('sandbox');
+    for (const [m, s] of [[A, sA], [B, sB]]) { unthrottle(R); await act(m, s, R, 'ready'); }
+    check(status(R) === 'done', 'away: (setup) the round is done');
+    await away(B, sB, R); lapse(sB); await sync(A, sA, 'sandbox', R, null, null);
+    check(seat(R, B.cid, 'left_at') === '', 'away: a finished round is held for the away member too');
+    psql(`UPDATE private.clubhouse_coop_seats SET away_since = now() - interval '7 minutes' WHERE round_id = '${R}' AND community_id = '${B.cid}'`);
+    psql('SELECT private.clubhouse_coop_cleanup()');
+    check(seat(R, B.cid) === 'away' && seat(R, B.cid, 'name') === '', 'away: then stepped out and forgotten');
+    check(psql(`SELECT count(*) FROM pg_proc p WHERE p.proname = 'clubhouse_coop_away_hold' AND has_function_privilege('authenticated', p.oid, 'EXECUTE')`) === '0', 'away: the hold constant is private');
+    check((await rpc(null, 'clubhouse_coop_away', { p_session: sB, p_round: R })).status >= 400, 'away: visitors cannot call it');
+    psql('UPDATE private.clubhouse_coop_switch SET enabled = false, pilot_only = true');
   }
 
   report.finished = new Date().toISOString(); report.failures = failures;

@@ -15,6 +15,8 @@ echo '## verify_rollback (before)'; allpass $D/clubhouse_coop_verify_rollback.sq
 echo '## precheck'; allpass $D/clubhouse_coop_precheck.sql
 echo '## apply'; P -f supabase/sql/migrations/20261217_clubhouse_coop.sql >/dev/null
 echo '## verify'; allpass $D/clubhouse_coop_verify.sql
+echo '## apply away hold (20261222)'; P -f supabase/sql/migrations/20261222_clubhouse_coop_away.sql >/dev/null
+echo '## verify away hold'; allpass $D/clubhouse_coop_away_verify.sql
 fp="$(P -At -c "SELECT md5(string_agg(p.proname || ':' || md5(p.prosrc), ',' ORDER BY p.proname)) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname IN ('public', 'private') AND p.proname LIKE 'clubhouse_coop%'")"
 echo "FINGERPRINT $fp"
 [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "Lantern Hour multiplayer function fingerprint: \`$fp\`" >> "$GITHUB_STEP_SUMMARY"
@@ -41,6 +43,8 @@ P -f $O/clubhouse_coop_off.sql >/dev/null
 test "$(P -At -c "SELECT enabled::text || pilot_only::text || (SELECT count(*) FROM private.clubhouse_coop_rounds)::text FROM private.clubhouse_coop_switch")" = falsetrue0; echo 'ok: off deletes rounds at once'
 sub pilot-one@example.test $O/clubhouse_coop_pilot_remove.sql | P >/dev/null; sub pilot-two@example.test $O/clubhouse_coop_pilot_remove.sql | P >/dev/null
 test "$(P -At -c 'SELECT count(*) FROM private.clubhouse_coop_pilot')" = 0; echo 'ok: pilot list emptied'
+echo '## rollback away hold'; P -f supabase/sql/rollback/20261222_clubhouse_coop_away_rollback.sql >/dev/null
+echo '## verify (20261217 alone again)'; allpass $D/clubhouse_coop_verify.sql
 echo '## rollback'; P -f supabase/sql/rollback/20261217_clubhouse_coop_rollback.sql >/dev/null
 echo '## verify_rollback (after)'; allpass $D/clubhouse_coop_verify_rollback.sql
 P -c "DELETE FROM public.community WHERE name LIKE 'Pilot %'; DELETE FROM auth.users WHERE email LIKE 'pilot-%@example.test'" >/dev/null

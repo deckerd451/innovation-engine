@@ -106,3 +106,72 @@ Both accounts were checked read-only on 15 Dec 2026: Doug Hamilton and Descartes
 2. `ops/clubhouse_coop_pilot_remove.sql` for both accounts.
 3. Note what felt good or confusing.
 4. Opening to members (setting `pilot_only` off) is a later, separate decision.
+
+## Pilot 1 outcome (15–16 Dec 2026)
+
+Multiplayer was switched off after the pilot. The transaction did three things:
+- set `enabled=false` and `pilot_only=true`;
+- deleted all rounds;
+- emptied the pilot list.
+
+It was verified read-only afterwards:
+- nobody is admitted;
+- no rounds, seats or actions remain;
+- the fingerprint is unchanged at `00c62aafa03e719e45188a22d5d164c2`;
+- presence, social and the Guestbook are untouched;
+- room talk is still paused;
+- the cleanup job ran with no failures.
+
+Findings, and the browser fixes, are in charlestonhacks.github.io `docs/clubhouse/COOP_PILOT_1.md`.
+
+**Runbook lessons from pilot 1**
+
+- **Identify pilot members by verified profile, not email.** In production the operator looked up each member's `community.id` read-only, by name plus the profile checks: active, visible, onboarded, complete, named, not silenced, no blocks. The operator confirmed there was exactly one match, then inserted that id. Use `ops/clubhouse_coop_pilot_add_by_profile.sql`.
+  - Sign-in emails are never written into this repository, into issues or into logs.
+  - `ops/clubhouse_coop_pilot_add.sql` (by email) is kept for operators who already have the email to hand.
+- **Approve connector prompts promptly.** Destructive operator SQL, and migrations applied through the Supabase connector, show a confirmation prompt that times out after about 2 minutes. If it times out, nothing happens; retry only after the person confirms they are present.
+- **Watch a background window.** With two accounts in two windows on one desk, the window that isn't in front is a background tab. That explains the low sync rate and the "Reconnected." line seen in the pilot. Pilot 2 should use separate devices.
+
+## Away hold: 20261222_clubhouse_coop_away.sql (draft, not applied; needs separate approval)
+
+**What it does.**
+- A tab that goes into the background calls `clubhouse_coop_away` once.
+- If the seat's only problem is a lapsed presence lease, it is held for 6 min 30 s from that call (the 90 s lease, then 5 minutes). Round-mates see `away: true`.
+- When the tab returns and renews its presence, the hold clears.
+- If it doesn't return in time, the seat leaves as `away`. This is logged as `leave {why: away}` and the name is forgotten.
+- Deliberate departures and revoked eligibility step the seat out at once, away or not: QUIT, Hide me, sign-out, closing the tab, switch off, pilot removal, silence, hidden or incomplete profile, block, or a live lease in another room.
+- The hold is tied to the Auth session that declared it (JWT `session_id`, presence's live-session rule). Signing out anywhere deletes that session, so the hold ends at the next reconcile (cleanup runs every minute) even if the background tab can't be reached.
+- **Bound (the one case still held):** another account signs in to the same browser without any sign-out. The hold then lasts at most 6 min 30 s from going away; the seat is inert (acting needs a live lease for that member and tab) and only its round-mates see "stepped away". Then it leaves as `away` and the name is forgotten.
+- General presence and visibility are unchanged.
+
+**Browser.** charlestonhacks.github.io sends the away call and shows the lines. It works with or without this migration: without it, the call returns "not found" and is ignored, and seats lapse as before.
+
+**Apply (when approved).**
+1. Preflight: `diagnostics/clubhouse_coop_verify.sql` all pass (20261217 as deployed) and multiplayer is off.
+2. Apply `20261222_clubhouse_coop_away.sql` as one migration. It is idempotent.
+3. Run `diagnostics/clubhouse_coop_away_verify.sql`: all 8 rows must pass, with fingerprint `14ef64a0ad924a395743807f19c35d0c`. That value was measured on scratch Postgres 17 with this branch; CI prints its own value on the stack.
+4. Nothing changes for members while multiplayer is off.
+
+**Rollback.**
+- Run `rollback/20261222_clubhouse_coop_away_rollback.sql`. It restores the 20261217 function bodies verbatim and refuses to commit unless the fingerprint is back to `00c62aafa03e719e45188a22d5d164c2`.
+- Seats that left as `away` are recorded as `idle`.
+- The full 20261217 rollback also removes the away functions, if it is run first.
+
+**Tests.**
+- `scripts/tests/clubhouse-coop/integration.mjs` section 12 holds 25 away checks, including the Auth-session tie. In total, 158 of 158 checks passed locally against scratch Postgres 16 (`DRIVER=psql`), replaying with the #605 client's `lantern.js`. CI runs them on the local Supabase stack.
+- `scripts/tests/clubhouse-coop/e2e.mjs` adds a combined browser and database background-tab scenario in real browsers. It runs only when the Clubhouse under test has the away call and the database has the away hold; otherwise it says so and skips. To run it combined, set `clubhouse_ref` to the #605 commit.
+- `release-sql.sh` covers apply, verify, rollback and verify.
+
+## Pilot 2 (proposal; needs separate approval)
+
+- **Participants:** three or four independent members, each on their own device, at least one on a phone. Add them by verified profile.
+- **Scenarios:**
+  - a non-pilot account checks that it sees nothing;
+  - a background tab returns within the hold, and another stays away beyond it;
+  - sign-out in another tab while away;
+  - a real network drop;
+  - the free-text check.
+- **Watch:**
+  - sync rate per visible player (design: 20 a minute);
+  - departures by reason, `away` included;
+  - cleanup job failures (must stay 0).

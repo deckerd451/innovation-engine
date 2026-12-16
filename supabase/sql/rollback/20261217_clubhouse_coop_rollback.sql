@@ -6,6 +6,9 @@
 -- Then run diagnostics/clubhouse_coop_verify_rollback.sql: every row must say pass = true.
 BEGIN;
 SELECT cron.unschedule(jobid) FROM cron.job WHERE jobname = 'clubhouse-coop-cleanup';
+-- Also the away hold (20261222), so a full removal works whether or not that rollback ran first.
+DROP FUNCTION IF EXISTS public.clubhouse_coop_away(uuid, uuid);
+DROP FUNCTION IF EXISTS private.clubhouse_coop_away_hold();
 DROP FUNCTION IF EXISTS public.clubhouse_coop_sync(uuid, text, text, bigint, uuid, integer, integer);
 DROP FUNCTION IF EXISTS public.clubhouse_coop_invite(uuid, text, smallint);
 DROP FUNCTION IF EXISTS public.clubhouse_coop_accept(uuid, uuid, smallint);
