@@ -213,10 +213,15 @@ async function main() {
     psql('DELETE FROM private.clubhouse_social_blocks');
     await type(pc, 'quit'); await sleep(1500); psql('DELETE FROM private.clubhouse_coop_rounds');
     await appear(pb); await sleep(11000);
+    const invited = seesNew(pb, 'Cy Twombly● has lit a lantern', 25000);
+    await type(pc, 'lantern hour with others');
+    const seen = await invited; // Ben's next sync (about 10 s at rest) brings the invitation
+    const took = seesNew(pb, 'You take a lantern from the hook');
+    await type(pb, 'join lantern');
+    const joined = await took;
     const lit = seesNew(pc, 'The lanterns are lit');
-    await type(pc, 'lantern hour with others'); await sleep(4000);
-    await type(pb, 'join lantern'); await sleep(1500); await type(pc, 'start');
-    check(await lit, 'background: a new round, Cy hosting, Ben seated');
+    await sleep(1500); await type(pc, 'start');
+    check(seen && joined && await lit, 'background: a new round, Cy hosting, Ben seated', `invited ${seen} joined ${joined}`);
     const stepped = seesNew(pc, 'Ben Franklin● has stepped away for a moment');
     const hiddenAt = Date.now();
     await visibility(pb, true); await sleep(1500);
