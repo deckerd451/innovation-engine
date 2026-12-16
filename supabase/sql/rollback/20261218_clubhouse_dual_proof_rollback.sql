@@ -1,0 +1,12 @@
+begin;
+drop trigger clubhouse_transfer on public.community;
+drop function clubhouse_dual.transfer();
+drop function public.clubhouse_dual_step(uuid,uuid,uuid,uuid,uuid,uuid[],text,uuid);
+drop function public.withdraw_clubhouse_nearify();
+drop trigger clubhouse_unlink on public.nearify_identity_map;
+drop trigger clubhouse_withdraw on public.community_experience_authorizations;
+drop function clubhouse_dual.invalidate();
+drop view clubhouse_dual.eligible;
+drop table clubhouse_dual.binding;
+drop schema clubhouse_dual;
+commit;
