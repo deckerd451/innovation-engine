@@ -809,6 +809,17 @@
       }
 
       if ((event === "INITIAL_SESSION" || event === "SIGNED_IN") && session?.user) {
+        // Inside the CharlestonHacks Member Portal, the portal decides who is signed in. A session this
+        // frame kept from an earlier visit may belong to a member who has since signed out or switched
+        // accounts there, so it is not used until the portal answers (SESSION replaces it; AUTH_REQUIRED
+        // clears it). The portal's SESSION arrives as SIGNED_IN after the pending flag is cleared.
+        if (window.__CH_PORTAL_AUTH_HANDOFF__ && window.__CH_PORTAL_AUTH_PENDING__) {
+          log("🟡 Stored session ignored until the Member Portal confirms who is signed in");
+          cancelSessionTimer();
+          setHint("Verifying your CharlestonHacks member sign-in…");
+          markAuthReadyOnce();
+          return;
+        }
         log("🛡️ [AUTH-GUARD] SIGNED_IN guard activated — authenticated bootstrap starting for:", session.user.email);
         cancelSessionTimer();
         const generation = authGeneration;
@@ -948,6 +959,11 @@
         if (error) throw error;
 
         const session = data?.session;
+        if (session?.user && window.__CH_PORTAL_AUTH_HANDOFF__ && window.__CH_PORTAL_AUTH_PENDING__) {
+          // Same rule as above: inside the Member Portal, wait for the portal, never a stored session.
+          setHint("Verifying your CharlestonHacks member sign-in…");
+          return;
+        }
         if (session?.user) {
           log("🟢 Already logged in as:", session.user.email);
           await bootstrapForSession(session, "getSession");
