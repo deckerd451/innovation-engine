@@ -1,6 +1,6 @@
 -- ROLLBACK for 20261222_clubhouse_coop_away.sql (Lantern Hour: hold a seat while its tab is in the background).
 -- Restores the 20261217_clubhouse_coop.sql bodies of clubhouse_coop_vacate, _reconcile and _view
--- (copied verbatim), removes clubhouse_coop_away and the hold constant, and the away_since column.
+-- (copied verbatim), removes clubhouse_coop_away and the hold constant, and the away_since and away_auth_session columns.
 -- Seats that left as 'away' are recorded as 'idle' (the 20261217 reason for a lapsed lease).
 -- Afterwards the function fingerprint is the 20261217 one again: 00c62aafa03e719e45188a22d5d164c2.
 -- Browsers need no change: without clubhouse_coop_away they ignore the call, as before the migration.
@@ -116,11 +116,12 @@ BEGIN
 END
 $check$;
 ALTER TABLE private.clubhouse_coop_seats DROP COLUMN IF EXISTS away_since;
+ALTER TABLE private.clubhouse_coop_seats DROP COLUMN IF EXISTS away_auth_session;
 
 DO $verify$
 BEGIN
   IF to_regprocedure('public.clubhouse_coop_away(uuid, uuid)') IS NOT NULL
-     OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'private' AND table_name = 'clubhouse_coop_seats' AND column_name = 'away_since')
+     OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'private' AND table_name = 'clubhouse_coop_seats' AND column_name IN ('away_since', 'away_auth_session'))
      OR (SELECT md5(string_agg(p.proname || ':' || md5(p.prosrc), ',' ORDER BY p.proname)) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
          WHERE n.nspname IN ('public', 'private') AND p.proname LIKE 'clubhouse_coop%') <> '00c62aafa03e719e45188a22d5d164c2' THEN
     RAISE EXCEPTION 'Rollback incomplete: the 20261217 functions are not restored exactly';

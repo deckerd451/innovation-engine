@@ -140,6 +140,8 @@ Findings, and the browser fixes, are in charlestonhacks.github.io `docs/clubhous
 - When the tab returns and renews its presence, the hold clears.
 - If it doesn't return in time, the seat leaves as `away`. This is logged as `leave {why: away}` and the name is forgotten.
 - Deliberate departures and revoked eligibility step the seat out at once, away or not: QUIT, Hide me, sign-out, closing the tab, switch off, pilot removal, silence, hidden or incomplete profile, block, or a live lease in another room.
+- The hold is tied to the Auth session that declared it (JWT `session_id`, presence's live-session rule). Signing out anywhere deletes that session, so the hold ends at the next reconcile (cleanup runs every minute) even if the background tab can't be reached.
+- **Bound (the one case still held):** another account signs in to the same browser without any sign-out. The hold then lasts at most 6 min 30 s from going away; the seat is inert (acting needs a live lease for that member and tab) and only its round-mates see "stepped away". Then it leaves as `away` and the name is forgotten.
 - General presence and visibility are unchanged.
 
 **Browser.** charlestonhacks.github.io sends the away call and shows the lines. It works with or without this migration: without it, the call returns "not found" and is ignored, and seats lapse as before.
@@ -147,7 +149,7 @@ Findings, and the browser fixes, are in charlestonhacks.github.io `docs/clubhous
 **Apply (when approved).**
 1. Preflight: `diagnostics/clubhouse_coop_verify.sql` all pass (20261217 as deployed) and multiplayer is off.
 2. Apply `20261222_clubhouse_coop_away.sql` as one migration. It is idempotent.
-3. Run `diagnostics/clubhouse_coop_away_verify.sql`: all 8 rows must pass, with fingerprint `3c7daa8d841d1ab43745150ee7951cde`. That value was measured on a scratch Postgres 16 with this branch; CI prints its own value on the stack.
+3. Run `diagnostics/clubhouse_coop_away_verify.sql`: all 8 rows must pass, with fingerprint `bda8b9e92eea28b4484e5068969f2362`. That value was measured on a scratch Postgres 16 with this branch; CI prints its own value on the stack.
 4. Nothing changes for members while multiplayer is off.
 
 **Rollback.**
@@ -156,7 +158,8 @@ Findings, and the browser fixes, are in charlestonhacks.github.io `docs/clubhous
 - The full 20261217 rollback also removes the away functions, if it is run first.
 
 **Tests.**
-- `scripts/tests/clubhouse-coop/integration.mjs` section 12 holds 23 away checks. In total, 156 of 156 checks passed locally against scratch Postgres 16 (`DRIVER=psql`). CI runs them on the local Supabase stack.
+- `scripts/tests/clubhouse-coop/integration.mjs` section 12 holds 25 away checks, including the Auth-session tie. In total, 158 of 158 checks passed locally against scratch Postgres 16 (`DRIVER=psql`), replaying with the #605 client's `lantern.js`. CI runs them on the local Supabase stack.
+- `scripts/tests/clubhouse-coop/e2e.mjs` adds a combined browser and database background-tab scenario in real browsers. It runs only when the Clubhouse under test has the away call and the database has the away hold; otherwise it says so and skips. To run it combined, set `clubhouse_ref` to the #605 commit.
 - `release-sql.sh` covers apply, verify, rollback and verify.
 
 ## Pilot 2 (proposal; needs separate approval)

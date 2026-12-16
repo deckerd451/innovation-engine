@@ -15,6 +15,12 @@
 --   * The tab comes back: its presence is renewed after away_since, and the next reconcile clears
 --     away_since. Not back in time: stepped out with left_reason 'away', logged as
 --     leave { why: 'away' } so every replay can word it gently.
+--   * The hold is tied to the Auth session that declared it (the JWT's session_id, the same live-session
+--     rule as presence). Signing out anywhere deletes that session, so the hold ends at the next reconcile
+--     (the cleanup job runs every minute) even if that tab can no longer be reached. The one case still
+--     held: a different account signs in to the same browser WITHOUT any sign-out. That is bounded by the
+--     hold itself (at most 6 min 30 s from going away); the seat is inert meanwhile (acting needs a live
+--     lease for that member and tab) and only its round-mates see it, as "stepped away".
 --   * Everything else still steps a seat out at once, away or not: QUIT / Hide me / sign-out /
 --     closing the tab (clubhouse_coop_leave), multiplayer off, removed from the pilot, silenced,
 --     profile hidden or incomplete, a block, or a live lease in another room.
@@ -36,6 +42,7 @@ END
 $guard$;
 
 ALTER TABLE private.clubhouse_coop_seats ADD COLUMN IF NOT EXISTS away_since timestamptz;
+ALTER TABLE private.clubhouse_coop_seats ADD COLUMN IF NOT EXISTS away_auth_session uuid; -- the Auth session that declared it
 
 -- left_reason gains 'away' (a held seat whose tab did not come back in time).
 DO $check$
@@ -72,7 +79,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 BEGIN
-  UPDATE private.clubhouse_coop_seats SET left_at = now(), left_reason = p_reason, away_since = NULL
+  UPDATE private.clubhouse_coop_seats SET left_at = now(), left_reason = p_reason, away_since = NULL, away_auth_session = NULL
   WHERE round_id = p_round AND seat = p_seat AND left_at IS NULL;
   IF NOT FOUND THEN RETURN; END IF;
   PERFORM private.clubhouse_coop_forget(p_round, p_seat);
@@ -104,20 +111,27 @@ BEGIN
   SELECT * INTO r FROM private.clubhouse_coop_rounds WHERE id = p_round FOR UPDATE;
   IF NOT FOUND THEN RETURN 'gone'; END IF;
   IF r.status = 'forming' AND r.created_at < now() - interval '10 minutes' THEN
-    UPDATE private.clubhouse_coop_seats SET left_at = now(), left_reason = 'ended', name = '', away_since = NULL WHERE round_id = p_round AND left_at IS NULL;
+    UPDATE private.clubhouse_coop_seats SET left_at = now(), left_reason = 'ended', name = '', away_since = NULL, away_auth_session = NULL WHERE round_id = p_round AND left_at IS NULL;
     UPDATE private.clubhouse_coop_rounds SET status = 'ended', ended_at = now(), roster_ver = roster_ver + 1 WHERE id = p_round;
     RETURN 'ended';
   END IF;
   IF r.status IN ('forming', 'open', 'done') THEN
-    FOR s IN SELECT x.seat, x.community_id, x.session_id, x.away_since FROM private.clubhouse_coop_seats AS x
+    FOR s IN SELECT x.seat, x.community_id, x.session_id, x.away_since, x.away_auth_session FROM private.clubhouse_coop_seats AS x
              WHERE x.round_id = p_round AND x.left_at IS NULL ORDER BY x.seat LOOP
       v_why := private.clubhouse_coop_seat_problem(p_round, s.seat);
       IF v_why = 'idle' AND s.away_since IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM private.clubhouse_presence AS p
                          WHERE p.session_id = s.session_id AND p.community_id = s.community_id AND p.expires_at > now()) THEN
-        -- Away, with no live lease anywhere: held for a while, then stepped out as 'away'.
-        IF s.away_since > now() - private.clubhouse_coop_away_hold() THEN CONTINUE; END IF;
-        v_why := 'away';
+        -- Away, with no live lease anywhere: held for a while (while the Auth session that declared it is still
+        -- signed in), then stepped out as 'away'. Signed out meanwhile: stepped out now, as a lapsed lease.
+        IF NOT EXISTS (SELECT 1 FROM auth.sessions AS a JOIN public.community AS c ON c.user_id = a.user_id
+                       WHERE a.id = s.away_auth_session AND c.id = s.community_id AND (a.not_after IS NULL OR a.not_after > now())) THEN
+          v_why := 'idle';
+        ELSIF s.away_since > now() - private.clubhouse_coop_away_hold() THEN
+          CONTINUE;
+        ELSE
+          v_why := 'away';
+        END IF;
       END IF;
       IF v_why IS NULL THEN
         IF s.away_since IS NOT NULL AND EXISTS (
@@ -125,7 +139,7 @@ BEGIN
              WHERE p.session_id = s.session_id AND p.community_id = s.community_id AND p.room = r.room
                AND p.expires_at > now() AND p.seen_at > s.away_since) THEN
           -- Back: the tab renewed its presence after it went away.
-          UPDATE private.clubhouse_coop_seats SET away_since = NULL WHERE round_id = p_round AND seat = s.seat;
+          UPDATE private.clubhouse_coop_seats SET away_since = NULL, away_auth_session = NULL WHERE round_id = p_round AND seat = s.seat;
           UPDATE private.clubhouse_coop_rounds SET roster_ver = roster_ver + 1 WHERE id = p_round;
         END IF;
         CONTINUE;
@@ -133,7 +147,7 @@ BEGIN
       IF r.status = 'done' THEN
         -- A finished round stays readable only by participants who are still eligible, from the same tab,
         -- in the same room, with a live lease (or away within the hold).
-        UPDATE private.clubhouse_coop_seats SET left_at = now(), left_reason = v_why, away_since = NULL WHERE round_id = p_round AND seat = s.seat;
+        UPDATE private.clubhouse_coop_seats SET left_at = now(), left_reason = v_why, away_since = NULL, away_auth_session = NULL WHERE round_id = p_round AND seat = s.seat;
         PERFORM private.clubhouse_coop_forget(p_round, s.seat);
       ELSE
         PERFORM private.clubhouse_coop_vacate(p_round, s.seat, v_why);
@@ -186,16 +200,20 @@ VOLATILE
 SECURITY DEFINER
 SET search_path = ''
 AS $function$
-DECLARE v_cid uuid; v_seat smallint;
+DECLARE v_cid uuid; v_seat smallint; v_auth uuid;
 BEGIN
   SELECT c.id INTO v_cid FROM public.community AS c WHERE c.user_id = (SELECT auth.uid()) AND (SELECT auth.uid()) IS NOT NULL;
   IF v_cid IS NULL THEN RAISE EXCEPTION 'Sign in required' USING ERRCODE = '42501'; END IF;
+  -- Only from a live Auth session (presence's rule); the hold lasts only while that session does.
+  SELECT a.id INTO v_auth FROM auth.sessions AS a
+  WHERE a.id = (SELECT nullif(auth.jwt() ->> 'session_id', '')::uuid) AND a.user_id = (SELECT auth.uid()) AND (a.not_after IS NULL OR a.not_after > now());
+  IF v_auth IS NULL THEN RAISE EXCEPTION 'Sign in required' USING ERRCODE = '42501'; END IF;
   PERFORM 1 FROM private.clubhouse_coop_rounds WHERE id = p_round FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok', false, 'reason', 'not_member'); END IF;
   PERFORM private.clubhouse_coop_reconcile(p_round);
   v_seat := private.clubhouse_coop_my_seat(p_round, v_cid, p_session);
   IF v_seat IS NULL THEN RETURN jsonb_build_object('ok', false, 'reason', 'not_member'); END IF;
-  UPDATE private.clubhouse_coop_seats SET away_since = now() WHERE round_id = p_round AND seat = v_seat AND away_since IS NULL;
+  UPDATE private.clubhouse_coop_seats SET away_since = now(), away_auth_session = v_auth WHERE round_id = p_round AND seat = v_seat AND away_since IS NULL;
   IF FOUND THEN UPDATE private.clubhouse_coop_rounds SET roster_ver = roster_ver + 1 WHERE id = p_round; END IF;
   RETURN jsonb_build_object('ok', true);
 END;

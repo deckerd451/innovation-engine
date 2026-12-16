@@ -540,6 +540,20 @@ async function main() {
     const { log } = await fullLog(A, sA, 'lounge', R);
     const st = replayOf(seedOf(R), log);
     check(st.seats.find((p) => p.id === 's1').present === false && log.some((a) => a[2] === 'leave' && a[3] && a[3].why === 'away'), 'away: every browser replays the departure');
+    // The hold is tied to the Auth session that declared it: signing out anywhere ends it.
+    reset(); psql('UPDATE private.clubhouse_coop_switch SET enabled = true');
+    {
+      const R3 = await play('roof');
+      await away(B, sB, R3); lapse(sB);
+      await sync(A, sA, 'roof', R3, null, null);
+      check(seat(R3, B.cid, 'left_at') === '' && psql(`SELECT away_auth_session IS NOT NULL FROM private.clubhouse_coop_seats WHERE round_id = '${R3}' AND community_id = '${B.cid}'`) === 't', 'away: the hold records the Auth session that declared it');
+      const saved = psql(`SELECT row_to_json(s)::text FROM auth.sessions s WHERE user_id = '${B.userId}' LIMIT 1`);
+      psql(`DELETE FROM auth.sessions WHERE user_id = '${B.userId}'`);
+      psql('SELECT private.clubhouse_coop_cleanup()');
+      check(seat(R3, B.cid) === 'idle' && seat(R3, B.cid, 'name') === '', 'away: signed out anywhere, the hold ends at the next reconcile (no 6-minute wait), name forgotten');
+      // Restore B's session for the rest of the run (synthetic).
+      if (saved) psql(`INSERT INTO auth.sessions SELECT * FROM json_populate_record(NULL::auth.sessions, ${q(saved)})`);
+    }
     // Never protects anything deliberate or revoked.
     for (const [label, revoke, want] of [
       ['QUIT / Hide me / sign-out (leave)', async (R2) => leave(B, sB, R2), 'leave'],

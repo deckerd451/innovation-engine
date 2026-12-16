@@ -195,6 +195,61 @@ async function main() {
   await type(pa, 'join lantern');
   check(await sees(pa, 'Nobody here is looking for company'), 'and cannot join it');
 
+  // A background tab: the browser's away call with the 20261222 away hold, together. Runs only when the Clubhouse
+  // under test has the away client and the database has the away function (otherwise says so and skips).
+  const awayClient = readFileSync(path.join(SITE, 'clubhouse/coop.js'), 'utf8').includes("'clubhouse_coop_away'");
+  const awayServer = psql(`SELECT (to_regprocedure('public.clubhouse_coop_away(uuid, uuid)') IS NOT NULL)::text`) === 'true';
+  console.log(`NOTE background-tab checks: client ${awayClient ? 'has' : 'lacks'} the away call, database ${awayServer ? 'has' : 'lacks'} the away hold`);
+  if (awayClient && awayServer) {
+    const count = async (page, t) => (await out(page)).split(t).length - 1;
+    const seesNew = async (page, t, ms = 15000) => { const n = await count(page, t); const end = Date.now() + ms; while (Date.now() < end) { if (await count(page, t) > n) return true; await sleep(300); } return false; };
+    const visibility = (page, hidden) => page.evaluate((h) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+    const lapseBen = () => psql(`UPDATE private.clubhouse_presence SET expires_at = now() - interval '1 second' WHERE community_id = '${B.cid}'`);
+    const benSeat = (col) => psql(`SELECT coalesce(${col}::text, '') FROM private.clubhouse_coop_seats WHERE community_id = '${B.cid}' ORDER BY joined_at DESC LIMIT 1`);
+    psql('DELETE FROM private.clubhouse_social_blocks');
+    await type(pc, 'quit'); await sleep(1500); psql('DELETE FROM private.clubhouse_coop_rounds');
+    await appear(pb); await sleep(11000);
+    const lit = seesNew(pc, 'The lanterns are lit');
+    await type(pc, 'lantern hour with others'); await sleep(4000);
+    await type(pb, 'join lantern'); await sleep(1500); await type(pc, 'start');
+    check(await lit, 'background: a new round, Cy hosting, Ben seated');
+    const stepped = seesNew(pc, 'Ben Franklin● has stepped away for a moment');
+    const hiddenAt = Date.now();
+    await visibility(pb, true); await sleep(1500);
+    const calls = pb.__rpc.length;
+    check(pb.__rpc.filter((f) => f === 'clubhouse_coop_away').length === 1, 'background: Ben\'s tab calls clubhouse_coop_away once');
+    lapseBen();
+    check(await stepped, 'background: Cy sees that Ben stepped away');
+    await sleep(Math.max(0, 21000 - (Date.now() - hiddenAt)));
+    check(pb.__rpc.length === calls, 'background: nothing more is sent while hidden (no polling)', pb.__rpc.slice(calls).join(','));
+    check(benSeat('left_at') === '' && benSeat('away_since') !== '', 'background: the server holds Ben\'s seat past his lapsed lease');
+    const back = seesNew(pc, 'Ben Franklin● is back.');
+    await visibility(pb, false);
+    check(await sees(pb, 'Welcome back. Your lantern stayed lit'), 'background: back in time, Ben is welcomed back with his lantern');
+    check(await back, 'background: and Cy sees Ben is back');
+    // Away too long: stepped out as away, told gently to both.
+    const burns = seesNew(pc, "Ben Franklin●'s lantern burns low and goes out while they're away");
+    const hidden2 = Date.now();
+    await visibility(pb, true); await sleep(1500); lapseBen();
+    psql(`UPDATE private.clubhouse_coop_seats SET away_since = now() - interval '7 minutes' WHERE community_id = '${B.cid}' AND left_at IS NULL`);
+    psql('SELECT private.clubhouse_coop_cleanup()');
+    check(await burns, 'background: not back within the hold, Cy is told Ben\'s lantern went out');
+    check(benSeat('left_reason') === 'away' && benSeat('name') === '', 'background: the server recorded away and forgot the name');
+    await sleep(Math.max(0, 21000 - (Date.now() - hidden2)));
+    await visibility(pb, false);
+    check(await sees(pb, 'Your lantern went out while this tab was in the background'), 'background: Ben is told why when he returns');
+    // Put things back as the next part expects: Ben hidden, Cy's lantern lit and waiting.
+    await type(pc, 'quit'); await sleep(1500); psql('DELETE FROM private.clubhouse_coop_rounds');
+    await panel(pb, () => pb.click('#presenceBtn')); await sleep(1500);
+    const relit = seesNew(pc, 'You light a lantern by the bookshelf');
+    await type(pc, 'lantern hour with others');
+    check(await relit, 'background: (reset) Cy lights a lantern again');
+  }
+
   // Signing out steps out of a round.
   psql('DELETE FROM private.clubhouse_social_blocks');
   await appear(pb); await sleep(11000);
