@@ -705,6 +705,9 @@
           if (result.error) throw result.error;
           if (!result.data?.user) throw new Error("No authenticated user");
           if (generation !== authGeneration) return;
+          if (BUILDSPACE_EMBEDDED_IN_PORTAL && result.data.user.id !== session.user.id) {
+            throw new Error("Portal account changed during validation");
+          }
           await bootstrapForUser(result.data.user, sourceEvent);
         })(), 10000, "Session validation timeout");
       } catch (e) {
@@ -809,17 +812,8 @@
       }
 
       if ((event === "INITIAL_SESSION" || event === "SIGNED_IN") && session?.user) {
-        // Inside the CharlestonHacks Member Portal, the portal decides who is signed in. A session this
-        // frame kept from an earlier visit may belong to a member who has since signed out or switched
-        // accounts there, so it is not used until the portal answers (SESSION replaces it; AUTH_REQUIRED
-        // clears it). The portal's SESSION arrives as SIGNED_IN after the pending flag is cleared.
-        if (window.__CH_PORTAL_AUTH_HANDOFF__ && window.__CH_PORTAL_AUTH_PENDING__) {
-          log("🟡 Stored session ignored until the Member Portal confirms who is signed in");
-          cancelSessionTimer();
-          setHint("Verifying your CharlestonHacks member sign-in…");
-          markAuthReadyOnce();
-          return;
-        }
+        // Stored sessions and cross-tab events never authorize an embedded bootstrap.
+        if (BUILDSPACE_EMBEDDED_IN_PORTAL) return;
         log("🛡️ [AUTH-GUARD] SIGNED_IN guard activated — authenticated bootstrap starting for:", session.user.email);
         cancelSessionTimer();
         const generation = authGeneration;
@@ -855,34 +849,55 @@
     const nonce = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     window.__CH_PORTAL_AUTH_NONCE__ = nonce;
 
-    window.addEventListener("message", async (event) => {
+    // Serialize writes to Supabase storage. A newer message invalidates even
+    // a validation already in progress before its own write can begin.
+    let latest = 0;
+    let writes = Promise.resolve();
+    window.addEventListener("message", (event) => {
       if (event.origin !== PORTAL_AUTH_ORIGIN || event.source !== window.parent) return;
       const message = event.data;
       if (!message || message.channel !== PORTAL_AUTH_CHANNEL || message.nonce !== nonce) return;
-      window.__CH_PORTAL_AUTH_PENDING__ = false;
-
-      if (message.type === "SESSION") {
-        const tokens = message.tokens;
-        if (!tokens || typeof tokens.access_token !== "string" || typeof tokens.refresh_token !== "string") return;
-        try {
-          const { error } = await window.supabase.auth.setSession(tokens);
-          if (error) throw error;
-          // The CharlestonHacks portal owns refresh. It sends a new session after
-          // its Supabase client refreshes, avoiding competing refresh-token rotation.
-          await window.supabase.auth.stopAutoRefresh();
-        } catch (error) {
-          err("Innovation Engine member session could not be restored:", error);
-          showAuthError("Your member session could not be restored. Return to the portal and sign in again.");
+      if (message.type !== "SESSION" && message.type !== "AUTH_REQUIRED") return;
+      const request = ++latest;
+      window.__CH_PORTAL_AUTH_PENDING__ = true;
+      authGeneration++;
+      sessionValidation = null;
+      writes = writes.then(async () => {
+        if (request !== latest) return;
+        if (message.type === "SESSION") {
+          try {
+            const tokens = message.tokens;
+            if (typeof tokens?.access_token !== "string" || !tokens.access_token ||
+                typeof tokens.refresh_token !== "string" || !tokens.refresh_token) {
+              throw new Error("Missing portal tokens");
+            }
+            const { data, error } = await window.supabase.auth.setSession(tokens);
+            if (request !== latest) return;
+            if (error || !data?.session?.user?.id) throw error || new Error("Missing portal session");
+            await window.supabase.auth.stopAutoRefresh();
+            if (request !== latest) return;
+            const session = data.session;
+            if (bootUserId && bootUserId !== session.user.id) resetAuthenticatedState();
+            window.__CH_PORTAL_AUTH_PENDING__ = false;
+            cancelSessionTimer();
+            log("🛡️ Portal bootstrap starting for:", session.user.email);
+            void bootstrapForSession(session, "SIGNED_IN");
+            return;
+          } catch (error) {
+            if (request !== latest) return;
+            err("Innovation Engine member session could not be restored:", error);
+          }
         }
-        return;
-      }
-
-      if (message.type === "AUTH_REQUIRED") {
+        resetAuthenticatedState();
         try {
           await window.supabase.auth.signOut({ scope: "local" });
         } catch (_) {}
+        if (request !== latest) return;
         showLoginUI();
-      }
+        if (message.type === "SESSION") {
+          showAuthError("Your member session could not be restored. Return to the portal and sign in again.");
+        }
+      });
     });
 
     window.parent.postMessage({
@@ -939,6 +954,7 @@
       // Subscribe to auth changes for future events
       attachAuthSubscriptionOnce();
       installPortalAuthBridge();
+      if (BUILDSPACE_EMBEDDED_IN_PORTAL) return;
 
       // Give Supabase a moment to finish any internal initialization
       await sleep(100);
@@ -959,11 +975,6 @@
         if (error) throw error;
 
         const session = data?.session;
-        if (session?.user && window.__CH_PORTAL_AUTH_HANDOFF__ && window.__CH_PORTAL_AUTH_PENDING__) {
-          // Same rule as above: inside the Member Portal, wait for the portal, never a stored session.
-          setHint("Verifying your CharlestonHacks member sign-in…");
-          return;
-        }
         if (session?.user) {
           log("🟢 Already logged in as:", session.user.email);
           await bootstrapForSession(session, "getSession");

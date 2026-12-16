@@ -813,7 +813,7 @@
 
   <script src="assets/js/messaging.js?v=screen-system-20261121-usability-20261208-empty-20261210-reconnect-draft" defer></script>
 
-  <script type="module" src="auth.js?v=email-lock-20261029-innovation-engine-20261209"></script>
+  <script type="module" src="auth.js?v=portal-session-2"></script>
   <script type="module" src="assets/js/nearify-link.js?v=permissions-20261207"></script>
   <script type="module" src="assets/js/nearify-events-panel.js?v=met-once-20261027"></script>
   <script type="module" src="profile.js?v=screen-system-20261121-one-question-20261208-home-20261210-you-settings"></script>
@@ -1155,7 +1155,7 @@
 
         const timeSinceActive = Date.now() - lastActiveTime;
 
-        if (!window.__authReady) {
+        if (!window.__authReady || window.__CH_PORTAL_AUTH_HANDOFF__) {
           lastActiveTime = Date.now();
           return;
         }
