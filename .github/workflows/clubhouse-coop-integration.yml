@@ -50,9 +50,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Charlestonhacks/charlestonhacks.github.io
-          # TEMPORARY for review of #558 together with Charlestonhacks/charlestonhacks.github.io#605: pull_request
-          # runs test that PR's exact commit. Restore 'main' before merging.
-          ref: ${{ inputs.clubhouse_ref || 'ec7418e9c0ca43a90a191043b5b63a3d7f033cd4' }}
+          ref: ${{ inputs.clubhouse_ref || 'main' }}
           path: site
           persist-credentials: false
 
