@@ -133,7 +133,7 @@ async function main() {
   check(pa.__rpc.includes('clubhouse_coop_sync'), 'with ?coop=1 the single sync goes through clubhouse_coop_sync');
   await type(pa, 'lantern hour with others');
   check(await sees(pa, 'switched off right now'), 'server switch off: told plainly, pointed to the solo Lantern Hour');
-  psql('UPDATE private.clubhouse_coop_switch SET enabled = true');
+  psql('UPDATE private.clubhouse_coop_switch SET enabled = true, pilot_only = false');
   await sleep(11000); // the next ordinary sync
 
   // Invitation, NOT NOW, JOIN, START.

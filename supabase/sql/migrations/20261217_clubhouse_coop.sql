@@ -21,8 +21,12 @@
 --
 -- Lifetime: forming rounds lapse after 10 minutes; open rounds conclude gracefully after 60
 -- minutes, after 20 minutes without an action, or at the action cap (399 + 'conclude');
--- complete (everyone READY) or concluded rounds are 'done' and readable by their seated
--- participants for 10 minutes; everything is deleted 10 minutes after a round is done or ended.
+-- complete (everyone READY) or concluded rounds are 'done' and readable for 10 minutes by seated
+-- participants who are still eligible, from the same tab and room; everything is deleted 10 minutes
+-- after a round is done or ended.
+-- Departures: a departed participant's name is removed from their seat and from the history (their
+-- arrival reads as "Someone" to anyone replaying later). Actions belong to the member who sent them,
+-- not to the seat number, which can be reused.
 
 BEGIN;
 
@@ -43,9 +47,31 @@ CREATE TABLE IF NOT EXISTS private.clubhouse_coop_switch (
   changed_at timestamptz NOT NULL DEFAULT now(),
   note       text
 );
+ALTER TABLE private.clubhouse_coop_switch ADD COLUMN IF NOT EXISTS pilot_only boolean NOT NULL DEFAULT true;
 INSERT INTO private.clubhouse_coop_switch (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
 COMMENT ON TABLE private.clubhouse_coop_switch IS
-  'Lantern Hour multiplayer on/off (starts OFF). Off: no invitations, joins or actions; open rounds end. Solo play is unaffected.';
+  'Lantern Hour multiplayer on/off (starts OFF). Off: no invitations, joins or actions; open rounds end. Solo play is unaffected. pilot_only (starts ON): only members in clubhouse_coop_pilot may take part; an empty list admits nobody.';
+
+-- The supervised pilot: while pilot_only is on, only these members may take part (everyone else is told
+-- multiplayer is switched off). Managed with ops/clubhouse_coop_pilot_add.sql and _remove.sql.
+CREATE TABLE IF NOT EXISTS private.clubhouse_coop_pilot (
+  community_id uuid PRIMARY KEY REFERENCES public.community (id) ON DELETE CASCADE,
+  added_at     timestamptz NOT NULL DEFAULT now(),
+  note         text
+);
+
+-- Whether a member may take part at all right now: both switches on, and admitted by the pilot list if any.
+CREATE OR REPLACE FUNCTION private.clubhouse_coop_admitted(p_cid uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT COALESCE((SELECT w.enabled FROM private.clubhouse_presence_switch AS w WHERE w.id), false)
+     AND COALESCE((SELECT w.enabled AND (NOT w.pilot_only OR EXISTS (SELECT 1 FROM private.clubhouse_coop_pilot AS p WHERE p.community_id = p_cid))
+                   FROM private.clubhouse_coop_switch AS w WHERE w.id), false);
+$function$;
 
 CREATE TABLE IF NOT EXISTS private.clubhouse_coop_rounds (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -87,16 +113,18 @@ CREATE TABLE IF NOT EXISTS private.clubhouse_coop_actions (
                                            'join', 'leave', 'conclude')),
   arg        jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (octet_length(arg::text) <= 200),
   client_id  uuid,
+  community_id uuid,                                            -- who sent it (NULL: the server's conclude)
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (round_id, seq)
 );
+ALTER TABLE private.clubhouse_coop_actions ADD COLUMN IF NOT EXISTS community_id uuid;
 CREATE UNIQUE INDEX IF NOT EXISTS clubhouse_coop_actions_client ON private.clubhouse_coop_actions (round_id, client_id) WHERE client_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS clubhouse_coop_actions_rate ON private.clubhouse_coop_actions (round_id, seat, created_at);
 
 DO $lock$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['clubhouse_coop_switch', 'clubhouse_coop_rounds', 'clubhouse_coop_seats', 'clubhouse_coop_actions'] LOOP
+  FOREACH t IN ARRAY ARRAY['clubhouse_coop_switch', 'clubhouse_coop_pilot', 'clubhouse_coop_rounds', 'clubhouse_coop_seats', 'clubhouse_coop_actions'] LOOP
     EXECUTE format('ALTER TABLE private.%I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('REVOKE ALL ON TABLE private.%I FROM PUBLIC, anon, authenticated', t);
   END LOOP;
@@ -151,8 +179,7 @@ BEGIN
   IF v_cid IS NULL THEN
     RAISE EXCEPTION 'An active CharlestonHacks member profile and a current sign-in are required' USING ERRCODE = '42501';
   END IF;
-  IF v_reason IS NULL AND (NOT (SELECT w.enabled FROM private.clubhouse_presence_switch AS w WHERE w.id)
-                           OR NOT (SELECT w.enabled FROM private.clubhouse_coop_switch AS w WHERE w.id)) THEN
+  IF v_reason IS NULL AND NOT private.clubhouse_coop_admitted(v_cid) THEN
     v_reason := 'paused';
   END IF;
   IF v_reason IS NULL AND EXISTS (SELECT 1 FROM private.clubhouse_social_silences AS s WHERE s.community_id = v_cid AND s.until > now()) THEN
@@ -177,8 +204,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
   SELECT CASE
-    WHEN NOT (SELECT w.enabled FROM private.clubhouse_coop_switch AS w WHERE w.id)
-      OR NOT (SELECT w.enabled FROM private.clubhouse_presence_switch AS w WHERE w.id) THEN 'paused'
+    WHEN NOT private.clubhouse_coop_admitted(s.community_id) THEN 'paused'
     WHEN EXISTS (SELECT 1 FROM private.clubhouse_social_silences AS z WHERE z.community_id = s.community_id AND z.until > now()) THEN 'silenced'
     WHEN NOT EXISTS (
         SELECT 1 FROM public.community AS c
@@ -208,8 +234,10 @@ DECLARE v_seq integer;
 BEGIN
   UPDATE private.clubhouse_coop_rounds SET next_seq = next_seq + 1, last_action_at = now()
   WHERE id = p_round RETURNING next_seq INTO v_seq;
-  INSERT INTO private.clubhouse_coop_actions (round_id, seq, seat, verb, arg, client_id)
-  VALUES (p_round, v_seq, p_seat, p_verb, COALESCE(p_arg, '{}'::jsonb), p_client);
+  -- Owned by the seat's current occupant (seat numbers are reused; ownership never is).
+  INSERT INTO private.clubhouse_coop_actions (round_id, seq, seat, verb, arg, client_id, community_id)
+  VALUES (p_round, v_seq, p_seat, p_verb, COALESCE(p_arg, '{}'::jsonb), p_client,
+          (SELECT s.community_id FROM private.clubhouse_coop_seats AS s WHERE s.round_id = p_round AND s.seat = p_seat));
   RETURN v_seq;
 END;
 $function$;
@@ -249,6 +277,22 @@ BEGIN
 END;
 $function$;
 
+-- Someone has left a seat: their name is removed from the seat and from the history others (and later
+-- arrivals) can read. Their lines read as "Someone" in any replay from then on. The caller holds the round lock.
+CREATE OR REPLACE FUNCTION private.clubhouse_coop_forget(p_round uuid, p_seat smallint)
+RETURNS void
+LANGUAGE sql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  UPDATE private.clubhouse_coop_actions AS a SET arg = '{}'::jsonb
+  FROM private.clubhouse_coop_seats AS s
+  WHERE s.round_id = p_round AND s.seat = p_seat AND s.left_at IS NOT NULL
+    AND a.round_id = p_round AND a.seat = p_seat AND a.verb = 'join' AND a.community_id = s.community_id;
+  UPDATE private.clubhouse_coop_seats SET name = '' WHERE round_id = p_round AND seat = p_seat AND left_at IS NOT NULL;
+$function$;
+
 -- A seat leaves (logged as 'leave' while the round is open, so every replay sees it). With nobody
 -- left the round ends; otherwise the rest may now be complete. The caller holds the round lock.
 CREATE OR REPLACE FUNCTION private.clubhouse_coop_vacate(p_round uuid, p_seat smallint, p_reason text)
@@ -262,6 +306,7 @@ BEGIN
   UPDATE private.clubhouse_coop_seats SET left_at = now(), left_reason = p_reason
   WHERE round_id = p_round AND seat = p_seat AND left_at IS NULL;
   IF NOT FOUND THEN RETURN; END IF;
+  PERFORM private.clubhouse_coop_forget(p_round, p_seat);
   UPDATE private.clubhouse_coop_rounds SET roster_ver = roster_ver + 1 WHERE id = p_round;
   IF (SELECT r.status FROM private.clubhouse_coop_rounds AS r WHERE r.id = p_round) = 'open' THEN
     PERFORM private.clubhouse_coop_append(p_round, p_seat, 'leave', '{}'::jsonb, NULL);
@@ -288,7 +333,7 @@ BEGIN
   SELECT * INTO r FROM private.clubhouse_coop_rounds WHERE id = p_round FOR UPDATE;
   IF NOT FOUND THEN RETURN 'gone'; END IF;
   IF r.status = 'forming' AND r.created_at < now() - interval '10 minutes' THEN
-    UPDATE private.clubhouse_coop_seats SET left_at = now(), left_reason = 'ended' WHERE round_id = p_round AND left_at IS NULL;
+    UPDATE private.clubhouse_coop_seats SET left_at = now(), left_reason = 'ended', name = '' WHERE round_id = p_round AND left_at IS NULL;
     UPDATE private.clubhouse_coop_rounds SET status = 'ended', ended_at = now(), roster_ver = roster_ver + 1 WHERE id = p_round;
     RETURN 'ended';
   END IF;
@@ -299,11 +344,13 @@ BEGIN
     END LOOP;
     PERFORM private.clubhouse_coop_settle(p_round);
   ELSIF r.status = 'done' THEN
-    -- A finished round stays readable by its seated participants, but anyone no longer eligible is stepped out.
+    -- A finished round stays readable only by participants who are still eligible, from the same tab, in the
+    -- same room, with a live lease. Anyone else (a lapsed lease or a room change included) is stepped out.
     FOR s IN SELECT x.seat FROM private.clubhouse_coop_seats AS x WHERE x.round_id = p_round AND x.left_at IS NULL LOOP
       v_why := private.clubhouse_coop_seat_problem(p_round, s.seat);
-      IF v_why IS NOT NULL AND v_why <> 'idle' THEN
+      IF v_why IS NOT NULL THEN
         UPDATE private.clubhouse_coop_seats SET left_at = now(), left_reason = v_why WHERE round_id = p_round AND seat = s.seat;
+        PERFORM private.clubhouse_coop_forget(p_round, s.seat);
       END IF;
     END LOOP;
   END IF;
@@ -362,7 +409,7 @@ VOLATILE
 SECURITY DEFINER
 SET search_path = ''
 AS $function$
-  UPDATE private.clubhouse_coop_seats AS s SET left_at = now(), left_reason = 'ended'
+  UPDATE private.clubhouse_coop_seats AS s SET left_at = now(), left_reason = 'ended', name = ''
   FROM private.clubhouse_coop_rounds AS r
   WHERE r.id = s.round_id AND s.community_id = p_cid AND s.left_at IS NULL AND r.status IN ('done', 'ended');
 $function$;
@@ -379,7 +426,7 @@ VOLATILE
 SECURITY DEFINER
 SET search_path = ''
 AS $function$
-DECLARE v_res jsonb; v_cid uuid; v_reason text; v_invite jsonb; v_round jsonb; v_live uuid;
+DECLARE v_res jsonb; v_cid uuid; v_reason text; v_invite jsonb; v_round jsonb; v_live uuid; v_inv uuid;
 BEGIN
   IF p_seq IS NOT NULL AND p_seq < 0 THEN RAISE EXCEPTION 'Invalid update' USING ERRCODE = '22023'; END IF;
   v_res := public.clubhouse_social_sync(p_session, p_room, p_known, p_after);
@@ -396,7 +443,12 @@ BEGIN
     JOIN private.clubhouse_coop_rounds AS r ON r.id = s.round_id
     WHERE s.community_id = v_cid AND s.left_at IS NULL AND r.status IN ('forming', 'open');
     IF v_live IS NULL THEN
-      SELECT jsonb_build_object('round', r.id, 'host', (SELECT s.name FROM private.clubhouse_coop_seats AS s WHERE s.round_id = r.id AND s.seat = 0 AND s.left_at IS NULL),
+      -- Bring this room's round up to date first, so an invitation never outlives the people behind it
+      -- (a silence, a hidden profile, a lapsed lease, a room change, or the 10-minute limit).
+      SELECT r.id INTO v_inv FROM private.clubhouse_coop_rounds AS r WHERE r.room = p_room AND r.status IN ('forming', 'open');
+      IF v_inv IS NOT NULL THEN PERFORM private.clubhouse_coop_reconcile(v_inv); END IF;
+      SELECT jsonb_build_object('round', r.id,
+                                'host', (SELECT s.name FROM private.clubhouse_coop_seats AS s WHERE s.round_id = r.id AND s.left_at IS NULL ORDER BY s.joined_at, s.seat LIMIT 1),
                                 'status', r.status, 'lanterns', (SELECT count(*) FROM private.clubhouse_coop_seats AS s WHERE s.round_id = r.id AND s.left_at IS NULL))
       INTO v_invite
       FROM private.clubhouse_coop_rounds AS r
@@ -537,15 +589,15 @@ BEGIN
   v_status := private.clubhouse_coop_reconcile(p_round);   -- locks the round: one total order; steps out the ineligible
   v_seat := private.clubhouse_coop_my_seat(p_round, v_cid, p_session);
   IF v_seat IS NULL THEN RETURN jsonb_build_object('ok', false, 'reason', COALESCE(v_reason, 'not_member')); END IF;
-  SELECT a.seq, a.seat, a.verb, a.arg INTO x FROM private.clubhouse_coop_actions AS a WHERE a.round_id = p_round AND a.client_id = p_client;
+  SELECT a.seq, a.seat, a.verb, a.arg, a.community_id INTO x FROM private.clubhouse_coop_actions AS a WHERE a.round_id = p_round AND a.client_id = p_client;
   IF FOUND THEN
-    IF x.seat <> v_seat OR x.verb <> p_verb OR x.arg <> COALESCE(p_arg, '{}'::jsonb) THEN
+    IF x.community_id IS DISTINCT FROM v_cid OR x.seat <> v_seat OR x.verb <> p_verb OR x.arg <> COALESCE(p_arg, '{}'::jsonb) THEN
       RETURN jsonb_build_object('ok', false, 'reason', 'client_id_conflict');
     END IF;
     v_seq := x.seq;                                        -- a genuine retry: the original action
   ELSE
     IF v_status <> 'open' THEN RETURN jsonb_build_object('ok', false, 'reason', v_status); END IF;
-    IF (SELECT count(*) FROM private.clubhouse_coop_actions AS a WHERE a.round_id = p_round AND a.seat = v_seat AND a.created_at > now() - interval '1 second') >= 4 THEN
+    IF (SELECT count(*) FROM private.clubhouse_coop_actions AS a WHERE a.round_id = p_round AND a.community_id = v_cid AND a.created_at > now() - interval '1 second') >= 4 THEN
       RETURN jsonb_build_object('ok', false, 'reason', 'slow_down');
     END IF;
     v_seq := private.clubhouse_coop_append(p_round, v_seat, p_verb, p_arg, p_client);
@@ -615,9 +667,9 @@ DO $grants$
 DECLARE f text;
 BEGIN
   FOREACH f IN ARRAY ARRAY[
-    'private.clubhouse_coop_valid(text, jsonb)', 'private.clubhouse_coop_caller(uuid, text)',
+    'private.clubhouse_coop_valid(text, jsonb)', 'private.clubhouse_coop_caller(uuid, text)', 'private.clubhouse_coop_admitted(uuid)',
     'private.clubhouse_coop_seat_problem(uuid, smallint)', 'private.clubhouse_coop_append(uuid, smallint, text, jsonb, uuid)',
-    'private.clubhouse_coop_settle(uuid)', 'private.clubhouse_coop_vacate(uuid, smallint, text)',
+    'private.clubhouse_coop_settle(uuid)', 'private.clubhouse_coop_vacate(uuid, smallint, text)', 'private.clubhouse_coop_forget(uuid, smallint)',
     'private.clubhouse_coop_reconcile(uuid)', 'private.clubhouse_coop_my_seat(uuid, uuid, uuid)',
     'private.clubhouse_coop_view(uuid, uuid, uuid, integer, integer)', 'private.clubhouse_coop_release_done(uuid)',
     'private.clubhouse_coop_cleanup()'] LOOP

@@ -189,7 +189,7 @@ async function worstJoin(a, b) {
 }
 
 async function main() {
-  psql('UPDATE private.clubhouse_coop_switch SET enabled = true; UPDATE private.clubhouse_presence_switch SET enabled = true; UPDATE private.clubhouse_social_switch SET enabled = false');
+  psql('UPDATE private.clubhouse_coop_switch SET enabled = true, pilot_only = false; UPDATE private.clubhouse_presence_switch SET enabled = true; UPDATE private.clubhouse_social_switch SET enabled = false');
   const need = Math.max(...ROUNDS) * 4 + BYSTANDERS;
   const members = []; for (let i = 0; i < need; i++) members.push(await member(i));
   const results = [];
