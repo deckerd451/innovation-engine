@@ -66,6 +66,15 @@ jobs:
           echo "Clubhouse rules tested: $(git -C site rev-parse HEAD)"
           DRIVER=stack SITE_DIR="$GITHUB_WORKSPACE/site" node scripts/tests/clubhouse-coop/integration.mjs
 
+      - name: End to end, several members in real browsers (multiplayer on for this machine only)
+        env:
+          REPORT: ${{ runner.temp }}/clubhouse-coop-e2e.json
+        run: |
+          npm i --no-save --no-package-lock playwright@1.63.0
+          npx playwright install --with-deps chromium
+          set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          SITE_DIR="$GITHUB_WORKSPACE/site" node scripts/tests/clubhouse-coop/e2e.mjs
+
       - name: Measured operating costs (1, 3 and 6 rounds of 4, plus bystanders)
         env:
           REPORT: ${{ runner.temp }}/clubhouse-coop-load.json
@@ -93,6 +102,7 @@ jobs:
           name: clubhouse-coop-report
           path: |
             ${{ runner.temp }}/clubhouse-coop-report.json
+            ${{ runner.temp }}/clubhouse-coop-e2e.json
             ${{ runner.temp }}/clubhouse-coop-load.json
           if-no-files-found: ignore
           retention-days: 30
