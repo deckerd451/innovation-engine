@@ -10,7 +10,7 @@
 // that the server's completion matches what every browser concludes. Synthetic accounts only; refuses
 // any address that is not this machine.
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomInt } from 'node:crypto';
 import path from 'node:path';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -330,8 +330,8 @@ async function main() {
     for (const [m, s] of ppl.slice(1)) await accept(m, s, Rp);
     await start(ppl[0][0], ppl[0][1], Rp); rounds += 1;
     for (let i = 0; i < 25 && status(Rp) === 'open'; i += 1) {
-      const [m, s] = ppl[Math.floor(Math.random() * ppl.length)];
-      const [v, a] = verbs[Math.floor(Math.random() * verbs.length)];
+      const [m, s] = ppl[randomInt(ppl.length)];
+      const [v, a] = verbs[randomInt(verbs.length)];
       await act(m, s, Rp, v, a); steps += 1; unthrottle(Rp);
       const rep = replayOf(seedOf(Rp), (await fullLog(ppl[0][0], ppl[0][1], room, Rp)).log);
       if ((status(Rp) === 'done') !== !!rep.done) { agree = false; console.log(`NOTE mismatch at step ${i}: server ${status(Rp)}, replay done=${rep.done}`); }
