@@ -205,6 +205,7 @@ async function main() {
   check(psql(`SELECT count(*) FROM private.clubhouse_coop_seats s JOIN public.community c ON c.id = s.community_id WHERE c.name = 'Ben Franklin' AND s.left_at IS NULL`) === '0', 'signing out leaves the round first');
 
   for (const [n, p] of [['Ada', pa], ['Ben', pb], ['Cy', pc]]) check(!p.__errors.length, `${n}: no page errors`, p.__errors.join(' | '));
+  if (failures) for (const [n, p] of [['Ada', pa], ['Ben', pb], ['Cy', pc]]) console.log(`DIAG ${n}: rpc ${p.__rpc.slice(-12).join(',')}\n${(await out(p)).slice(-700)}`);
   psql('UPDATE private.clubhouse_coop_switch SET enabled = false');
   await browser.close(); site.close();
   report.finished = new Date().toISOString(); report.failures = failures;
@@ -212,4 +213,4 @@ async function main() {
   console.log(`\n${report.checks.length - failures}/${report.checks.length} checks passed`);
   process.exit(failures ? 1 : 0);
 }
-main().catch(async (e) => { console.error(e); try { await browser?.close(); } catch { /* */ } site.close(); process.exit(1); });
+main().catch(async (e) => { console.error(e); try { for (const p of browser ? browser.contexts().flatMap((c) => c.pages()) : []) console.log('DIAG', (p.__rpc || []).slice(-12).join(','), '\n', (await out(p)).slice(-700)); } catch { /* */ } try { await browser?.close(); } catch { /* */ } site.close(); process.exit(1); });
