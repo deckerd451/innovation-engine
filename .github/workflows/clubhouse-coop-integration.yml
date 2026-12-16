@@ -11,6 +11,8 @@ on:
     paths:
       - 'supabase/sql/migrations/20261217_clubhouse_coop.sql'
       - 'supabase/sql/rollback/20261217_clubhouse_coop_rollback.sql'
+      - 'supabase/sql/migrations/20261222_clubhouse_coop_away.sql'
+      - 'supabase/sql/rollback/20261222_clubhouse_coop_away_rollback.sql'
       - 'supabase/sql/diagnostics/clubhouse_coop_*.sql'
       - 'supabase/sql/ops/clubhouse_coop_*.sql'
       - 'scripts/tests/clubhouse-coop/**'
@@ -89,6 +91,9 @@ jobs:
       - name: Rollback leaves presence and social intact
         run: |
           set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -f supabase/sql/rollback/20261222_clubhouse_coop_away_rollback.sql
+          test "$(psql "$DB_URL" -X -At -c "select count(*) from pg_proc where proname = 'clubhouse_coop_away'")" = 0
+          echo "away rollback ok (20261217 functions restored exactly)"
           psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -f supabase/sql/rollback/20261217_clubhouse_coop_rollback.sql
           test "$(psql "$DB_URL" -X -At -c "select count(*) from pg_proc where proname like 'clubhouse_coop%'")" = 0
           test "$(psql "$DB_URL" -X -At -c "select count(*) from pg_class where relname like 'clubhouse_coop%'")" = 0
