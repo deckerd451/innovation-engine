@@ -11,6 +11,8 @@ on:
     paths:
       - 'supabase/sql/migrations/20261217_clubhouse_coop.sql'
       - 'supabase/sql/rollback/20261217_clubhouse_coop_rollback.sql'
+      - 'supabase/sql/diagnostics/clubhouse_coop_*.sql'
+      - 'supabase/sql/ops/clubhouse_coop_*.sql'
       - 'scripts/tests/clubhouse-coop/**'
       - '.github/workflows/clubhouse-coop-integration.yml'
   workflow_dispatch:
@@ -94,6 +96,11 @@ jobs:
           test "$(psql "$DB_URL" -X -At -c "select count(*) from pg_proc where proname like 'clubhouse_social%'")" -gt 0
           test "$(psql "$DB_URL" -X -At -c "select count(*) from pg_proc where proname like 'clubhouse_presence%'")" = 5
           echo "rollback ok"
+
+      - name: Production release SQL (precheck, verify, pilot ops, off, rollback) on the stack
+        run: |
+          set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          bash scripts/tests/clubhouse-coop/release-sql.sh
 
       - name: Keep the reports
         if: always()

@@ -118,7 +118,7 @@ async function main() {
     psqlFile('supabase/sql/migrations/20261217_clubhouse_coop.sql');
   }
   check(psql(`SELECT count(*) FROM cron.job WHERE jobname = 'clubhouse-coop-cleanup'`) === '1', 'migration applies (twice), one cleanup job');
-  check(psql(`SELECT enabled::text FROM private.clubhouse_coop_switch`) === 'false', 'multiplayer starts switched OFF');
+  check(psql(`SELECT enabled::text || '/' || pilot_only::text FROM private.clubhouse_coop_switch`) === 'false/true', 'multiplayer starts switched OFF, and limited to a pilot list (empty) once on');
   check(psql(`SELECT enabled::text FROM private.clubhouse_social_switch`) === 'false', 'room talk stays paused (social switch off) throughout');
   check(psql(`SELECT count(*) FROM information_schema.role_table_grants WHERE table_schema = 'private' AND table_name LIKE 'clubhouse_coop%' AND grantee IN ('anon', 'authenticated')`) === '0', 'no table privileges for visitors or members');
   check(psql(`SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'private' AND p.proname LIKE 'clubhouse_coop%' AND has_function_privilege('authenticated', p.oid, 'EXECUTE')`) === '0', 'members cannot call any private helper');
@@ -136,7 +136,7 @@ async function main() {
   const off = await sync(A, sA, 'lounge');
   check(off.status === 200 && off.json.ok === true && coop(off).on === false && coop(off).reason === 'paused', 'switch off: presence unchanged, multiplayer off', off.text);
   check((await invite(A, sA, 'lounge')).json.reason === 'paused', 'switch off: invitations refused');
-  psql('UPDATE private.clubhouse_coop_switch SET enabled = true');
+  psql('UPDATE private.clubhouse_coop_switch SET enabled = true, pilot_only = false');
   check((await rpc(null, 'clubhouse_coop_invite', { p_session: sA, p_room: 'lounge', p_rules: RULES })).status >= 400, 'visitor cannot invite');
   if (DRIVER === 'stack') {
     for (const t of ['clubhouse_coop_rounds', 'clubhouse_coop_seats', 'clubhouse_coop_actions']) {
@@ -390,6 +390,113 @@ async function main() {
   const ps = coop(await sync(A, sA, 'roof', r4b, null, null));
   check(ps.on === false && sealed(ps.round) && status(r4b) === 'ended', 'switched off mid-round: everyone is stepped out, the round ends, nothing more is shown', JSON.stringify(ps));
   check(psql(`SELECT count(*) FROM private.clubhouse_coop_seats WHERE round_id = '${r4b}' AND left_reason = 'paused'`) === '2', 'switch-off departures recorded as paused');
+
+  // ---------------------------------------------------------------- 10. final review (15 Dec 2026, 20:11)
+  psql('UPDATE private.clubhouse_coop_switch SET enabled = true, pilot_only = false');
+  const allText = async (m, s, room, R) => JSON.stringify((await fullLog(m, s, room, R)).log);
+  async function doneRound(room, ppl) {
+    reset();
+    for (const [m, s] of ppl) await visible(m, s, room);
+    const id = (await invite(ppl[0][0], ppl[0][1], room)).json.round;
+    for (const [m, s] of ppl.slice(1)) await accept(m, s, id);
+    await start(ppl[0][0], ppl[0][1], id);
+    for (const [m, s] of ppl) await act(m, s, id, 'ready');
+    return id;
+  }
+  // (a) A finished round is readable only by participants who are still eligible from the same tab and room.
+  {
+    const Rd = await doneRound('lobby', [[A, sA], [B, sB]]);
+    check(status(Rd) === 'done' && coop(await sync(B, sB, 'lobby', Rd, 0, null)).round.state === 'member', 'review: a finished round is readable by its participants');
+    await visible(B, sB, 'lounge');
+    check(sealed(coop(await sync(B, sB, 'lounge', Rd, 0, null)).round), 'review: after moving to another room, a finished round is no longer readable');
+    const Rd2 = await doneRound('lobby', [[A, sA], [B, sB]]);
+    psql(`UPDATE private.clubhouse_presence SET expires_at = now() - interval '1 second' WHERE session_id = '${sB}'`);
+    psql('SELECT private.clubhouse_coop_cleanup()');
+    check(sealed(coop(await sync(B, sB, 'lobby', Rd2, 0, null)).round), 'review: after the presence lease expires, a finished round is no longer readable (even from the same tab)');
+    check(coop(await sync(A, sA, 'lobby', Rd2, 0, null)).round.state === 'member', 'review: the other participant can still read it');
+  }
+  // (b) Invitations disappear as soon as the person behind them may no longer be shown.
+  for (const [label, revoke, restore] of [
+    ['the host is silenced', () => psql(`INSERT INTO private.clubhouse_social_silences (community_id, until) VALUES ('${A.cid}', now() + interval '1 day')`), () => psql('DELETE FROM private.clubhouse_social_silences')],
+    ['the host hides their profile', () => psql(`UPDATE public.community SET is_hidden = true WHERE id = '${A.cid}'`), () => psql(`UPDATE public.community SET is_hidden = false WHERE id = '${A.cid}'`)],
+    ['the host\'s presence lease expires', () => psql(`UPDATE private.clubhouse_presence SET expires_at = now() - interval '1 second' WHERE session_id = '${sA}'`), () => {}],
+    ['the host moves to another room', async () => { await visible(A, sA, 'workshop'); }, () => {}],
+    ['the invitation is over 10 minutes old', () => psql(`UPDATE private.clubhouse_coop_rounds SET created_at = now() - interval '11 minutes'`), () => {}],
+  ]) {
+    reset();
+    for (const [m, s] of [[A, sA], [B, sB]]) await visible(m, s, 'porch');
+    const Ri = (await invite(A, sA, 'porch')).json.round;
+    check(coop(await sync(B, sB, 'porch')).invite?.round === Ri, `review: invitation shown (before: ${label})`);
+    await revoke();
+    const inv = coop(await sync(B, sB, 'porch')).invite;
+    check(!inv && !JSON.stringify(inv || {}).includes('Ada'), `review: stale invitation withdrawn at once when ${label}`, JSON.stringify(inv));
+    await restore();
+  }
+  {
+    reset();
+    for (const [m, s] of [[A, sA], [B, sB], [C, sC]]) await visible(m, s, 'porch');
+    const Rh = (await invite(A, sA, 'porch')).json.round; await accept(B, sB, Rh); await leave(A, sA, Rh);
+    const inv = coop(await sync(C, sC, 'porch')).invite;
+    check(inv && inv.host === 'Ben Franklin' && inv.lanterns === 1, 'review: when the host leaves, the invitation names someone still there', JSON.stringify(inv));
+  }
+  // (c) Seat reuse: a client id belongs to the member who sent it, not to the seat number.
+  {
+    reset();
+    for (const [m, s] of [[A, sA], [B, sB], [C, sC], [D, sD], [E, sE]]) await visible(m, s, 'roof');
+    const Rr = (await invite(A, sA, 'roof')).json.round; await accept(B, sB, Rr); await accept(D, sD, Rr); await accept(E, sE, Rr); await start(A, sA, Rr);
+    await leave(D, sD, Rr); await leave(E, sE, Rr); // seats 2 and 3 have been used too, so the next arrival reuses a number
+    const x = randomUUID();
+    const first = await act(B, sB, Rr, 'signal', { what: 'ooh' }, x);
+    await leave(B, sB, Rr);
+    const seat = (await accept(C, sC, Rr)).json.seat;
+    const reuse = await act(C, sC, Rr, 'signal', { what: 'ooh' }, x);
+    check(first.json.ok && seat === 1 && reuse.json.reason === 'client_id_conflict', 'review: a reused seat cannot claim the previous occupant\'s action id', `${seat} ${reuse.text}`);
+    unthrottle(Rr);
+    const mine = await act(C, sC, Rr, 'signal', { what: 'ha' });
+    check(mine.json.ok && psql(`SELECT seat || ':' || (community_id = '${C.cid}')::text FROM private.clubhouse_coop_actions WHERE round_id = '${Rr}' AND seq = ${mine.json.seq}`) === '1:true', 'review: each action records the member who sent it');
+    // (d) Departed participants' names are not kept in the history others (and later arrivals) can read.
+    const hist = await allText(C, sC, 'roof', Rr);
+    check(!/Ben Franklin|Di Prima|Ed Fifth/.test(hist) && hist.includes('Cy Twombly') && hist.includes('Ada Lovelace'), 'review: a later arrival does not learn the names of people who already left', hist.slice(0, 300));
+    check(psql(`SELECT count(*) FROM private.clubhouse_coop_seats WHERE round_id = '${Rr}' AND (name LIKE '%Ben%' OR name LIKE '%Prima%' OR name LIKE '%Fifth%')`) === '0', 'review: the server keeps no name for a departed seat');
+    const rep = L.replay({ seed: seedOf(Rr), log: (await fullLog(A, sA, 'roof', Rr)).log });
+    check(rep.state.seats.find((p) => p.id === 's1').name === 'Cy Twombly' && rep.lines.some((l) => /^Someone hangs up/.test(l.text)), 'review: replays still work: the departed seat reads as "Someone"', rep.lines.map((l) => l.text).filter((t) => /hangs up|lights a lantern/.test(t)).join(' | '));
+    await leave(A, sA, Rr);
+    check(!(await allText(C, sC, 'roof', Rr)).includes('Ada Lovelace'), 'review: the same holds for every departure, the host\'s included');
+  }
+  // (e) A revoked sign-in session gets nothing, for open and finished rounds alike.
+  {
+    const F = await member('fay', { name: 'Fay Revoked' }); const sF = randomUUID(); await visible(F, sF, 'cellar'); await visible(A, sA, 'cellar');
+    reset();
+    const Rv = (await invite(A, sA, 'cellar')).json.round; await accept(F, sF, Rv); await start(A, sA, Rv);
+    psql(`DELETE FROM auth.sessions WHERE user_id = '${F.userId}'`);
+    const r1 = await sync(F, sF, 'cellar', Rv, 0, null);
+    const r2 = await act(F, sF, Rv, 'signal', { what: 'ha' });
+    check(r1.status >= 400 && !r1.text.includes('Ada') && r2.status >= 400, 'review: a revoked session can read and do nothing', `${r1.status} ${r2.status}`);
+    psql(`UPDATE private.clubhouse_presence SET expires_at = now() - interval '1 second' WHERE community_id = '${F.cid}'`);
+    psql('SELECT private.clubhouse_coop_cleanup()');
+    check(psql(`SELECT left_at IS NOT NULL FROM private.clubhouse_coop_seats WHERE round_id = '${Rv}' AND community_id = '${F.cid}'`) === 't', 'review: and its seat is released once its lease lapses');
+  }
+  psql('UPDATE private.clubhouse_coop_switch SET enabled = false');
+
+  // ---------------------------------------------------------------- 11. the supervised pilot gate
+  {
+    reset();
+    psql(`UPDATE private.clubhouse_coop_switch SET enabled = true, pilot_only = true; DELETE FROM private.clubhouse_coop_pilot`);
+    for (const [m, s] of [[A, sA], [B, sB], [C, sC]]) await visible(m, s, 'lounge');
+    check((await invite(A, sA, 'lounge')).json.reason === 'paused', 'pilot: on, with an empty pilot list, admits nobody');
+    psql(`INSERT INTO private.clubhouse_coop_pilot (community_id) VALUES ('${A.cid}'), ('${B.cid}')`);
+    const Rp = (await invite(A, sA, 'lounge')).json.round;
+    check(!!Rp && coop(await sync(B, sB, 'lounge')).invite?.round === Rp, 'pilot: a pilot member can invite, and the other pilot member sees it');
+    const cv = coop(await sync(C, sC, 'lounge'));
+    check(cv.on === false && cv.reason === 'paused' && !cv.invite, 'pilot: anyone else in the room is told multiplayer is off and sees no invitation', JSON.stringify(cv));
+    check((await accept(C, sC, Rp)).json.reason === 'paused' && (await invite(C, sC, 'workshop')).json.reason !== undefined, 'pilot: anyone else cannot join or invite');
+    check((await accept(B, sB, Rp)).json.ok && (await start(A, sA, Rp)).json.ok && (await act(B, sB, Rp, 'ready')).json.ok, 'pilot: the two pilot members can play');
+    check(sealed(coop(await sync(C, sC, 'lounge', Rp, 0, null)).round), 'pilot: an outsider learns nothing about the pilot round');
+    psql(`DELETE FROM private.clubhouse_coop_pilot WHERE community_id = '${B.cid}'`);
+    await sync(A, sA, 'lounge', Rp, null, null);
+    check(psql(`SELECT left_reason FROM private.clubhouse_coop_seats WHERE round_id = '${Rp}' AND seat = 1`) === 'paused' && sealed(coop(await sync(B, sB, 'lounge', Rp, 0, null)).round), 'pilot: removing someone from the list steps them out at once');
+    psql(`UPDATE private.clubhouse_coop_switch SET enabled = false, pilot_only = true; DELETE FROM private.clubhouse_coop_pilot`);
+  }
 
   report.finished = new Date().toISOString(); report.failures = failures;
   if (process.env.REPORT) writeFileSync(process.env.REPORT, JSON.stringify(report, null, 2));
