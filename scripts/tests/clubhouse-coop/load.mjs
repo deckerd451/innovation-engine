@@ -7,7 +7,7 @@
 //     instead of clubhouse_social_sync, to measure the at-rest overhead;
 //   * every round: invite, accept, start, play, leave.
 // Scenarios: ROUNDS (default 1,3,6) rounds of 4, plus BYSTANDERS (default 8). Also the worst case
-// for joining (a 400-action log) and table sizes. Every player replays the log through the
+// for joining (a log at the action cap) and table sizes. Every player replays the log through the
 // Clubhouse's rules (SITE_DIR/clubhouse/lantern.js) and all must agree. Writes REPORT.
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -173,7 +173,7 @@ async function atRest(m) {
   return out;
 }
 
-// Worst case for (re)joining: a round with the maximum 400 actions, fetched from the start.
+// Worst case for (re)joining: a round at the action cap (about 400 actions), fetched from the start.
 async function worstJoin(a, b) {
   psql('DELETE FROM private.clubhouse_presence; DELETE FROM private.clubhouse_coop_rounds');
   const sa = randomUUID(); const sb = randomUUID();
@@ -181,10 +181,11 @@ async function worstJoin(a, b) {
   const id = (await http('clubhouse_coop_invite', a.token, { p_session: sa, p_room: 'sandbox', p_rules: L.RULES_VERSION })).json.round;
   await http('clubhouse_coop_accept', b.token, { p_session: sb, p_round: id, p_rules: L.RULES_VERSION });
   await http('clubhouse_coop_start', a.token, { p_session: sa, p_round: id });
-  psql(`INSERT INTO private.clubhouse_coop_actions (round_id, seq, seat, verb, arg) SELECT '${id}', g, g % 2, 'signal', '{"what":"your call"}'::jsonb FROM generate_series(1, 400) g; UPDATE private.clubhouse_coop_rounds SET next_seq = 400 WHERE id = '${id}'`);
+  // Fill the log to just under the action cap (399 + the server's "conclude"), after the server's own joins.
+  psql(`INSERT INTO private.clubhouse_coop_actions (round_id, seq, seat, verb, arg) SELECT '${id}', g, g % 2, 'signal', '{"what":"your call"}'::jsonb FROM generate_series((SELECT next_seq + 1 FROM private.clubhouse_coop_rounds WHERE id = '${id}'), 398) g; UPDATE private.clubhouse_coop_rounds SET next_seq = 398 WHERE id = '${id}'`);
   let seq = 0; let bytes = 0; let gz = 0; let req = 0; let roster = null;
   for (;;) { const r = await http('clubhouse_coop_sync', b.token, { p_session: sb, p_room: 'sandbox', p_round: id, p_seq: seq, p_roster: roster }); req += 1; bytes += r.body + r.headers; gz += r.gz + r.headers; const v = r.json.coop.round; roster = v.roster_ver; seq = v.seq; if (!v.more) break; }
-  return { actions: 400, requests: req, bytes, gzip_bytes: gz };
+  return { actions: seq, requests: req, bytes, gzip_bytes: gz };
 }
 
 async function main() {
@@ -203,7 +204,7 @@ async function main() {
   console.log('|---|---|---|---|---|---|---|---|---|---|');
   for (const r of results) console.log(`| ${r.rounds} | ${r.bystanders} | ${r.player_requests_per_min} | ${r.player_egress_kb_per_hour} / ${r.player_egress_gzip_kb_per_hour} | ${r.latency_ms_p50} / ${r.latency_ms_p95} ms | ${r.actions} | ${r.delivered_pct}% | ${r.delivery_ms_p50} / ${r.delivery_ms_p95} ms | ${r.replay_agrees} | ${r.table_bytes} |`);
   console.log(`| at rest (no round) | social_sync ${rest.clubhouse_social_sync.body_avg} B + ${rest.clubhouse_social_sync.headers_avg} B headers | coop_sync ${rest.clubhouse_coop_sync.body_avg} B + ${rest.clubhouse_coop_sync.headers_avg} B headers | | | | | | | |`);
-  console.log(`| worst-case join (400 actions) | ${join.requests} requests | ${Math.round(join.bytes / 1024)} KB raw / ${Math.round(join.gzip_bytes / 1024)} KB gzip | | | | | | | |`);
+  console.log(`| worst-case join (${join.actions} actions) | ${join.requests} requests | ${Math.round(join.bytes / 1024)} KB raw / ${Math.round(join.gzip_bytes / 1024)} KB gzip | | | | | | | |`);
   // Projection from the measured per-player figure (raw, i.e. without compression: the upper bound).
   const perHour = results.reduce((a, r) => a + r.player_egress_kb_per_hour, 0) / results.length; // KB per player-hour
   const proj = (rounds, players, minutes) => +((rounds * players * (minutes / 60) * perHour) / 1024).toFixed(1);
