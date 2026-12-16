@@ -23,9 +23,9 @@ SELECT check_name, pass, detail FROM (VALUES
         AND md5(pg_get_functiondef('public.clubhouse_presence_sync(uuid, text, text)'::regprocedure)) = '053e704ab8b3ad23bab1f4e073c40cca'
         AND (SELECT NOT enabled FROM private.clubhouse_social_switch WHERE id)
         AND (SELECT count(*) FROM cron.job WHERE jobname = 'clubhouse-coop-cleanup' AND schedule = '* * * * *') = 1, ''),
-  (8, 'function fingerprint: must equal bda8b9e92eea28b4484e5068969f2362 (docs/CLUBHOUSE_COOP.md)',
+  (8, 'function fingerprint: must equal 14ef64a0ad924a395743807f19c35d0c (docs/CLUBHOUSE_COOP.md)',
       (SELECT md5(string_agg(p.proname || ':' || md5(p.prosrc), ',' ORDER BY p.proname)) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE n.nspname IN ('public', 'private') AND p.proname LIKE 'clubhouse_coop%') = 'bda8b9e92eea28b4484e5068969f2362',
+        WHERE n.nspname IN ('public', 'private') AND p.proname LIKE 'clubhouse_coop%') = '14ef64a0ad924a395743807f19c35d0c',
       (SELECT md5(string_agg(p.proname || ':' || md5(p.prosrc), ',' ORDER BY p.proname)) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname IN ('public', 'private') AND p.proname LIKE 'clubhouse_coop%'))
 ) AS c(n, check_name, pass, detail)

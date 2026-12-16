@@ -149,7 +149,7 @@ Findings, and the browser fixes, are in charlestonhacks.github.io `docs/clubhous
 **Apply (when approved).**
 1. Preflight: `diagnostics/clubhouse_coop_verify.sql` all pass (20261217 as deployed) and multiplayer is off.
 2. Apply `20261222_clubhouse_coop_away.sql` as one migration. It is idempotent.
-3. Run `diagnostics/clubhouse_coop_away_verify.sql`: all 8 rows must pass, with fingerprint `bda8b9e92eea28b4484e5068969f2362`. That value was measured on a scratch Postgres 16 with this branch; CI prints its own value on the stack.
+3. Run `diagnostics/clubhouse_coop_away_verify.sql`: all 8 rows must pass, with fingerprint `14ef64a0ad924a395743807f19c35d0c`. That value was measured on scratch Postgres 17 with this branch; CI prints its own value on the stack.
 4. Nothing changes for members while multiplayer is off.
 
 **Rollback.**

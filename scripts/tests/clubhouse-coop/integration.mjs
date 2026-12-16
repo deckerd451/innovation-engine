@@ -554,6 +554,16 @@ async function main() {
       // Restore B's session for the rest of the run (synthetic).
       if (saved) psql(`INSERT INTO auth.sessions SELECT * FROM json_populate_record(NULL::auth.sessions, ${q(saved)})`);
     }
+    // A lapsed lease used to mask the block check while its owner was away.
+    reset(); psql('UPDATE private.clubhouse_coop_switch SET enabled = true');
+    {
+      const blockedRound = await play('lounge');
+      await away(B, sB, blockedRound); lapse(sB);
+      psql(`INSERT INTO private.clubhouse_social_blocks (blocker, blocked) VALUES ('${B.cid}', '${A.cid}')`);
+      const afterBlock = coop(await sync(A, sA, 'lounge', blockedRound, 0, null)).round;
+      check(seat(blockedRound, B.cid) === 'blocked' && seat(blockedRound, B.cid, 'name') === ''
+        && !afterBlock.roster.some(p => p.seat === 1), 'away: a block after lease expiry removes the blocker and forgets their name');
+    }
     // Never protects anything deliberate or revoked.
     for (const [label, revoke, want] of [
       ['QUIT / Hide me / sign-out (leave)', async (R2) => leave(B, sB, R2), 'leave'],

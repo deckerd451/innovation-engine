@@ -122,9 +122,18 @@ BEGIN
       IF v_why = 'idle' AND s.away_since IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM private.clubhouse_presence AS p
                          WHERE p.session_id = s.session_id AND p.community_id = s.community_id AND p.expires_at > now()) THEN
+        -- seat_problem checks the lease before a block. An expired lease must
+        -- never let an away blocker remain visible to the person they blocked.
+        IF EXISTS (
+          SELECT 1 FROM private.clubhouse_coop_seats AS other
+          JOIN private.clubhouse_social_blocks AS b
+            ON b.blocker = s.community_id AND b.blocked = other.community_id
+          WHERE other.round_id = p_round AND other.left_at IS NULL AND other.seat <> s.seat
+        ) THEN
+          v_why := 'blocked';
         -- Away, with no live lease anywhere: held for a while (while the Auth session that declared it is still
         -- signed in), then stepped out as 'away'. Signed out meanwhile: stepped out now, as a lapsed lease.
-        IF NOT EXISTS (SELECT 1 FROM auth.sessions AS a JOIN public.community AS c ON c.user_id = a.user_id
+        ELSIF NOT EXISTS (SELECT 1 FROM auth.sessions AS a JOIN public.community AS c ON c.user_id = a.user_id
                        WHERE a.id = s.away_auth_session AND c.id = s.community_id AND (a.not_after IS NULL OR a.not_after > now())) THEN
           v_why := 'idle';
         ELSIF s.away_since > now() - private.clubhouse_coop_away_hold() THEN
