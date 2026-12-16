@@ -788,7 +788,7 @@
   <script src="assets/js/toast.js?v=1" defer></script>
   <script src="assets/js/notification-utils.js?v=1" defer></script>
   <script src="assets/js/visibility-guard.js?v=1" defer></script>
-  <script src="assets/js/boot-gate.js?v=1" defer></script>
+  <script src="assets/js/boot-gate.js?v=portal-session-3" defer></script>
 
   <script src="assets/js/dialog-focus.js?v=a11y-20261112"></script>
   <script src="assets/js/photo-privacy.js?v=photo-consent-20261010a"></script>
@@ -813,7 +813,7 @@
 
   <script src="assets/js/messaging.js?v=screen-system-20261121-usability-20261208-empty-20261210-reconnect-draft" defer></script>
 
-  <script type="module" src="auth.js?v=portal-session-2"></script>
+  <script type="module" src="auth.js?v=portal-session-3"></script>
   <script type="module" src="assets/js/nearify-link.js?v=permissions-20261207"></script>
   <script type="module" src="assets/js/nearify-events-panel.js?v=met-once-20261027"></script>
   <script type="module" src="profile.js?v=screen-system-20261121-one-question-20261208-home-20261210-you-settings"></script>
@@ -999,7 +999,13 @@
     if (window.bootGate) {
       window.bootGate.on('AUTH_READY', loadAuthModules);
     } else {
-      window.addEventListener('authenticated-user', loadAuthModules, { once: true });
+      window.addEventListener('authenticated-user', function onAuthenticated(event) {
+        if (window.__CH_PORTAL_AUTH_HANDOFF__ &&
+            (window.__CH_PORTAL_AUTH_PENDING__ || !window.currentAuthUser ||
+             event.detail?.user !== window.currentAuthUser)) return;
+        window.removeEventListener('authenticated-user', onAuthenticated);
+        loadAuthModules();
+      });
     }
   })();
   </script>
