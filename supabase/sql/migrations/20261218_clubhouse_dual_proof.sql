@@ -61,7 +61,7 @@ where c.is_hidden is false and c.is_disabled is false
 -- Only the verifier may supply derived subjects and accepted peer stamps.
 create function public.clubhouse_dual_step(
   actor_id uuid, ie_sid uuid, near_sid uuid, profile_id uuid, version_id uuid,
-  peer_versions uuid[], intent text, ticket uuid
+  peer_versions jsonb, intent text, ticket uuid
 ) returns jsonb language plpgsql security definer set search_path='' as $$
 declare
   me clubhouse_dual.eligible%rowtype;
@@ -107,7 +107,14 @@ begin
     from clubhouse_dual.eligible p join clubhouse_dual.binding x
       on x.member=p.member and x.actor=p.actor and x.profile::text=lower(p.profile)
     where p.member<>me.member and p.discoverable is true and x.appear and x.confirmed
-      and x.stamp=any(peer_versions)
+      -- Both fresh Nearify snapshots must agree. No peer stamp leaves Nearify via its peer list.
+      and jsonb_array_length(peer_versions)=2
+      and peer_versions->0->>'salt' <> peer_versions->1->>'salt'
+      and not exists (
+        select from jsonb_array_elements(peer_versions) as snapshot(item)
+        where (item->'peers' ? encode(sha256(convert_to(
+          (item->>'salt') || ':' || x.stamp::text, 'UTF8')), 'hex')) is not true
+      )
       and (select count(*)=1 and bool_and(c.status='accepted') from public.connections c
         where (c.from_user_id,c.to_user_id) in ((me.member,p.member),(p.member,me.member)))
       and not exists(select from public.interaction_edges i where
@@ -123,7 +130,7 @@ begin
     where member=me.member;
   return 'true'::jsonb;
 end $$;
-revoke all on function public.clubhouse_dual_step(uuid,uuid,uuid,uuid,uuid,uuid[],text,uuid)
+revoke all on function public.clubhouse_dual_step(uuid,uuid,uuid,uuid,uuid,jsonb,text,uuid)
   from public,anon,authenticated,service_role;
-grant execute on function public.clubhouse_dual_step(uuid,uuid,uuid,uuid,uuid,uuid[],text,uuid) to service_role;
+grant execute on function public.clubhouse_dual_step(uuid,uuid,uuid,uuid,uuid,jsonb,text,uuid) to service_role;
 commit;

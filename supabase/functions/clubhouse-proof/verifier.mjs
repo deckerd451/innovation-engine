@@ -44,13 +44,24 @@ export function verifier({ ie, anon, service, nearPublic }, send = fetch) {
       const ieToken = req.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1];
       const nearToken = req.headers.get('x-nearify-authorization')?.match(/^Bearer (\S+)$/)?.[1];
       const [a, b] = await Promise.all([session(ie, anon, ieToken), session(near, nearPublic, nearToken)]);
-      const proof = await call(near + '/rest/v1/rpc/clubhouse_session_proof', nearPublic, nearToken, {});
-      requireTrue(uuid(proof.profile) && uuid(proof.stamp) && Array.isArray(proof.peers) &&
-        proof.peers.every(uuid) && Math.min(a.exp, b.exp) > Date.now() / 1000);
+      async function snapshot() {
+        const data = await call(near + '/rest/v1/rpc/clubhouse_session_proof', nearPublic, nearToken, {});
+        requireTrue(uuid(data.profile) && uuid(data.stamp) && uuid(data.salt) &&
+          Array.isArray(data.peers) && data.peers.every(x => typeof x === 'string' && /^[a-f0-9]{64}$/.test(x)));
+        return data;
+      }
+      const proof = await snapshot();
+      const versions = [];
+      if (body.intent === 'read' && body.ticket) {
+        const fresh = await snapshot();
+        requireTrue(fresh.profile === proof.profile && fresh.stamp === proof.stamp && fresh.salt !== proof.salt);
+        for (const { salt, peers } of [proof, fresh]) versions.push({ salt, peers });
+      }
+      requireTrue(Math.min(a.exp, b.exp) > Date.now() / 1000);
       const result = await call(ie + '/rest/v1/rpc/clubhouse_dual_step', service, service, {
         actor_id: a.sub, ie_sid: a.session_id, near_sid: b.session_id,
         profile_id: proof.profile, version_id: proof.stamp,
-        peer_versions: body.intent === 'read' && body.ticket ? proof.peers : [],
+        peer_versions: versions,
         intent: body.intent, ticket: body.ticket ?? null,
       });
       if (!body.ticket) {
