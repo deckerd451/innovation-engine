@@ -26,7 +26,7 @@ Each item was first probed against the merged code. **Confirmed** means a probe 
 
 **Pilot gate (added for the supervised pilot, no new capability).** The switch row has `pilot_only` (starts on) and a pilot list (starts empty). While `pilot_only` is on, only listed members can take part, and **an empty list admits nobody**. Everyone else, in the same room included, is told multiplayer is switched off: they see no invitations and can't join or invite. Removing someone steps them out at once. Tested.
 
-Totals on the scratch database: **133/133** integration checks.
+Totals: **136/136** integration checks on the CI stack (133 on a scratch Postgres; 3 are stack-only), **37/37** in real browsers, and the release SQL sequence passes. Load is unchanged: about 1 MB per player-hour, 100% delivery, and replays agree.
 
 ## Preflight (read-only; already run on production 15 Dec 2026, 20:30 ET: 11/11 pass)
 
@@ -46,7 +46,7 @@ Also confirm:
 1. Run the preflight again. All rows must pass.
 2. Apply `20261217_clubhouse_coop.sql` as one migration. It is idempotent and starts **off**, with `pilot_only` on and an empty list.
 3. Run `diagnostics/clubhouse_coop_verify.sql`. All 10 rows must pass, and the fingerprint must equal the value CI prints for the same commit (`FINGERPRINT` in the "Production release SQL" step).
-   - Value on a scratch Postgres for this branch: `00c62aafa03e719e45188a22d5d164c2`.
+   - Expected value for this branch: `00c62aafa03e719e45188a22d5d164c2`. It is identical on a scratch Postgres 16 and on the CI stack's Postgres 17 (production runs 17.6).
    - The fingerprint uses function sources only, so the Postgres version doesn't change it.
 4. Nothing changes for members. Browsers on the ordinary page keep using `clubhouse_social_sync`. A tab opened with `?coop=1` says multiplayer is switched off.
 
