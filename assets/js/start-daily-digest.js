@@ -1919,6 +1919,16 @@ function _renderCollaborationConcierge(root, candidate, options = {}) {
 // Reflection rail. Entity panels layer over this surface and reveal it again
 // when closed; no second insight state is created.
 window.StartDailyDigest.renderNetworkReflection = function (profile) {
+  // The reflection rail contains member-specific data. The static front door
+  // also loads this file, so wait for an authenticated profile instead of
+  // starting a request that can only fail while signed out. profile-loaded
+  // will render it once the member is available.
+  const memberProfile = profile || window.currentUserProfile;
+  if (!memberProfile?.id) {
+    _reflectionRenderId += 1;
+    return Promise.resolve();
+  }
+
   const renderId = ++_reflectionRenderId;
   const root = document.getElementById('network-reflection-brief');
   const briefPromise = root
@@ -1935,7 +1945,7 @@ window.StartDailyDigest.renderNetworkReflection = function (profile) {
   }
   return briefPromise.then(() => _renderReflectionSupportContent(renderId)).then(result => {
     if (renderId !== _reflectionRenderId) return result;
-    _recordReflectionViewed(profile);
+    _recordReflectionViewed(memberProfile);
     return result;
   });
 };
