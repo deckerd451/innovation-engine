@@ -66,18 +66,24 @@ Before removal:
 
 ### 2. `theme_actions`
 
-**Assessment:** Candidate, conditional on feature retirement.
+**Assessment:** Strong technical retirement candidate, but product-owner confirmation remains outstanding. A separate draft migration proposal has been prepared; it is deliberately fail-closed and cannot drop the table until a maintainer explicitly changes its confirmation flag after approval.
 
-Observed:
-- Empty at inspection.
-- No database function, trigger, view, or incoming foreign-key dependency found.
-- Its own policies and foreign keys to community/theme structures exist.
-- No direct application reference found in the targeted source inspection.
+Read-only recheck completed 2026-12-17:
+- Exact row count: 0.
+- RLS enabled with two policies: authenticated insert when `auth.uid()` is present, and authenticated select.
+- Columns: `id`, `theme_id`, `created_by`, `action_type`, `title`, `description`, `metadata`, `created_at`, `resolved_at`.
+- Primary key on `id`; no other indexes found.
+- Two outgoing foreign keys: `created_by` to `community(id)` and `theme_id` to `theme_circles(id)` with `ON DELETE CASCADE`.
+- No incoming foreign keys, triggers, database function/view dependencies, or Realtime publication membership found.
+- No direct `theme_actions` application reference found in the three repositories searched; five deployed shared-project Edge Functions inspected without a match.
+- The associated `theme_circles` and `theme_participants` tables are not retired: they contain 15 and 7 rows respectively, and active source/database integrations still reference them.
 
 Before removal:
-- Confirm the theme-action feature is no longer part of the product or an admin workflow.
-- Trace all web entry points, Edge Functions, scheduled jobs, and external callers.
-- Record and review its policies and constraints before preparing a migration.
+- Product owner must explicitly confirm that the distinct Theme Actions workflow is retired, including any legacy/admin client.
+- Complete caller tracing for old deployed bundles, external clients, scheduled jobs, and operational tools; targeted GitHub search is not exhaustive.
+- Repeat the exact row-count and dependency snapshot immediately before execution.
+- The proposed migration has `v_feature_retired_confirmed := false` and raises an exception by default. It also aborts if rows, incoming foreign keys, or Realtime membership are detected; `DROP TABLE ... RESTRICT` provides a final dependency guard.
+- Do not change the confirmation flag or apply the migration until approval and caller review are complete.
 
 ### 3. `cynq_teams` and `cynq_team_members`
 
