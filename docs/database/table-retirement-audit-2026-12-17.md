@@ -81,19 +81,22 @@ Before removal:
 
 ### 3. `cynq_teams` and `cynq_team_members`
 
-**Assessment:** Possible coordinated retirement; more dependencies to handle.
+**Assessment:** Strong coordinated retirement candidate, conditional on explicit feature-retirement approval and final caller review. A guarded migration proposal is prepared separately.
 
-Observed:
-- Both tables were empty at inspection.
-- No direct application references were found in the targeted source inspection.
-- Six records exist in `cynq_cards`; all six had null `team_id` and null `project_id`.
-- `cynq_cards` has a foreign key to `cynq_teams`, four RLS policies, and one trigger.
+Fresh read-only recheck on 2026-12-17:
+- `cynq_teams`: 0 rows; `cynq_team_members`: 0 rows.
+- `cynq_cards`: 6 rows; all six have null `team_id` and null `project_id`.
+- The only incoming foreign keys to `cynq_teams` are the expected references from `cynq_team_members` and `cynq_cards`.
+- `cynq_team_members` has its primary key, unique (team_id, user_id), team FK, and auth.users FK. `cynq_teams` has its primary key and owner FK to auth.users.
+- Both team tables have RLS enabled and their existing team/member policies. Neither is in a Realtime publication.
+- No view or database-function dependency on either team table was found. The only CYNQ-related function dependency found was `update_cynq_cards_updated_at()`, which belongs to the preserved cards table.
+- No CYNQ-named source files were found in the CharlestonHacks repository tree. The inspected `teamBuilder.js` queries `community`; `enhanced-team-builder.js` uses `theme_circles`, `community`, `projects`, and `project_members`. These are separate team/project experiences, not callers of the CYNQ team tables. No direct references to `cynq_teams` or `cynq_team_members` were found in the three repositories searched.
 
 Before removal:
-- Confirm the CYNQ teams feature is retired across all clients and admin workflows.
-- Preserve `cynq_cards` and its records.
-- Determine whether the `cynq_cards.team_id` column and its FK are still needed; do not remove the column or alter card behavior as part of an assumed cleanup.
-- Treat the two team tables and the card FK as one reviewed dependency plan, not independent drops.
+- Confirm the CYNQ team feature is retired across any external clients, legacy/admin workflows, and operational scripts. Repository searches cannot rule out those callers.
+- Preserve `cynq_cards`, all six records, its four RLS policies, its updated-at trigger, and all other columns/relationships.
+- If approved, remove the two empty team tables and the now-unused nullable `cynq_cards.team_id` column/FK/index as one coordinated migration. The proposal is fail-closed by default, checks row counts and dependencies again, and uses RESTRICT rather than CASCADE.
+- Do not execute the migration until product-owner confirmation and a current schema/data backup plus restore rehearsal are complete.
 
 ## Objects to preserve
 
