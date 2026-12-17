@@ -43,7 +43,14 @@ The two databases are distinct. CharlestonHacks web and Innovation Engine share 
 
 ### 1. `messages_backup`
 
-**Assessment:** Strongest candidate.
+**Assessment:** Strongest candidate; a guarded removal migration is proposed separately.
+
+Backup/retention check completed 2026-12-17:
+- The linked Supabase organization reports the project on the Free plan.
+- Supabase's current documentation says automatic daily database backups are provided on Pro, Team, and Enterprise plans; Free projects should make their own exports. PITR is a paid add-on and is not available on the Free plan.
+- The project-management tools available in this session do not expose this project's backup inventory or any manually exported/off-site archives. No repository reference to `messages_backup` was found, but that does not rule out an external archive or operational process.
+- The table contains zero rows, so there is no table data to preserve. It is not a useful recovery copy of the live `messages` table, which contains 192 rows at inspection.
+- Because no managed backup can be relied on, the proposed migration includes an exact zero-row precondition and a schema/RLS recreation snippet for rollback. The migration must not be applied unless the current empty-table check is repeated and the team accepts that no external archive has been independently verified.
 
 Observed in the audit:
 - Empty at inspection.
