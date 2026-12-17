@@ -362,7 +362,11 @@
     // project-site prefix (e.g. /innovation-engine/) so OAuth returns to the
     // correct URL on both desktop and mobile Safari.
     const base = window.location.pathname.replace(/\/index\.html$/, '/').replace(/\/+$/, '');
-    const redirectTo = window.location.origin + base + '/index.html';
+    const redirectUrl = new URL(window.location.origin + base + '/index.html');
+    try {
+      if (sessionStorage.getItem('ie-origin-return') === 'clubhouse') redirectUrl.searchParams.set('ch_origin', 'clubhouse');
+    } catch (_) { /* return affordance is optional when storage is unavailable */ }
+    const redirectTo = redirectUrl.toString();
 
     const { error } = await window.supabase.auth.signInWithOAuth({
       provider,

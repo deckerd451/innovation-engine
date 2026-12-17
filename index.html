@@ -108,6 +108,20 @@
 </head>
 
 <body class="buildspace-view-today">
+  <script>
+    // Only a validated Clubhouse handoff enables the return affordance. Store
+    // it before auth.js handles the OAuth callback and cleans the query string.
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('ch_origin') === 'clubhouse') {
+        try { sessionStorage.setItem('ie-origin-return', 'clubhouse'); } catch (_) {}
+        params.delete('ch_origin');
+        const query = params.toString();
+        history.replaceState({}, document.title, window.location.pathname + (query ? '?' + query : '') + window.location.hash);
+      }
+    })();
+  </script>
+  <a id="ie-clubhouse-return" class="ie-clubhouse-return" href="https://charlestonhacks.com/clubhouse/" hidden>← Back to Clubhouse</a>
   <a href="#main-content" class="ds-skip-link">Skip to main content</a>
   <canvas
     id="neural-bg"
