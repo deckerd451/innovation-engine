@@ -23,6 +23,7 @@ on:
         description: charlestonhacks.github.io ref with clubhouse/lantern.js
         default: 'main'
 
+# Release verification uses the existing isolated test stack.
 permissions:
   contents: read
 
