@@ -1176,7 +1176,7 @@
       <div class="home-offstage" hidden></div>
     </div>`;
     // Home is about you: the question, then one line on what's waiting (answered
-    // in Inbox), Your steps, Your projects and Your activity, each shown only
+    // in Inbox), Your steps, Your projects and Your evolving picture, each shown only
     // when it has something, so a new member still sees the question alone.
     // Waiting on you itself (shown in Inbox) and the participation settings
     // (shown in You) stay connected off-stage until those screens open.
