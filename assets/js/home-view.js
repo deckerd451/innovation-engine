@@ -1140,13 +1140,12 @@
     paintSignals();
   }
 
-  // Your activity: the brief's evidence sections (collaborations, Capability
-  // Memory, requests and offers, finished work), rendered by the same code as
-  // the Next steps panel from the same brief, so Home reads nothing new. The
-  // panel is hidden on Home, so each item is on screen once. Empty sections
-  // are left out; with none, the whole section stays hidden. It is its own
-  // section, open, right after Your steps: the member's own next actions
-  // (record that you started, what came out of it) come before discovery.
+  // Your evolving picture: the member's own evidence sections (collaborations,
+  // Capability Memory, requests and offers, finished work), rendered by the
+  // same code as the Next steps panel from the same brief. Home reads nothing
+  // new; provenance stays attached to each item and empty sections stay hidden.
+  // It follows Your steps so a member can see both what they're doing and what
+  // their own records currently show.
   function paintSignals() {
     const el = part('signals');
     const slot = el?.querySelector('[data-home-signals]');
@@ -1169,15 +1168,15 @@
         <section class="home-section home-steps" data-home="steps" aria-labelledby="home-steps-title" hidden></section>
         <section class="home-section home-mine" data-home="mine" aria-labelledby="home-mine-title" hidden></section>
         <section class="home-section home-signals" data-home="signals" aria-labelledby="home-signals-title" hidden>
-          <h2 class="home-heading" id="home-signals-title">Your activity</h2>
-          <p class="home-signals-note">From your own records, each labelled self-reported, shared by others or confirmed. Only you see this.</p>
+          <h2 class="home-heading" id="home-signals-title">Your evolving picture</h2>
+          <p class="home-signals-note">A growing record of what you’re working on, what you’ve contributed, and what you’ve shared. Each item shows where it came from. Only you see this.</p>
           <div data-home-signals></div>
         </section>
       </div>
       <div class="home-offstage" hidden></div>
     </div>`;
     // Home is about you: the question, then one line on what's waiting (answered
-    // in Inbox), Your steps, Your projects and Your activity, each shown only
+    // in Inbox), Your steps, Your projects and Your evolving picture, each shown only
     // when it has something, so a new member still sees the question alone.
     // Waiting on you itself (shown in Inbox) and the participation settings
     // (shown in You) stay connected off-stage until those screens open.
