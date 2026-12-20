@@ -1168,8 +1168,8 @@
         <section class="home-section home-steps" data-home="steps" aria-labelledby="home-steps-title" hidden></section>
         <section class="home-section home-mine" data-home="mine" aria-labelledby="home-mine-title" hidden></section>
         <section class="home-section home-signals" data-home="signals" aria-labelledby="home-signals-title" hidden>
-          <h2 class="home-heading" id="home-signals-title">Your activity</h2>
-          <p class="home-signals-note">From your own records, each labelled self-reported, shared by others or confirmed. Only you see this.</p>
+          <h2 class="home-heading" id="home-signals-title">Your evolving picture</h2>
+          <p class="home-signals-note">A growing record of what you’re working on, what you’ve contributed, and what you’ve shared. Each item shows where it came from. Only you see this.</p>
           <div data-home-signals></div>
         </section>
       </div>
