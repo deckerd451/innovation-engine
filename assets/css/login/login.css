@@ -698,49 +698,13 @@ html.ie-door-nearify .ie-door-brand-nearify {
 .ie-door-member:focus-visible { outline: 3px solid #80d6a3; outline-offset: 3px; border-radius: 6px; }
 .ie-door-member[hidden] { display: none; }
 
-/* Nearify is the real-world interaction layer; keep this bridge secondary
-   to the visitor's idea and make the referral path feel intentional. */
-.ie-nearify-bridge {
-  position: relative;
-  margin: 1.4rem 0 .35rem;
-  padding: 1rem 0 0;
-  border-top: 1px solid rgba(255,255,255,.14);
-  color: #b7b7b7;
+/* A quiet Nearify signature beneath the primary Discover action. */
+.ie-nearify-tagline {
+  margin: .75rem 0 0;
+  color: #929b94;
+  font-size: .88rem;
+  line-height: 1.4;
 }
-.ie-nearify-bridge-label {
-  margin: 0 0 .35rem;
-  color: #80d6a3;
-  font-size: .72rem;
-  font-weight: 750;
-  letter-spacing: .12em;
-  text-transform: uppercase;
-}
-.ie-nearify-bridge-copy {
-  max-width: 42rem;
-  margin: 0;
-  font-size: .94rem;
-  line-height: 1.5;
-}
-.ie-nearify-bridge-link {
-  display: inline-flex;
-  align-items: center;
-  gap: .35rem;
-  min-height: 44px;
-  margin-top: .25rem;
-  color: #a8edc1;
-  font-size: .94rem;
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.ie-nearify-bridge-link:focus-visible {
-  outline: 3px solid #80d6a3;
-  outline-offset: 3px;
-  border-radius: 4px;
-}
-.ie-nearify-bridge-referral { display: none; }
-html.ie-door-nearify .ie-nearify-bridge-default { display: none; }
-html.ie-door-nearify .ie-nearify-bridge-referral { display: block; }
 
 .ie-login-module {
   margin-top: 1.25rem; padding: 0; border: 0; border-radius: 0; background: transparent;
