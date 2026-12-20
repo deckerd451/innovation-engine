@@ -1140,13 +1140,12 @@
     paintSignals();
   }
 
-  // Your activity: the brief's evidence sections (collaborations, Capability
-  // Memory, requests and offers, finished work), rendered by the same code as
-  // the Next steps panel from the same brief, so Home reads nothing new. The
-  // panel is hidden on Home, so each item is on screen once. Empty sections
-  // are left out; with none, the whole section stays hidden. It is its own
-  // section, open, right after Your steps: the member's own next actions
-  // (record that you started, what came out of it) come before discovery.
+  // Your evolving picture: the member's own evidence sections (collaborations,
+  // Capability Memory, requests and offers, finished work), rendered by the
+  // same code as the Next steps panel from the same brief. Home reads nothing
+  // new; provenance stays attached to each item and empty sections stay hidden.
+  // It follows Your steps so a member can see both what they're doing and what
+  // their own records currently show.
   function paintSignals() {
     const el = part('signals');
     const slot = el?.querySelector('[data-home-signals]');
