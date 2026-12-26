@@ -697,6 +697,15 @@ html.ie-door-nearify .ie-door-brand-nearify {
 .ie-door-member span { color: #80d6a3; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .ie-door-member:focus-visible { outline: 3px solid #80d6a3; outline-offset: 3px; border-radius: 6px; }
 .ie-door-member[hidden] { display: none; }
+
+/* A quiet Nearify signature beneath the primary Discover action. */
+.ie-nearify-tagline {
+  margin: .75rem 0 0;
+  color: #929b94;
+  font-size: .88rem;
+  line-height: 1.4;
+}
+
 .ie-login-module {
   margin-top: 1.25rem; padding: 0; border: 0; border-radius: 0; background: transparent;
 }

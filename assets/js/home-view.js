@@ -484,17 +484,27 @@
   function waysToGetInvolved({ joinIn = [], visiblePick = null, community = {} }) {
     const communityProjects = community.projects || [];
     const communityOpportunities = community.opportunities || [];
-    const matchIds = new Set(joinIn.map(item => String(item.entityId)));
+    // Accept both Home's normalized match shape and the source shape emitted
+    // by the daily-brief engine. The latter identifies entities through
+    // category + primary_refs, and carries headline/invitation_reason.
+    const matches = joinIn.map(item => {
+      const ref = item.primary_refs?.[0] || {};
+      return {
+        ...item,
+        type: item.type || item.category || ref.nodeType,
+        entityId: item.entityId || ref.nodeId || item.id,
+        name: item.name || ref.label || item.headline || '',
+        reason: item.reason || item.invitation_reason || '',
+      };
+    });
+    const matchIds = new Set(matches.map(item => String(item.entityId)));
     const inCommunity = (type, id) => (type === 'project' ? communityProjects : communityOpportunities).find(item => String(item.id) === id);
-    // A match the community list doesn't hold (it keeps the newest six, open
-    // and recruiting projects only, so an active project is never there) is
-    // shown from the match itself, with the needs the brief gives for it, so
-    // its card says which the member lists ("You list Python") exactly as a
-    // community card does.
+    // A match the community list doesn't hold is shown from the match itself.
     const fromMatch = (item) => item.type === 'project'
       ? { id: item.entityId, title: item.name, about: '', needs: item.needs || [], people: 0, reason: item.reason }
-      : { id: item.entityId, title: item.name, about: '', organization: null, deadline: item.until || null, kind: null, needs: item.needs || [], reason: item.reason };
-    const chosen = joinIn.filter(item => !(visiblePick && String(visiblePick.entityId) === String(item.entityId)))
+      : { id: item.entityId, title: item.name, about: '', organization: null, deadline: item.until || item.deadline || null, kind: null, needs: item.needs || [], reason: item.reason };
+    const pickedId = visiblePick ? String(visiblePick.entityId || visiblePick.primary_refs?.[0]?.nodeId || visiblePick.id) : null;
+    const chosen = matches.filter(item => !(pickedId && String(item.entityId) === pickedId))
       .map(item => {
         const listed = inCommunity(item.type, String(item.entityId));
         return { type: item.type, row: listed ? { ...listed, reason: item.reason } : fromMatch(item) };
