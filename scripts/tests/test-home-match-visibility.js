@@ -140,9 +140,9 @@ for (const pilot of [false, true]) for (const person of [false, true]) for (cons
   const [projectMatch] = engine.__testBuildProjectsForYou({ userProfile: member, memberships, maxItems: 5, projects: [
     { id: 'p-active', title: 'River sensors', description: 'Water data', status: 'active', creator_id: 'riley', tags: [], required_skills: ['GIS', 'Python'] },
   ] });
-  const now = new Date('2026-11-30T12:00:00Z');
+  const now = new Date(Date.now() + 24 * 60 * 60 * 1000);
   const [opportunityMatch] = engine.__testBuildOpportunitiesForYou({ userProfile: member, memberships, activityHitMap: {}, now, windowDays: 14, maxItems: 5, opportunityInterests: [], opportunities: [
-    { id: 'o-far', title: 'Data mentor', description: '', status: 'open', is_public: true, skills: ['Python', 'Teaching'], organization_id: 'org-other', posted_by: 'riley', created_at: now.toISOString(), application_deadline: '2026-12-20T00:00:00Z' },
+    { id: 'o-far', title: 'Data mentor', description: '', status: 'open', is_public: true, skills: ['Python', 'Teaching'], organization_id: 'org-other', posted_by: 'riley', created_at: now.toISOString(), application_deadline: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString() },
   ] });
   assert.ok(projectMatch && opportunityMatch, 'the engine offers both');
   assert.deepEqual(projectMatch.needs, ['GIS', 'Python'], 'a project match carries the needs it lists');

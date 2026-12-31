@@ -32,7 +32,7 @@ const hideDoor = `(() => { const l = document.getElementById('login-section'); l
 
 try {
   for (const [width, height, layout] of [[390, 844, 'phone'], [1440, 900, 'desktop']]) {
-    await app.load(width, height);
+    await app.load(width, height, { init: "sessionStorage.removeItem('ie-origin-return');" });
     check(await run(`document.getElementById('ie-clubhouse-return')?.hidden === true`), `${layout}: direct Innovation Engine visits do not show a Clubhouse return link`);
     await app.load(width, height, { init: "sessionStorage.setItem('ie-origin-return', 'clubhouse');" });
     const originReturn = await run(`(() => { const a = document.getElementById('ie-clubhouse-return'); return { hidden: a?.hidden, href: a?.getAttribute('href'), visible: !!a?.getClientRects().length }; })()`);
