@@ -99,7 +99,7 @@
 <link rel="stylesheet" href="assets/css/admin-panel.css?v=guided-campaigns-20261121-hackathon" />
 
 <!-- Login styles (must be last to override others) -->
-<link rel="stylesheet" href="assets/css/login/login.css?v=front-door-20261208b" />
+<link rel="stylesheet" href="assets/css/login/login.css?v=nearify-quiet-tagline-20261220" />
 
 <link
   rel="stylesheet"
@@ -108,6 +108,20 @@
 </head>
 
 <body class="buildspace-view-today">
+  <script>
+    // Only a validated Clubhouse handoff enables the return affordance. Store
+    // it before auth.js handles the OAuth callback and cleans the query string.
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('ch_origin') === 'clubhouse') {
+        try { sessionStorage.setItem('ie-origin-return', 'clubhouse'); } catch (_) {}
+        params.delete('ch_origin');
+        const query = params.toString();
+        history.replaceState({}, document.title, window.location.pathname + (query ? '?' + query : '') + window.location.hash);
+      }
+    })();
+  </script>
+  <a id="ie-clubhouse-return" class="ie-clubhouse-return" href="https://charlestonhacks.com/clubhouse/" hidden>← Back to Clubhouse</a>
   <a href="#main-content" class="ds-skip-link">Skip to main content</a>
   <canvas
     id="neural-bg"
@@ -133,6 +147,9 @@
         <button type="submit">Discover</button>
       </form>
       <p class="ie-door-idea-note" id="ie-door-idea-note" role="status" aria-live="polite"></p>
+
+      <p class="ie-nearify-tagline">Meet people. Make things happen. Nearify.</p>
+
       <button type="button" class="ie-door-member" id="ie-door-member" aria-controls="ie-door-signin" aria-expanded="false">Already a member? <span>Sign in</span></button>
 
       <section class="ie-login-preview" id="ie-login-preview" aria-label="A community need and ways people can contribute" hidden>
@@ -788,7 +805,7 @@
   <script src="assets/js/toast.js?v=1" defer></script>
   <script src="assets/js/notification-utils.js?v=1" defer></script>
   <script src="assets/js/visibility-guard.js?v=1" defer></script>
-  <script src="assets/js/boot-gate.js?v=1" defer></script>
+  <script src="assets/js/boot-gate.js?v=portal-session-3" defer></script>
 
   <script src="assets/js/dialog-focus.js?v=a11y-20261112"></script>
   <script src="assets/js/photo-privacy.js?v=photo-consent-20261010a"></script>
@@ -811,9 +828,9 @@
        connectionRequests, network-filters, graph-legend are auth-only -->
   <script type="module" src="assets/js/onboarding.js?v=fc09b39b-1770146154f916933b2da"></script>
 
-  <script src="assets/js/messaging.js?v=screen-system-20261121-usability-20261208-empty-20261210" defer></script>
+  <script src="assets/js/messaging.js?v=screen-system-20261121-usability-20261208-empty-20261210-reconnect-draft" defer></script>
 
-  <script type="module" src="auth.js?v=email-lock-20261029-innovation-engine-20261209"></script>
+  <script type="module" src="auth.js?v=portal-session-3"></script>
   <script type="module" src="assets/js/nearify-link.js?v=permissions-20261207"></script>
   <script type="module" src="assets/js/nearify-events-panel.js?v=met-once-20261027"></script>
   <script type="module" src="profile.js?v=screen-system-20261121-one-question-20261208-home-20261210-you-settings"></script>
@@ -838,7 +855,7 @@
   <script src="assets/js/capability-memory.js?v=project-resource-discovery-20261030" defer></script>
   <script src="assets/js/assistance-interventions.js?v=project-resource-discovery-20261030-innovation-engine-plan-20261201" defer></script>
   <script src="assets/js/mobile-goal-discovery.js?v=project-resource-discovery-20261030" defer></script>
-  <link rel="stylesheet" href="assets/css/home-view.css?v=intent-first-20261121-one-question-20261209-you-plan-20261210-home-inbox-7-you">
+  <link rel="stylesheet" href="assets/css/home-view.css?v=intent-first-20261121-one-question-20261209-you-plan-20261210-home-inbox-7-you-your-evolving-picture-20261231">
   <link rel="stylesheet" href="assets/css/screen-system.css?v=20261203-notes" />
   <script>
     window.HPEPersistentConsent = true;
@@ -858,9 +875,9 @@
   <script src="assets/js/hpoe-collaboration.js?v=18-open-audience-meeting-origin" defer></script>
   <script src="assets/js/hpoe-compose.js?v=4" defer></script>
   <link rel="stylesheet" href="assets/css/discover.css?v=20261201-external-pilot">
-  <script src="assets/js/community-intelligence.js?v=20261210-reachable" defer></script>
+  <script src="assets/js/community-intelligence.js?v=20261210-reachable-nearify-explain-team-coverage-contextual-roles" defer></script>
   <script src="assets/js/external-knowledge.js?v=20261203-harbor" defer></script>
-  <script src="assets/js/discover.js?v=20261210-reachable-simpler-plan-home-inbox-top-2-pilot-example-3" defer></script>
+  <script src="assets/js/discover.js?v=20261210-reachable-simpler-plan-home-inbox-top-2-pilot-example-3-nearify-context-20261213-nearify-explain-reconnect-opportunity-reconnect-reconnect-draft" defer></script>
   <script src="assets/js/home-view.js?v=intent-first-20261121-one-question-20261209-you-met-follow-up-20261210-plan-home-inbox-top-2-pilot-example-3" defer></script>
   <link rel="stylesheet" href="assets/css/mobile-you.css?v=project-resource-discovery-20261030">
   <link rel="stylesheet" href="assets/css/mobile-task-assistance.css?v=project-resource-discovery-20261030-one-question">
@@ -999,7 +1016,13 @@
     if (window.bootGate) {
       window.bootGate.on('AUTH_READY', loadAuthModules);
     } else {
-      window.addEventListener('authenticated-user', loadAuthModules, { once: true });
+      window.addEventListener('authenticated-user', function onAuthenticated(event) {
+        if (window.__CH_PORTAL_AUTH_HANDOFF__ &&
+            (window.__CH_PORTAL_AUTH_PENDING__ || !window.currentAuthUser ||
+             event.detail?.user !== window.currentAuthUser)) return;
+        window.removeEventListener('authenticated-user', onAuthenticated);
+        loadAuthModules();
+      });
     }
   })();
   </script>
@@ -1155,7 +1178,7 @@
 
         const timeSinceActive = Date.now() - lastActiveTime;
 
-        if (!window.__authReady) {
+        if (!window.__authReady || window.__CH_PORTAL_AUTH_HANDOFF__) {
           lastActiveTime = Date.now();
           return;
         }

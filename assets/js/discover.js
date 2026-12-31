@@ -148,7 +148,7 @@
     const optional = (query) => query.then(result => (result.error ? { data: [] } : result), () => ({ data: [] }));
     // Profiles by named columns only (never email).
     const peopleQuery = client.from('community').select('id, user_id, name, skills, interests, bio').or('is_hidden.is.null,is_hidden.eq.false').limit(1000);
-    const [people, projects, links, memberships, opportunities, interests, participation, endorsements, organizations, orgMembers, sent] = await Promise.all([
+    const [people, projects, links, memberships, opportunities, interests, participation, endorsements, organizations, orgMembers, sent, nearifyRelationships] = await Promise.all([
       peopleQuery,
       client.from('projects').select('id, title, description, required_skills, tags, status, creator_id').limit(500),
       client.from('connections').select('from_user_id, to_user_id').or(`from_user_id.eq.${me.id},to_user_id.eq.${me.id}`).eq('status', 'accepted'),
@@ -160,6 +160,7 @@
       optional(client.from('organizations').select('id, name, description, industry, location, status').eq('status', 'active').limit(200)),
       optional(client.from('organization_members').select('organization_id, community_id, title, status').eq('status', 'active').limit(1000)),
       optional(client.from('connections').select('to_user_id, status').eq('from_user_id', me.id)),
+      optional(Promise.resolve().then(() => client.rpc('get_nearify_discover_relationships'))),
     ]);
     const failed = [people, projects, links, memberships, opportunities, interests].find(result => result.error);
     if (failed) throw failed.error;
@@ -191,6 +192,7 @@
     return {
       me,
       people: people.data || [],
+      nearifyRelated: new Set((nearifyRelationships.data || []).map(row => String(row.related_community_id))),
       participation: participationBy,
       endorsements: endorsedBy,
       organizations: [...orgsById.values()],
@@ -259,6 +261,14 @@
     }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
   }
 
+  // Only suggest outreach to a visible, consent-eligible person with an
+  // existing accepted connection. A listing must independently match first.
+  function reconnectTarget(data, ownerId) {
+    const id = String(ownerId ?? '');
+    if (!data?.me || !id || id === String(data.me.id) || !data.nearifyRelated?.has(id) || !data.connected?.has(id)) return null;
+    return data.people.find(person => String(person.id) === id && person.user_id) ? id : null;
+  }
+
   function projectMatches(reflection, data) {
     if (!data) return [];
     const terms = matchTerms(reflection);
@@ -290,8 +300,10 @@
         else if (aiStrong) why.push(`Describes “${aiText[0]}” and “${aiText[1]}”`);
         else if (aboutHits.length) why.push(`About ${theme(reflection.themes[0])?.label.toLowerCase() || 'this'}`);
       }
+      if (data.nearifyRelated?.has(String(project.creator_id))) why.push('You have a Nearify relationship with the project creator');
       return { kind: 'project', id: `project:${project.id}`, entityId: project.id, title: project.title, why, role: data.membership.get(String(project.id)) || null,
-        usesSkills: skillHits.length > 0, strength: skillHits.length * 3 + needHits.length * 2 + aboutHits.length + aiNeeds.length * 4 + aiTitle.length * 3 + (aiText.length >= 2 ? aiText.length : 0) };
+        reconnectId: ['active', 'open', 'in_progress', 'recruiting'].includes(lower(project.status)) ? reconnectTarget(data, project.creator_id) : null,
+        usesSkills: skillHits.length > 0, strength: skillHits.length * 3 + needHits.length * 2 + aboutHits.length + aiNeeds.length * 4 + aiTitle.length * 3 + (aiText.length >= 2 ? aiText.length : 0) + (data.nearifyRelated?.has(String(project.creator_id)) ? 1 : 0) };
     }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
   }
 
@@ -308,8 +320,9 @@
       const aiStrong = aiTitle.length > 0 || aiText.length >= 2;
       if (!hits.length && !aiStrong) return null;
       const why = hits.length ? [`Mentions “${hits[0]}”`] : aiTitle.length ? [`It’s about “${aiTitle[0]}”`] : [`Describes “${aiText[0]}” and “${aiText[1]}”`];
+      if (data.nearifyRelated?.has(String(opportunity.posted_by))) why.push('You have a Nearify relationship with the person who posted this');
       return { kind: 'opportunity', id: `opportunity:${opportunity.id}`, entityId: opportunity.id, title: opportunity.title,
-        why, until: opportunity.application_deadline || null, interested: data.interested.has(String(opportunity.id)), strength: hits.length + aiTitle.length * 3 + (aiStrong ? aiText.length : 0) };
+        why, reconnectId: reconnectTarget(data, opportunity.posted_by), until: opportunity.application_deadline || null, interested: data.interested.has(String(opportunity.id)), strength: hits.length + aiTitle.length * 3 + (aiStrong ? aiText.length : 0) + (data.nearifyRelated?.has(String(opportunity.posted_by)) ? 1 : 0) };
     }).filter(Boolean).sort((a, b) => b.strength - a.strength || a.title.localeCompare(b.title));
   }
 
@@ -335,7 +348,7 @@
       if (!hits.length) continue;
       seen.add(identity);
       out.push({ kind: 'person', id: `person:${person.id}`, entityId: person.id, title: connected ? String(person.name || 'Community member').trim() : limitedName(person.name),
-        connected, why: [`Lists “${hits[0]}” as a skill`, connected ? 'You’re connected' : ''].filter(Boolean), strength: hits.length * 3 + (connected ? 1 : 0),
+        connected, why: [`Lists “${hits[0]}” as a skill`, connected ? 'You’re connected' : '', data.nearifyRelated?.has(String(person.id)) ? 'You have an existing relationship through Nearify' : ''].filter(Boolean), strength: hits.length * 3 + (connected ? 1 : 0) + (data.nearifyRelated?.has(String(person.id)) ? 1 : 0),
         reachable: person.user_id != null && String(person.user_id) !== '' });
     }
     // Members who have signed in (and can answer) first; nothing about it is shown.
@@ -1245,10 +1258,12 @@
     return '';
   }
 
-  const EVIDENCE_ORDER = { participation: 0, endorsed: 1, declared: 2, organization: 3, topic: 4, connected: 5 };
+  const EVIDENCE_ORDER = { participation: 0, endorsed: 1, declared: 2, organization: 3, topic: 4, connected: 5, nearify: 6 };
   function personHTML(member, index) {
     const evidence = member.evidence.slice().sort((a, b) => EVIDENCE_ORDER[a.kind] - EVIDENCE_ORDER[b.kind]);
     const state = session.data?.requested?.get(member.id);
+    const reconnect = evidence.some(item => item.kind === 'nearify') && session.data?.nearifyRelated?.has(String(member.id));
+    const messageButton = `<button type="button" class="dsc-primary" data-dsc-message>${reconnect ? 'Reconnect' : 'Message'}</button>`;
     return `<li class="dsc-person" data-dsc-person="${index}">
       <span class="dsc-kind">${esc(member.role.label)}</span>
       <strong class="dsc-card-title">${esc(member.name)}</strong>
@@ -1256,9 +1271,9 @@
       ${member.shared ? `<p class="dsc-fine">You both take part in “${esc(member.shared)}”.</p>` : ''}
       ${member.alternates.length ? `<p class="dsc-fine">Also could help: ${member.alternates.map(esc).join(', ')}</p>` : ''}
       <div class="dsc-actions">${member.connected
-        ? '<button type="button" class="dsc-primary" data-dsc-message>Message</button>'
+        ? messageButton
         : state === 'pending' ? '<p class="dsc-state">Connection request sent · they can accept or decline</p>'
-        : state === 'accepted' ? '<button type="button" class="dsc-primary" data-dsc-message>Message</button>'
+        : state === 'accepted' ? messageButton
         : '<button type="button" class="dsc-primary" data-dsc-connect>Ask to connect</button>'}
         <button type="button" class="dsc-secondary" data-dsc-profile-view>View profile</button></div>
       <div data-dsc-composer></div>
@@ -1460,7 +1475,7 @@
         <strong class="dsc-card-title">${esc(item.title)}</strong>
         ${item.why?.length ? `<ul class="dsc-why" aria-label="Why this fits">${item.why.map(line => `<li>${esc(line)}</li>`).join('')}</ul>` : ''}
         <p class="dsc-source">${esc(sourceLine(item))}</p>
-        <div class="dsc-actions">${actionFor(item)}</div>
+        <div class="dsc-actions">${actionFor(item)}${item.reconnectId ? '<button type="button" class="dsc-secondary" data-dsc-reconnect>Reconnect about this</button>' : ''}</div>
         <p class="dsc-result" role="status"></p>
       </li>`).join('')}</ul>`;
   }
@@ -1469,6 +1484,14 @@
       const item = items[Number(card.dataset.dscCard)];
       card.querySelector('[data-dsc-act]')?.addEventListener('click', event => act(item, card, event));
       card.querySelector('[data-dsc-view]')?.addEventListener('click', () => view(item));
+      card.querySelector('[data-dsc-reconnect]')?.addEventListener('click', () => {
+        if (!item.reconnectId || reconnectTarget(session.data, item.reconnectId) !== item.reconnectId) return;
+        close();
+        window.AppNav?.go?.('inbox');
+        const title = String(item.title || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+        const invitation = title ? `Hi! I came across “${title}” and would like to learn more. Would you be open to discussing ways we could collaborate?` : '';
+        setTimeout(() => window.MessagingModule?.startConversationWith?.(item.reconnectId, invitation), 300);
+      });
     });
   }
 

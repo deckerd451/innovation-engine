@@ -110,7 +110,11 @@
       scores.set(key, entry);
     };
     for (const item of ROLES) {
-      const hit = item.triggers.find(trigger => (trigger.includes(' ') ? phrase.includes(norm(trigger)) : set.has(stem(trigger))));
+      // "Build an app" is digital work, not evidence of a physical trade.
+      // Specific physical cues, explicit areas and selected concepts still count.
+      const digital = /\b(ai|artificial intelligence|software|app|apps|website|websites|digital|online|coding|programming)\b/i.test(text);
+      const hit = item.triggers.find(trigger => !(item.key === 'hands' && digital && ['build', 'tools', 'fix'].includes(trigger))
+        && (trigger.includes(' ') ? phrase.includes(norm(trigger)) : set.has(stem(trigger))));
       // Quote the word exactly as they wrote it.
       if (hit) add(item.key, 3, { source: 'words', text: hit.includes(' ') ? hit : (words.find(word => stem(word) === stem(hit)) || hit) });
       const skill = item.skills.find(skillName => wordsOf(skillName).length > 1 && phrase.includes(norm(skillName)));
@@ -227,6 +231,7 @@
         const topical = [...touches(skills.join(' '), topic), ...touches(about, topic), ...touches(viaOrg.map(o => `${o.name} ${o.description || ''}`).join(' '), topic)];
         if (topical.length) { score += 2; evidence.push({ kind: 'topic', text: `Connected to “${topical[0]}”` }); }
         if (connected) { score += 1; evidence.push({ kind: 'connected', text: 'You’re connected' }); }
+        if (data.nearifyRelated?.has(id)) { score += 1; evidence.push({ kind: 'nearify', text: 'You have an existing relationship through Nearify' }); }
         // The member's own experience: something that didn't work out ranks lower.
         const was = outcome.get(id);
         if (was === 'didnt') score -= 3;
@@ -254,6 +259,25 @@
       picked.set(c.roleKey, c);
       used.add(c.id);
     }
+    // Fill uncovered roles by reassigning existing picks only when doing so
+    // increases coverage. Candidate order retains reachability and evidence,
+    // including the consent-checked Nearify signal.
+    function fillRole(key, visited) {
+      if (visited.has(key)) return false;
+      visited.add(key);
+      for (const candidate of candidates.get(key) || []) {
+        const occupied = [...picked.entries()].find(([, member]) => member.id === candidate.id);
+        if (occupied && !fillRole(occupied[0], visited)) continue;
+        picked.set(key, candidate);
+        return true;
+      }
+      return false;
+    }
+    for (const entry of roles) {
+      if (!picked.has(entry.key)) fillRole(entry.key, new Set());
+    }
+    used.clear();
+    for (const member of picked.values()) used.add(member.id);
     const members = [], gaps = [];
     for (const entry of roles) {
       const pick = picked.get(entry.key);

@@ -99,6 +99,11 @@
     }
   }
 
+  function currentMember(user) {
+    return !window.__CH_PORTAL_AUTH_HANDOFF__ ||
+      (!window.__CH_PORTAL_AUTH_PENDING__ && !!user && user === window.currentAuthUser);
+  }
+
   function on(eventName, callback) {
     if (!listeners[eventName]) {
       console.warn(`Unknown event: ${eventName}`);
@@ -112,12 +117,14 @@
     if (emitted[eventName]) {
       console.log(`🚪 [BOOT-GATE] Sticky callback for ${eventName} (already emitted)`);
       
+      const member = window.appReady.user;
       // Invoke asynchronously to avoid re-entrancy
       setTimeout(() => {
         try {
           // Provide appropriate detail based on event type
           let detail = {};
           if (eventName === 'AUTH_READY') {
+            if (!currentMember(member)) return;
             detail = { user: window.appReady.user };
           }
           callback(detail);
@@ -211,7 +218,7 @@
       console.log('🚪 [BOOT-GATE] Not authenticated, skipping callback');
       return null;
     }
-    return fn(user);
+    return currentMember(user) ? fn(user) : null;
   }
 
   // ============================================================================
@@ -273,6 +280,9 @@
   window.addEventListener('authenticated-user', (e) => {
     const user = e.detail?.user;
     if (!user) return;
+
+    // A queued event from an old frame session cannot reopen the gate.
+    if (!currentMember(user)) return;
 
     console.log('🚪 [BOOT-GATE] User authenticated:', user.email);
     window.appReady.auth = true;

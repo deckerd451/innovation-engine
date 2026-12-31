@@ -697,6 +697,15 @@ html.ie-door-nearify .ie-door-brand-nearify {
 .ie-door-member span { color: #80d6a3; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .ie-door-member:focus-visible { outline: 3px solid #80d6a3; outline-offset: 3px; border-radius: 6px; }
 .ie-door-member[hidden] { display: none; }
+
+/* A quiet Nearify signature beneath the primary Discover action. */
+.ie-nearify-tagline {
+  margin: .75rem 0 0;
+  color: #929b94;
+  font-size: .88rem;
+  line-height: 1.4;
+}
+
 .ie-login-module {
   margin-top: 1.25rem; padding: 0; border: 0; border-radius: 0; background: transparent;
 }
@@ -708,3 +717,34 @@ html.ie-door-nearify .ie-door-brand-nearify {
 @media (max-width: 520px) {
   .ie-login-title { font-size: clamp(34px, 10vw, 44px); }
 }
+
+
+/* A return path appears only when the visitor arrived through the Clubhouse. */
+.ie-clubhouse-return {
+  position: fixed;
+  z-index: 10050;
+  left: max(1rem, env(safe-area-inset-left));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: .65rem .95rem;
+  border: 1px solid rgba(128, 214, 163, .45);
+  border-radius: 999px;
+  background: rgba(10, 14, 39, .94);
+  color: #a8edc1;
+  font-size: .9rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, .35);
+}
+.ie-clubhouse-return:hover,
+.ie-clubhouse-return:focus-visible {
+  background: #17263a;
+  color: #fff;
+  outline: 2px solid #80d6a3;
+  outline-offset: 3px;
+}
+.ie-clubhouse-return[hidden] { display: none; }

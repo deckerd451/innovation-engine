@@ -161,7 +161,10 @@
   let authUnsub = null;
   let sessionValidation = null;
   let authGeneration = 0;
-
+  let portalRequest = 0;
+  let clearingPortalSession = false;
+  let portalSignedOut = false;
+  let profilePublished = false;
   // Signal to other modules that initial auth decision is done
   window.__authReady = false;
 
@@ -272,7 +275,9 @@
 
     document.body.style.overflow = "auto";
 
+    const current = profileGuard();
     setTimeout(() => {
+      if (!current()) return;
       window.dispatchEvent(new CustomEvent("app-ready", { detail: { user } }));
     }, 50);
 
@@ -357,7 +362,11 @@
     // project-site prefix (e.g. /innovation-engine/) so OAuth returns to the
     // correct URL on both desktop and mobile Safari.
     const base = window.location.pathname.replace(/\/index\.html$/, '/').replace(/\/+$/, '');
-    const redirectTo = window.location.origin + base + '/index.html';
+    const redirectUrl = new URL(window.location.origin + base + '/index.html');
+    try {
+      if (sessionStorage.getItem('ie-origin-return') === 'clubhouse') redirectUrl.searchParams.set('ch_origin', 'clubhouse');
+    } catch (_) { /* return affordance is optional when storage is unavailable */ }
+    const redirectTo = redirectUrl.toString();
 
     const { error } = await window.supabase.auth.signInWithOAuth({
       provider,
@@ -384,6 +393,9 @@
     }
 
     if (window.__CH_PORTAL_AUTH_HANDOFF__ && window.parent !== window) {
+      revokePortalSession();
+      resetAuthenticatedState();
+      showLoginUI();
       window.parent.postMessage({
         channel: PORTAL_AUTH_CHANNEL,
         type: "SIGN_OUT_REQUEST",
@@ -449,6 +461,7 @@
   //   {}          nothing to claim
   //   { failed }  the claim failed
   function claimOlderProfile() {
+    const current = profileGuard();
     if (claimPromise) return claimPromise;
     claimPromise = (async () => {
       try {
@@ -456,6 +469,7 @@
         const { data: claimedId, error: claimError } = await window.supabase.rpc(
           "claim_community_profile_by_email"
         );
+        if (!current()) return {};
         if (claimError) {
           const message = String(claimError.message || "");
           // "already linked" is expected for returning users — not a real error
@@ -482,14 +496,25 @@
   }
 
   function notifyLinked() {
+    const current = profileGuard();
     setTimeout(() => {
+      if (!current()) return;
       if (typeof window.showNotification === "function") {
         window.showNotification("Welcome back! Your existing profile has been linked to your account.", "success");
       }
     }, 1000);
   }
 
+  // A handoff can supersede any awaited query or queued callback, even
+  // when the member signs back in with the same id.
+  function profileGuard() {
+    if (!window.__CH_PORTAL_AUTH_HANDOFF__) return () => true;
+    const generation = authGeneration;
+    return () => generation === authGeneration && !window.__CH_PORTAL_AUTH_PENDING__;
+  }
+
   async function fetchUserProfile(user) {
+    const current = profileGuard();
     const uid = user.id;
     const emailNorm = user.email ? user.email.toLowerCase().trim() : null;
 
@@ -509,6 +534,7 @@
       "Database query timeout"
     );
 
+    if (!current()) return null;
     if (uidError) {
       err("❌ [PROFILE-LINK] Database error fetching profile by user_id:", uidError);
       throw uidError;
@@ -541,6 +567,7 @@
       // dashboard retries the load (profile-new "error").
       throw new Error("Profile claim failed");
     }
+    if (!current()) return null;
     if (!claim.id) {
       log("🔍 [PROFILE-LINK] No unclaimed profile found for this email");
       return null;
@@ -552,6 +579,7 @@
       15000,
       "Database query timeout"
     );
+    if (!current()) return null;
     if (claimedError) {
       err("❌ [PROFILE-LINK] Error loading the claimed profile:", claimedError);
       throw claimedError;
@@ -569,6 +597,8 @@
 
   async function loadUserProfileOnce(user) {
     if (!window.supabase || !user?.id) return null;
+    const current = profileGuard();
+    if (!current()) return null;
     if (profileLoadPromise) return profileLoadPromise;
 
     const load = (async () => {
@@ -579,6 +609,7 @@
         // ============================================================
         // STEP 3: Create new profile if no match found
         // ============================================================
+        if (!current()) return null;
         if (!profile) {
           log(
             "🆕 [PROFILE-LINK] created-new: No existing profile found, creating new profile for uid:",
@@ -601,9 +632,10 @@
             .select(OWN_COLUMNS())
             .single();
 
+          if (!current()) return null;
           if (insertError) {
             err("❌ [PROFILE-LINK] Failed to create new profile:", insertError);
-            setTimeout(() => emitProfileNew(user, "create-failed"), 10);
+            setTimeout(() => current() && emitProfileNew(user, "create-failed"), 10);
             return null;
           }
 
@@ -615,6 +647,7 @@
         // This is deliberately best-effort; the policy still fails closed.
         if (window.refreshProfilePhotoUrl) {
           await window.refreshProfilePhotoUrl(profile);
+          if (!current()) return null;
         }
 
         // ============================================================
@@ -632,11 +665,15 @@
 
         log("📋 [PROFILE-LINK] Profile resolution complete:", profile.id);
         window.currentUserProfile = profile;
-        setTimeout(() => emitProfileLoaded(user, profile), 10);
+        setTimeout(() => {
+          if (!current()) return;
+          if (window.__CH_PORTAL_AUTH_HANDOFF__) profilePublished = true;
+          emitProfileLoaded(user, profile);
+        }, 10);
         return profile;
       } catch (e) {
         err("❌ [PROFILE-LINK] Exception loading profile:", e);
-        setTimeout(() => emitProfileNew(user, "error"), 10);
+        setTimeout(() => current() && emitProfileNew(user, "error"), 10);
         return null;
       } finally {
         hideProfileLoading();
@@ -672,6 +709,7 @@
   // Boot logic (dedupe auth events + ensure synapse loads)
   // -----------------------------
   function resetAuthenticatedState() {
+    profilePublished = false;
     authGeneration++;
     sessionValidation = null;
     bootUserId = null;
@@ -696,8 +734,10 @@
       try {
         await withTimeout((async () => {
           let result = await window.supabase.auth.getUser();
+          if (generation !== authGeneration) return;
           if (result.error?.status === 401 || /jwt expired/i.test(result.error?.message || "")) {
             const refreshed = await window.supabase.auth.refreshSession();
+            if (generation !== authGeneration) return;
             if (refreshed.error) throw refreshed.error;
             if (!refreshed.data?.session) throw new Error("Session expired");
             result = await window.supabase.auth.getUser();
@@ -705,6 +745,9 @@
           if (result.error) throw result.error;
           if (!result.data?.user) throw new Error("No authenticated user");
           if (generation !== authGeneration) return;
+          if (BUILDSPACE_EMBEDDED_IN_PORTAL && result.data.user.id !== session.user.id) {
+            throw new Error("Portal account changed during validation");
+          }
           await bootstrapForUser(result.data.user, sourceEvent);
         })(), 10000, "Session validation timeout");
       } catch (e) {
@@ -737,9 +780,11 @@
     cleanOAuthUrlSoon();
 
     // Set global user and emit authenticated-user event for other modules
+    const current = profileGuard();
     window.currentAuthUser = user;
     window.dispatchEvent(new CustomEvent("authenticated-user", { detail: { user } }));
 
+    if (!current()) return;
     showAppUI(user);
 
     // ============================================================
@@ -749,11 +794,12 @@
     claimOlderProfile();
 
     setTimeout(async () => {
+      if (!current()) return;
       try {
         await withTimeout(loadUserProfileOnce(user), 10000, "Profile load timeout");
       } catch (e) {
         err("❌ Profile loading failed:", e);
-        setTimeout(() => emitProfileNew(user, "timeout"), 10);
+        setTimeout(() => current() && emitProfileNew(user, "timeout"), 10);
       } finally {
         setTimeout(() => {
           // Unified network handles visualization init via profile-loaded event
@@ -809,6 +855,8 @@
       }
 
       if ((event === "INITIAL_SESSION" || event === "SIGNED_IN") && session?.user) {
+        // Stored sessions and cross-tab events never authorize an embedded bootstrap.
+        if (BUILDSPACE_EMBEDDED_IN_PORTAL) return;
         log("🛡️ [AUTH-GUARD] SIGNED_IN guard activated — authenticated bootstrap starting for:", session.user.email);
         cancelSessionTimer();
         const generation = authGeneration;
@@ -819,6 +867,9 @@
       }
 
       if (event === "SIGNED_OUT") {
+        if (BUILDSPACE_EMBEDDED_IN_PORTAL && !clearingPortalSession) {
+          revokePortalSession();
+        }
         cancelSessionTimer();
         log("🟡 User signed out");
         resetAuthenticatedState();
@@ -836,6 +887,24 @@
     log("✅ onAuthStateChange listener attached");
   }
 
+  function revokePortalSession() {
+    portalRequest++;
+    portalSignedOut = true;
+    window.__CH_PORTAL_AUTH_PENDING__ = true;
+  }
+
+  async function clearPortalStorage() {
+    // Our own local SIGNED_OUT must not cancel a more recent queued SESSION.
+    clearingPortalSession = true;
+    try {
+      await window.supabase.auth.signOut({ scope: "local" });
+    } catch (_) {
+      // The revoked interface stays closed even if local cleanup fails.
+    } finally {
+      clearingPortalSession = false;
+    }
+  }
+
   function installPortalAuthBridge() {
     if (!window.__CH_PORTAL_AUTH_HANDOFF__ || !window.supabase || window.__CH_PORTAL_AUTH_NONCE__) return;
 
@@ -844,34 +913,69 @@
     const nonce = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
     window.__CH_PORTAL_AUTH_NONCE__ = nonce;
 
-    window.addEventListener("message", async (event) => {
+    // Serialize writes to Supabase storage. A newer message invalidates even
+    // a validation already in progress before its own write can begin.
+    let writes = Promise.resolve();
+    window.addEventListener("message", (event) => {
       if (event.origin !== PORTAL_AUTH_ORIGIN || event.source !== window.parent) return;
       const message = event.data;
       if (!message || message.channel !== PORTAL_AUTH_CHANNEL || message.nonce !== nonce) return;
-      window.__CH_PORTAL_AUTH_PENDING__ = false;
-
-      if (message.type === "SESSION") {
-        const tokens = message.tokens;
-        if (!tokens || typeof tokens.access_token !== "string" || typeof tokens.refresh_token !== "string") return;
-        try {
-          const { error } = await window.supabase.auth.setSession(tokens);
-          if (error) throw error;
-          // The CharlestonHacks portal owns refresh. It sends a new session after
-          // its Supabase client refreshes, avoiding competing refresh-token rotation.
-          await window.supabase.auth.stopAutoRefresh();
-        } catch (error) {
-          err("Innovation Engine member session could not be restored:", error);
+      if (message.type !== "SESSION" && message.type !== "AUTH_REQUIRED") return;
+      const request = ++portalRequest;
+      portalSignedOut = false;
+      window.__CH_PORTAL_AUTH_PENDING__ = true;
+      authGeneration++;
+      sessionValidation = null;
+      if (bootUserId) {
+        mainHeader?.classList.add("hidden");
+        mainContent?.classList.add("hidden");
+        // Only a fully published profile can survive a same-member refresh.
+        if (!profilePublished || message.type === "AUTH_REQUIRED") resetAuthenticatedState();
+      }
+      writes = writes.then(async () => {
+        if (request !== portalRequest) return;
+        if (message.type === "SESSION") {
+          try {
+            const tokens = message.tokens;
+            if (typeof tokens?.access_token !== "string" || !tokens.access_token ||
+                typeof tokens.refresh_token !== "string" || !tokens.refresh_token) {
+              throw new Error("Missing portal tokens");
+            }
+            const { data, error } = await window.supabase.auth.setSession(tokens);
+            if (request !== portalRequest) {
+              // A late write can recreate storage after sign-out. Clean it
+              // before allowing another queued session to write.
+              if (portalSignedOut) await clearPortalStorage();
+              return;
+            }
+            if (error || !data?.session?.user?.id) throw error || new Error("Missing portal session");
+            await window.supabase.auth.stopAutoRefresh();
+            if (request !== portalRequest) return;
+            const session = data.session;
+            if (bootUserId && bootUserId !== session.user.id) resetAuthenticatedState();
+            window.__CH_PORTAL_AUTH_PENDING__ = false;
+            cancelSessionTimer();
+            if (bootUserId === session.user.id) {
+              mainHeader?.classList.remove("hidden");
+              mainContent?.classList.remove("hidden");
+              return;
+            }
+            log("🛡️ Portal bootstrap starting for:", session.user.email);
+            void bootstrapForSession(session, "SIGNED_IN");
+            return;
+          } catch (error) {
+            if (request !== portalRequest) return;
+            err("Innovation Engine member session could not be restored:", error);
+          }
+        }
+        resetAuthenticatedState();
+        showLoginUI();
+        await clearPortalStorage();
+        if (request !== portalRequest) return;
+        if (message.type === "SESSION") {
           showAuthError("Your member session could not be restored. Return to the portal and sign in again.");
         }
-        return;
-      }
-
-      if (message.type === "AUTH_REQUIRED") {
-        try {
-          await window.supabase.auth.signOut({ scope: "local" });
-        } catch (_) {}
-        showLoginUI();
-      }
+      });
     });
 
     window.parent.postMessage({
@@ -928,6 +1032,7 @@
       // Subscribe to auth changes for future events
       attachAuthSubscriptionOnce();
       installPortalAuthBridge();
+      if (BUILDSPACE_EMBEDDED_IN_PORTAL) return;
 
       // Give Supabase a moment to finish any internal initialization
       await sleep(100);

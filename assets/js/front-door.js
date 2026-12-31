@@ -109,6 +109,22 @@
   // remembered only once a member has been signed in a moment with no
   // Nearify branding, never while signing out (the branding is removed then,
   // which says nothing about who the member was).
+  // The return link is shown only for a validated Clubhouse-origin session.
+  // It lives outside the login panel, so it remains available after sign-in.
+  function setupOriginReturn() {
+    const link = document.getElementById('ie-clubhouse-return');
+    if (!link) return;
+    let fromClubhouse = false;
+    try { fromClubhouse = sessionStorage.getItem('ie-origin-return') === 'clubhouse'; } catch (_) {}
+    link.hidden = !fromClubhouse;
+    if (fromClubhouse && !link.dataset.bound) {
+      link.dataset.bound = '1';
+      link.addEventListener('click', () => {
+        try { sessionStorage.removeItem('ie-origin-return'); } catch (_) {}
+      });
+    }
+  }
+
   const BRAND_KEY = 'ie-front-door-brand';
   const nearifyShown = () => document.documentElement.classList.contains('xp-nearify-branding');
   function remember(value) {
@@ -134,7 +150,7 @@
   root.addEventListener('profile-loaded', () => { signingOut = false; rememberBrand(); open(); });
   root.addEventListener('user-logged-out', () => { signingOut = true; signedInSince = 0; forget(); clearDoor(); });
   // A member may already be signed in by the time this script runs.
-  const start = () => { bind(); rememberBrand(); open(); };
+  const start = () => { setupOriginReturn(); bind(); rememberBrand(); open(); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   root.FrontDoor = { open, pending, showSignIn };
 })(typeof window !== 'undefined' ? window : globalThis);
