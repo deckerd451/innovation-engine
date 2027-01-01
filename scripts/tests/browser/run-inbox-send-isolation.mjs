@@ -43,6 +43,15 @@ try {
       sb.from = table => {
         const q = orig(table);
         if (table === 'messages') {
+          const limit = q.limit.bind(q);
+          q.limit = count => {
+            limit(count);
+            if (count === 51 && window.__failNextRefresh) {
+              window.__failNextRefresh = false;
+              q.then = resolve => resolve({ data: null, error: { message: 'Synthetic failed refresh' } });
+            }
+            return q;
+          };
           const or = q.or.bind(q);
           q.or = expression => {
             or(expression);
@@ -182,6 +191,31 @@ try {
     assert.deepEqual(await h.evaluate('window.MessagingModule.getState().messages.map(m => m.id)'), Array.from({ length: 120 }, (_, i) => 'audit-a-' + String(i).padStart(3, '0')));
     assert.equal(await h.evaluate(`Boolean(document.querySelector("${earlier}"))`), false);
     console.log('PASS', layout, 'history repeat clicks, cross-chat isolation, stale lock, failure retry, scroll and complete pages');
+    // The insert succeeds but the immediate refresh fails. Existing history
+    // must remain usable without selecting the conversation again.
+    await select('audit-a');
+    assert.equal(await historyCount(), 50);
+    await write('sent before refresh failed');
+    await send();
+    await h.wait('window.__heldSends.length === 1', 'insert pending before failed refresh');
+    await h.evaluate('window.__failNextRefresh = true; true');
+    await complete();
+    assert.equal(await h.evaluate('window.__failNextRefresh'), false, 'refresh failure was injected');
+    assert.deepEqual(await rows('sent before refresh failed'), ['audit-a'], 'send succeeded once');
+    assert.equal(await read(), '');
+    assert.equal(await historyCount(), 50);
+    assert.equal(await disabled(), false, layout + ': history enabled after failed refresh');
+    await historyClick();
+    await h.wait('window.__heldHistory.length === 1', 'history still fetches after send refresh failure');
+    await releaseHistory();
+    await h.wait('window.MessagingModule.getState().messages.length === 100', 'older page after failed refresh');
+    assert.equal(await onlyChat('audit-a'), true);
+    await historyClick();
+    await h.wait('window.__heldHistory.length === 1', 'last page after failed refresh');
+    await releaseHistory();
+    await h.wait('window.MessagingModule.getState().messages.length === 120', 'complete retained history after failure');
+    assert.deepEqual(await h.evaluate('window.MessagingModule.getState().messages.map(m => m.id)'), Array.from({ length: 120 }, (_, i) => 'audit-a-' + String(i).padStart(3, '0')));
+    console.log('PASS', layout, 'failed send refresh restores usable history without reselecting');
   }
 } catch (error) {
   // Retain the original error and any uncaught browser exceptions from the

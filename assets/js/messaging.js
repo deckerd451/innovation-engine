@@ -73,6 +73,7 @@ const MessagingModule = (function () {
   let messageLoadRevision = 0;
   let historyReadyRevision = -1;
   let historyCursor = null;
+  let historyOwner = null; // The member and conversation of the committed page.
   let pendingHistory = null;
 
   function historyLoading() {
@@ -239,6 +240,7 @@ const MessagingModule = (function () {
     messageLoadRevision += 1;
     historyReadyRevision = -1;
     historyCursor = null;
+    historyOwner = null;
     pendingHistory = null;
 
     const container = document.getElementById("messages-container");
@@ -622,61 +624,86 @@ const MessagingModule = (function () {
     requireReady();
 
     const gen = generation;
+    const memberId = state.currentUser.communityId;
+    // A failed refresh may reuse only the last committed page of this visit
+    // and member, never a cursor from the previous conversation.
+    const ownsHistory = () => historyOwner?.conversationId === conversationId &&
+      historyOwner?.memberId === memberId;
+    if (!ownsHistory()) {
+      historyOwner = null;
+      historyCursor = null;
+      historyReadyRevision = -1;
+      state.hasMoreMessages = false;
+    }
     const revision = ++messageLoadRevision;
     pendingHistory = null; // A fresh page supersedes every older-page request.
     refreshHistoryButton();
-    const current = () => gen === generation && revision === messageLoadRevision && state.activeConversation?.id === conversationId;
+    const current = () => gen === generation && revision === messageLoadRevision &&
+      state.currentUser?.communityId === memberId && state.activeConversation?.id === conversationId;
 
-    // One lookahead row tells us whether the history continues.
-    const { data, error } = await messagePage(conversationId);
+    try {
+      // One lookahead row tells us whether the history continues.
+      const { data, error } = await messagePage(conversationId);
 
-    if (!current()) return false;
-    if (error) {
-      console.error("Error loading messages:", error);
-      return;
-    }
-
-    const page = unpackMessagePage(data);
-    const msgs = page.messages; // back to chronological order
-    // sender_id is community.id.
-    const senderCommunityIds = [...new Set(msgs.map((m) => m.sender_id).filter(Boolean))];
-
-    let senderMap = {};
-    if (senderCommunityIds.length > 0) {
-      const { data: senders } = await window.supabase
-        .from("community")
-        .select("id, name, image_url, user_id, photo_visible, photo_consent_at")
-        .in("id", senderCommunityIds);
-
-      (senders || []).forEach((s) => {
-        senderMap[s.id] = { id: s.id, name: s.name, image_url: window.profilePhotoUrl?.(s) };
-      });
-    }
-
-    if (!current()) return false;
-    state.hasMoreMessages = page.hasMore;
-    historyCursor = page.cursor;
-    historyReadyRevision = revision;
-    state.messages = msgs.map((msg) => ({
-      ...msg,
-      sender: senderMap[msg.sender_id] || null
-    }));
-
-    console.log(`[Messages] loaded ${state.messages.length} messages`);
-
-    if (isViewing()) {
-      await markMessagesAsRead(conversationId);
       if (!current()) return false;
-      state.messages = state.messages.map((m) => (m.sender_id !== state.currentUser.communityId ? { ...m, read: true } : m));
+      if (error) {
+        console.error("Error loading messages:", error);
+        return;
+      }
+
+      const page = unpackMessagePage(data);
+      const msgs = page.messages; // back to chronological order
+      // sender_id is community.id.
+      const senderCommunityIds = [...new Set(msgs.map((m) => m.sender_id).filter(Boolean))];
+
+      let senderMap = {};
+      if (senderCommunityIds.length > 0) {
+        const { data: senders } = await window.supabase
+          .from("community")
+          .select("id, name, image_url, user_id, photo_visible, photo_consent_at")
+          .in("id", senderCommunityIds);
+
+        (senders || []).forEach((s) => {
+          senderMap[s.id] = { id: s.id, name: s.name, image_url: window.profilePhotoUrl?.(s) };
+        });
+      }
+
+      if (!current()) return false;
+      state.hasMoreMessages = page.hasMore;
+      historyCursor = page.cursor;
+      historyOwner = { conversationId, memberId };
+      historyReadyRevision = revision;
+      state.messages = msgs.map((msg) => ({
+        ...msg,
+        sender: senderMap[msg.sender_id] || null
+      }));
+
+      console.log(`[Messages] loaded ${state.messages.length} messages`);
+
+      if (isViewing()) {
+        await markMessagesAsRead(conversationId);
+        if (!current()) return false;
+        state.messages = state.messages.map((m) => (m.sender_id !== state.currentUser.communityId ? { ...m, read: true } : m));
+      }
+      return current();
+    } finally {
+      if (current()) {
+        // No new page was committed if the refresh failed. Transfer readiness
+        // to this revision only when its retained page still belongs to us.
+        // Never revive the invalidated pending request or unlock a newer one.
+        if (historyReadyRevision !== revision && ownsHistory() && state.hasMoreMessages && historyCursor) {
+          historyReadyRevision = revision;
+        }
+        refreshHistoryButton();
+      }
     }
-    return current();
   }
 
   async function loadEarlierMessages() {
     const conversationId = state.activeConversation?.id;
     const memberId = state.currentUser?.communityId;
     if (!conversationId || !memberId || !state.hasMoreMessages || !historyCursor ||
-        historyLoading() || !boundComposer(conversationId)) return;
+        historyOwner?.conversationId !== conversationId || historyOwner?.memberId !== memberId || historyLoading() || !boundComposer(conversationId)) return;
 
     const gen = generation;
     const revision = messageLoadRevision;
@@ -893,6 +920,9 @@ const MessagingModule = (function () {
     if (state.activeConversation?.id !== conversation.id) {
       state.messages = [];
       state.hasMoreMessages = false;
+      historyOwner = null;
+      historyCursor = null;
+      historyReadyRevision = -1;
     }
     state.activeConversation = conversation;
     refreshSendButton(); // The previous composer is not yet bound to this chat.
