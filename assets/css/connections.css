@@ -860,3 +860,9 @@
 .inbox-requests .crp-item { background:transparent; border-radius:0; padding:.6rem 0; margin:0; }
 .inbox-requests .crp-item-actions { align-self:center; }
 @media (max-width:420px) { .inbox-requests .crp-item { grid-template-columns:auto 1fr; } .inbox-requests .crp-item-actions { grid-column:1 / -1; justify-content:flex-end; } }
+
+/* A list that couldn't be read: what happened, and Try again. */
+.crp-read-failed { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem .75rem; margin:0 0 .6rem; padding:.6rem .75rem; border:1px solid rgba(255,196,87,.55); border-radius:10px; color:#ffd58a; font-size:.9rem; }
+.crp-retry { min-height:44px; min-width:44px; padding:0 .9rem; border:1px solid currentColor; border-radius:999px; background:transparent; color:inherit; font:inherit; font-weight:600; cursor:pointer; }
+.crp-retry[aria-disabled="true"] { opacity:.7; cursor:default; }
+.crp-retry:focus-visible { outline:2px solid currentColor; outline-offset:3px; }

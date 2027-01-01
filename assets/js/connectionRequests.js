@@ -61,6 +61,144 @@ function collaborationCompletionMarkup(conn) {
   return '';
 }
 
+// --- Lists that survive a failed read ---------------------------------------
+// Received, Sent and Connected each remember what was last loaded, and for
+// whom. A failed read keeps that list on screen (or, with nothing loaded yet,
+// says so) and offers Try again; it is never shown as "No pending requests".
+// A read that finishes after a newer one, or after the account changed, is
+// dropped.
+const lastLoaded = new Map();      // list name -> { memberId, rows, extra }
+const latestRead = new WeakMap();  // container -> number of its newest read
+const answeredAt = new Map();      // connection id -> reads started before it was answered
+let reads = 0;
+
+const signedInMemberId = () => window.currentUserProfile?.id || null;
+
+function keptList(name) {
+  const kept = lastLoaded.get(name);
+  return kept && kept.memberId === signedInMemberId() ? kept : null;
+}
+
+// An answered request leaves the remembered list at once, so a failed
+// re-read (or one already under way) never brings it back.
+function forgetAnswered(name, id) {
+  answeredAt.set(String(id), reads);
+  const kept = lastLoaded.get(name);
+  if (kept) kept.rows = kept.rows.filter(row => String(row.id) !== String(id));
+}
+
+function showReadFailure(container, hasRows, what, retry) {
+  const note = document.createElement('div');
+  note.className = 'crp-read-failed';
+  note.setAttribute('role', 'alert');
+  const text = document.createElement('span');
+  text.textContent = hasRows
+    ? `Couldn't refresh your ${what}. Showing the last ones loaded.`
+    : `Couldn't load your ${what}.`;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'crp-retry';
+  button.textContent = 'Try again';
+  button.setAttribute('aria-label', `Try again to load your ${what}`);
+  button.addEventListener('click', async () => {
+    if (button.getAttribute('aria-disabled') === 'true') return;
+    button.setAttribute('aria-disabled', 'true');
+    button.textContent = 'Trying…';
+    const result = await retry();
+    // The button is gone: keep keyboard focus where the member was.
+    if (!result || (document.activeElement && document.activeElement !== document.body)) return;
+    (container.querySelector('.crp-retry') || container).focus();
+  });
+  note.append(text, button);
+  container.prepend(note);
+}
+
+// Resolves to { count, failed }, or null when the read was dropped.
+async function loadList({ name, container, what, empty, read, draw, retry }) {
+  const memberId = signedInMemberId();
+  const mine = ++reads;
+  latestRead.set(container, mine);
+  const dropped = () => {
+    if (latestRead.get(container) !== mine) return true;
+    if (signedInMemberId() === memberId) return false;
+    container.replaceChildren(); // the previous member's, never the new one's
+    container.removeAttribute('aria-busy');
+    return true;
+  };
+  const show = (list) => {
+    if (list.rows.length) draw(list);
+    else container.innerHTML = `<div class="crp-empty">${empty}</div>`;
+  };
+
+  container.tabIndex = -1;
+  container.setAttribute('aria-busy', 'true');
+  // Keep a list (or a failure's Try again) that is on screen while it is
+  // read again; only a first load shows the spinner.
+  const kept = keptList(name);
+  const onScreen = container.dataset.listMember === String(memberId)
+    && container.querySelector('.crp-item, .crp-read-failed');
+  if (!onScreen) {
+    if (kept?.rows.length) show(kept);
+    else container.innerHTML = '<div class="crp-loading"><i class="fas fa-spinner fa-spin"></i> Loading...</div>';
+  }
+  container.dataset.listMember = String(memberId);
+
+  try {
+    const loaded = await read();
+    if (dropped()) return null;
+    const rows = loaded.rows.filter(row => !(answeredAt.get(String(row.id)) >= mine));
+    const list = { memberId, rows, extra: loaded.extra };
+    lastLoaded.set(name, list);
+    show(list);
+    container.removeAttribute('aria-busy');
+    return { count: rows.length, failed: false };
+  } catch (err) {
+    if (dropped()) return null;
+    console.error(`Error loading ${what}:`, err);
+    const list = keptList(name);
+    if (list?.rows.length) show(list);
+    else container.replaceChildren();
+    showReadFailure(container, !!list?.rows.length, what, retry);
+    container.removeAttribute('aria-busy');
+    return { count: list?.rows.length || 0, failed: true };
+  }
+}
+
+// Pending requests with their notes. A note that can't be read only leaves
+// the note out; the request is still shown.
+async function withNotes(readRequests) {
+  const rows = await readRequests();
+  let notes = new Map();
+  try { notes = await window.ConnectionNotes?.notesFor(rows.map(r => r.id)) ?? notes; } catch (err) {
+    console.warn('Connection notes are unavailable:', err);
+  }
+  return { rows, extra: notes };
+}
+
+// Signing out, or another account signing in, forgets the lists that aren't
+// this member's and clears them from the screen; reads under way are dropped.
+function clearListsExceptFor(memberId) {
+  lastLoaded.forEach((list, name) => { if (!memberId || list.memberId !== memberId) lastLoaded.delete(name); });
+  document.querySelectorAll('[data-list-member]').forEach(container => {
+    if (memberId && container.dataset.listMember === String(memberId)) return;
+    latestRead.set(container, ++reads);
+    container.replaceChildren();
+    container.removeAttribute('aria-busy');
+    delete container.dataset.listMember;
+  });
+}
+window.addEventListener('profile-loaded', () => {
+  clearListsExceptFor(signedInMemberId());
+  // Another account on the same page: count its requests, not the last one's.
+  if (supabase && countedFor !== signedInMemberId()) refreshPendingCount();
+});
+window.addEventListener('user-logged-out', () => {
+  clearListsExceptFor(null);
+  countedFor = null;
+  countRead += 1;
+  showPendingCount(0);
+});
+
 async function connectionWasAccepted(connectionId) {
   try {
     const { data } = await supabase.from('connections').select('status').eq('id', connectionId).maybeSingle();
@@ -94,27 +232,30 @@ function createNotificationBadge() {
 }
 
 // Update pending count badge
+let countedFor = null; // the member the badges count for
+let countRead = 0;
+
+function showPendingCount(count) {
+  [notificationBadge, ...document.querySelectorAll('.pending-count-badge')].forEach(badge => {
+    if (!badge) return;
+    badge.textContent = count;
+    badge.classList.toggle('hidden', count === 0);
+  });
+}
+
+// A failed read keeps the last count for the same member; it is not zero.
 export async function refreshPendingCount() {
+  const memberId = signedInMemberId();
+  const mine = ++countRead;
+  if (countedFor !== memberId) { countedFor = memberId; showPendingCount(0); }
   try {
-    const received = await getPendingRequestsReceived();
-    const count = received.length;
-    
-    if (notificationBadge) {
-      notificationBadge.textContent = count;
-      notificationBadge.classList.toggle('hidden', count === 0);
-    }
-    
-    // Also update any other badges
-    const badges = document.querySelectorAll('.pending-count-badge');
-    badges.forEach(badge => {
-      badge.textContent = count;
-      badge.classList.toggle('hidden', count === 0);
-    });
-    
+    const count = (await getPendingRequestsReceived()).length;
+    if (mine !== countRead || signedInMemberId() !== memberId) return 0;
+    showPendingCount(count);
     return count;
   } catch (err) {
     console.warn('Could not refresh pending count:', err);
-    return 0;
+    return keptList('received')?.rows.length || 0;
   }
 }
 
@@ -216,7 +357,7 @@ async function loadAllSections() {
 // on you and is announced in the list's own status line.
 async function loadReceivedRequests(target = null) {
   const container = target || document.getElementById('crp-received');
-  if (!container) return 0;
+  if (!container) return { count: 0, failed: false };
   const inline = !!target;
   const notify = inline
     ? (message) => { const line = container.closest('.inbox-requests')?.querySelector('.inbox-requests-status'); if (line) line.textContent = message; }
@@ -234,17 +375,7 @@ async function loadReceivedRequests(target = null) {
     await refreshPendingCount();
   };
 
-  container.innerHTML = '<div class="crp-loading"><i class="fas fa-spinner fa-spin"></i> Loading...</div>';
-  
-  try {
-    const requests = await getPendingRequestsReceived();
-    const notes = await (window.ConnectionNotes?.notesFor(requests.map(r => r.id)) ?? new Map());
-    
-    if (requests.length === 0) {
-      container.innerHTML = '<div class="crp-empty">No pending requests</div>';
-      return 0;
-    }
-    
+  const draw = ({ rows: requests, extra: notes }) => {
     container.innerHTML = requests.map(req => {
       const user = req.community || {};
       return `
@@ -278,6 +409,7 @@ async function loadReceivedRequests(target = null) {
           const result = await acceptConnectionRequest(btn.dataset.id);
           if (!result?.success) throw new Error(connectionActionErrorMessage(result, 'Failed to accept connection request.'));
           notify('Connection accepted!', 'success');
+          forgetAnswered('received', btn.dataset.id);
           await afterChange();
         } catch (err) {
           notify(err.message, 'error');
@@ -299,6 +431,7 @@ async function loadReceivedRequests(target = null) {
           const result = await declineConnectionRequest(btn.dataset.id);
           if (!result?.success) throw new Error(connectionActionErrorMessage(result, 'Failed to decline connection request.'));
           notify('Request declined.', 'info');
+          forgetAnswered('received', btn.dataset.id);
           await afterChange();
         } catch (err) {
           notify(err.message, 'error');
@@ -306,17 +439,21 @@ async function loadReceivedRequests(target = null) {
         }
       });
     });
-    
-    return requests.length;
-  } catch (err) {
-    console.error('Error loading received requests:', err);
-    container.innerHTML = '<div class="crp-error">Error loading requests</div>';
-    return 0;
-  }
+  };
+
+  return loadList({
+    name: 'received',
+    container,
+    what: 'connection requests',
+    empty: 'No pending requests',
+    read: () => withNotes(getPendingRequestsReceived),
+    draw,
+    retry: () => loadReceivedRequests(target)
+  });
 }
 
-// Inbox draws the same list in place (inbox-replies.js). Resolves to how
-// many requests are waiting.
+// Inbox draws the same list in place (inbox-replies.js). Resolves to
+// { count, failed }, or null when a newer read or another account replaced it.
 window.ConnectionRequestsInline = { render: (container) => loadReceivedRequests(container) };
 
 // Load sent requests
@@ -324,17 +461,7 @@ async function loadSentRequests() {
   const container = document.getElementById('crp-sent');
   if (!container) return;
   
-  container.innerHTML = '<div class="crp-loading"><i class="fas fa-spinner fa-spin"></i> Loading...</div>';
-  
-  try {
-    const requests = await getPendingRequestsSent();
-    const notes = await (window.ConnectionNotes?.notesFor(requests.map(r => r.id)) ?? new Map());
-    
-    if (requests.length === 0) {
-      container.innerHTML = '<div class="crp-empty">No pending requests</div>';
-      return;
-    }
-    
+  const draw = ({ rows: requests, extra: notes }) => {
     container.innerHTML = requests.map(req => {
       const user = req.community || {};
       return `
@@ -365,6 +492,7 @@ async function loadSentRequests() {
           const result = await cancelConnectionRequest(btn.dataset.id);
           if (!result?.success) throw new Error(connectionActionErrorMessage(result, 'Failed to cancel connection request.'));
           showPanelNotification('Request cancelled.', 'info');
+          forgetAnswered('sent', btn.dataset.id);
           await loadSentRequests();
         } catch (err) {
           showPanelNotification(err.message, 'error');
@@ -372,11 +500,17 @@ async function loadSentRequests() {
         }
       });
     });
-    
-  } catch (err) {
-    console.error('Error loading sent requests:', err);
-    container.innerHTML = '<div class="crp-error">Error loading requests</div>';
-  }
+  };
+
+  return loadList({
+    name: 'sent',
+    container,
+    what: 'sent requests',
+    empty: 'No pending requests',
+    read: () => withNotes(getPendingRequestsSent),
+    draw,
+    retry: () => loadSentRequests()
+  });
 }
 
 // Load connected users
@@ -384,16 +518,7 @@ async function loadConnectedUsers() {
   const container = document.getElementById('crp-connected');
   if (!container) return;
   
-  container.innerHTML = '<div class="crp-loading"><i class="fas fa-spinner fa-spin"></i> Loading...</div>';
-  
-  try {
-    const connections = await getAcceptedConnections();
-    
-    if (connections.length === 0) {
-      container.innerHTML = '<div class="crp-empty">No connections yet</div>';
-      return;
-    }
-    
+  const draw = ({ rows: connections }) => {
     container.innerHTML = connections.map(conn => {
       const user = conn.community || {};
       return `
@@ -453,6 +578,7 @@ async function loadConnectedUsers() {
           const result = await removeConnection(btn.dataset.id);
           if (!result?.success) throw new Error(connectionActionErrorMessage(result, 'Failed to remove connection.'));
           showPanelNotification('Connection removed.', 'info');
+          forgetAnswered('connected', btn.dataset.id);
           await loadConnectedUsers();
         } catch (err) {
           showPanelNotification(err.message, 'error');
@@ -460,11 +586,17 @@ async function loadConnectedUsers() {
         }
       });
     });
-    
-  } catch (err) {
-    console.error('Error loading connections:', err);
-    container.innerHTML = '<div class="crp-error">Error loading connections</div>';
-  }
+  };
+
+  return loadList({
+    name: 'connected',
+    container,
+    what: 'connections',
+    empty: 'No connections yet',
+    read: async () => ({ rows: await getAcceptedConnections() }),
+    draw,
+    retry: () => loadConnectedUsers()
+  });
 }
 
 // Helper functions

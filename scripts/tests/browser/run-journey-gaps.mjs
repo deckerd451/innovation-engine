@@ -3,7 +3,8 @@
 //   - Explore → Projects lists the community's active projects, the member's
 //     own first and marked "Yours", not only the member's own.
 //   - Inbox lists connection requests under Waiting on you, answered in
-//     place (See who goes there, no pop-up).
+//     place (See who goes there, no pop-up). A failed read never looks like
+//     an empty list: requests already loaded stay, and Try again is offered.
 //   - Explore on phones shows Suggested for you and New in the community
 //     above the tabs (desktop keeps its rail); the search says "Search the
 //     community".
@@ -164,6 +165,121 @@ try {
     // Sign back in, as the harness does, for the checks that follow.
     await h.evaluate(`window.dispatchEvent(new CustomEvent('profile-loaded', { detail: { user: { id: 'auth-me' }, profile: window.currentUserProfile } })); true`);
     await h.sleep(800);
+
+    // A connection-request read that fails, is slow, or belongs to another
+    // account. Eli's request waits again; reads can be failed or held.
+    await h.evaluate(`(() => {
+      const row = window.supabase.__db.connections.find(c => c.from_user_id === 'm-eli' && c.to_user_id === window.currentUserProfile.id);
+      row.status = 'pending';
+      const real = window.supabase.from;
+      const reads = window.__reads = { fail: null, hold: false, held: [], row, restore() { window.supabase.from = real; } };
+      window.supabase.from = function (table) {
+        const query = real.apply(this, arguments);
+        if (table !== 'connections' && table !== 'community') return query;
+        const then = query.then.bind(query);
+        let writes = false;
+        for (const name of ['update', 'insert', 'delete']) { const original = query[name]; if (original) query[name] = (...args) => { writes = true; return original(...args); }; }
+        query.then = (resolve, reject) => {
+          if (writes) return then(resolve, reject);
+          const fail = reads.fail === table;
+          const answer = () => fail ? Promise.resolve({ data: null, error: { message: 'Failed to fetch' } }).then(resolve, reject) : then(resolve, reject);
+          if (reads.hold && table === 'connections') return new Promise(done => reads.held.push(() => done(answer())));
+          return answer();
+        };
+        return query;
+      };
+      return true;
+    })()`);
+    const requests = async () => JSON.parse(await h.evaluate(`JSON.stringify((() => {
+      const s = document.querySelector('#messages-modal .inbox-requests'); const retry = s?.querySelector('.crp-retry'); const box = retry?.getBoundingClientRect();
+      return { shown: !!s && !s.hidden && s.getClientRects().length > 0, names: [...(s?.querySelectorAll('.crp-item-name') || [])].map(e => e.textContent), alert: s?.querySelector('[role="alert"]')?.textContent || '',
+        retry: retry ? { label: retry.getAttribute('aria-label'), width: box.width, height: box.height } : null, empty: /No pending requests/.test(s?.innerText || ''), fits: document.documentElement.scrollWidth <= innerWidth };
+    })())`));
+    const renderInbox = () => h.evaluate(`window.InboxReplies.render().then(() => true)`);
+    const clickRetry = async () => {
+      // The button that was pressed is replaced once the read has finished.
+      await h.evaluate(`(() => { const b = window.__pressed = document.querySelector('#messages-modal .crp-retry'); b.focus(); b.click(); return true; })()`);
+      await h.wait(`!window.__pressed.isConnected`, 'retry finished', 6000);
+      await h.sleep(100);
+    };
+
+    await h.evaluate(`window.AppNav.go('inbox'); window.__reads.fail = 'connections'; true`);
+    await h.sleep(800);
+    let seen = await requests();
+    check(seen.shown && !seen.empty && /Couldn't load your connection requests/.test(seen.alert) && seen.retry?.height >= 44 && seen.retry.width >= 44 && /connection requests/.test(seen.retry.label) && seen.fits,
+      `${layout}: when the first read fails, Inbox says so and offers Try again (not "no requests")`, JSON.stringify(seen));
+    await clickRetry();
+    seen = await requests();
+    check(seen.retry && await h.evaluate(`document.activeElement?.classList.contains('crp-retry')`), `${layout}: if Try again fails too, it is offered again and keeps keyboard focus`, JSON.stringify(seen));
+    await h.evaluate(`window.__reads.fail = null; true`);
+    await clickRetry();
+    seen = await requests();
+    check(/^Eli/.test(seen.names[0] || '') && !seen.alert, `${layout}: Try again loads the request and the message goes away`, JSON.stringify(seen));
+    check(await h.evaluate(`!!document.activeElement?.closest('.inbox-requests')`), `${layout}: keyboard focus stays in the requests after Try again`);
+    for (const table of ['connections', 'community']) {
+      await h.evaluate(`window.__reads.fail = '${table}'; true`);
+      await renderInbox();
+      seen = await requests();
+      check(seen.shown && seen.names.length === 1 && /^Eli/.test(seen.names[0]) && /Showing the last ones loaded/.test(seen.alert) && !!seen.retry,
+        `${layout}: a failed refresh (${table}) keeps the requests already loaded, with Try again`, JSON.stringify(seen));
+    }
+    // The Connections panel reads the same lists.
+    const panel = JSON.parse(await h.evaluate(`(async () => {
+      window.__reads.fail = 'connections';
+      await window.toggleConnectionsPanel();
+      const text = id => document.getElementById(id).textContent;
+      const out = { received: text('crp-received'), sent: text('crp-sent'), connected: text('crp-connected'), retries: document.querySelectorAll('#connection-requests-panel .crp-retry').length };
+      window.closeConnectionsPanel();
+      return JSON.stringify(out);
+    })()`));
+    check(/Eli/.test(panel.received) && /Couldn't load your sent requests/.test(panel.sent) && /Couldn't load your connections/.test(panel.connected) && panel.retries === 3 && !/No pending requests|No connections yet/.test(JSON.stringify(panel)),
+      `${layout}: the Connections panel doesn't show a failed read as an empty list either`, JSON.stringify(panel));
+    // An older read that fails after a newer one succeeded changes nothing.
+    await h.evaluate(`(async () => {
+      const r = window.__reads; r.fail = 'connections'; r.hold = true;
+      const older = window.InboxReplies.render(); await new Promise(done => setTimeout(done, 50));
+      const held = r.held.splice(0); r.fail = null; r.hold = false;
+      await window.InboxReplies.render(); held.forEach(go => go()); await older; return true;
+    })()`);
+    seen = await requests();
+    check(seen.shown && seen.names.length === 1 && !seen.alert, `${layout}: an older read that fails late doesn't replace a newer list`, JSON.stringify(seen));
+    // A read already under way when the account changes.
+    const other = JSON.parse(await h.evaluate(`(async () => {
+      const r = window.__reads; const mine = window.currentUserProfile; r.hold = true;
+      const list = document.querySelector('#messages-modal .inbox-requests-list');
+      list.replaceChildren();
+      const pending = window.ConnectionRequestsInline.render(list); await new Promise(done => setTimeout(done, 50));
+      window.currentUserProfile = { ...mine, id: 'm-ana' };
+      r.hold = false; r.held.splice(0).forEach(go => go());
+      const result = await pending; const late = list.textContent;
+      r.fail = 'connections'; await window.ConnectionRequestsInline.render(list); const failed = list.textContent;
+      window.currentUserProfile = mine; r.fail = null; await window.InboxReplies.render();
+      // The same with nothing being read: the new account's sign-in clears it.
+      window.currentUserProfile = { ...mine, id: 'm-ana' };
+      const before = list.textContent;
+      window.dispatchEvent(new CustomEvent('profile-loaded', { detail: { user: { id: 'auth-ana' }, profile: window.currentUserProfile } }));
+      const signedIn = list.textContent;
+      window.currentUserProfile = mine;
+      window.dispatchEvent(new CustomEvent('profile-loaded', { detail: { user: { id: 'auth-me' }, profile: mine } }));
+      await new Promise(done => setTimeout(done, 500));
+      await window.InboxReplies.render();
+      return JSON.stringify({ result, late, failed, before, signedIn });
+    })()`));
+    check(other.result === null && !/Eli/.test(other.late) && !/Eli/.test(other.failed) && /Couldn't load/.test(other.failed) && /Eli/.test(other.before) && !/Eli/.test(other.signedIn),
+      `${layout}: after the account changes, the previous member's requests never appear, even if the new read fails`, JSON.stringify(other));
+    // Answered, then the re-read fails: the answered request stays gone.
+    await h.evaluate(`(() => { window.__reads.hold = false; const b = document.querySelector('#messages-modal .inbox-requests .crp-decline');
+      const timer = setInterval(() => { if (window.__reads.row.status !== 'pending') { window.__reads.fail = 'connections'; clearInterval(timer); } }, 0); b.click(); return true; })()`);
+    await h.wait(`/Request declined/.test(document.querySelector('#messages-modal .inbox-requests-status')?.textContent || '')`, 'declined', 8000).catch(() => {});
+    await h.sleep(500);
+    await renderInbox();
+    seen = await requests();
+    check(seen.names.length === 0 && seen.shown && /Couldn't load/.test(seen.alert), `${layout}: an answered request isn't brought back by a failed re-read`, JSON.stringify(seen));
+    // Nothing waiting, read successfully: hidden, as before.
+    await h.evaluate(`window.__reads.fail = null; true`);
+    await renderInbox();
+    check(!(await requests()).shown, `${layout}: with nothing waiting, the section is hidden`);
+    await h.evaluate(`window.__reads.row.status = 'accepted'; window.__reads.restore(); true`);
 
     // Discover: where Your steps are.
     await h.evaluate(`window.AppNav.go('home'); true`);

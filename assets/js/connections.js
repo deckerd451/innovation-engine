@@ -86,8 +86,11 @@ function ensureSupabase() {
 }
 
 function ensureCurrentUserCommunityId() {
-  if (!currentUserCommunityId && typeof window !== "undefined" && window.currentUserProfile?.id) {
-    currentUserCommunityId = window.currentUserProfile.id;
+  // Follow the signed-in profile, so an id cached for a previous account is
+  // never used after the account changes.
+  const signedInId = typeof window !== "undefined" ? window.currentUserProfile?.id : null;
+  if (signedInId && signedInId !== currentUserCommunityId) {
+    currentUserCommunityId = signedInId;
     currentUserId = window.currentAuthUser?.id || currentUserId;
   }
   return currentUserCommunityId;
@@ -222,6 +225,13 @@ function uniq(arr) {
   return Array.from(new Set((arr || []).filter(Boolean)));
 }
 
+// A list that could not be read is not an empty list: the request lists below
+// reject, so the screen can say so and offer to try again.
+function listReadError(where, error) {
+  console.warn(`${where} error:`, error);
+  return new Error(error?.message || "The list could not be read");
+}
+
 async function getCommunityByIds(ids) {
   if (!ensureSupabase()) return new Map();
   const uniqueIds = uniq(ids);
@@ -233,8 +243,7 @@ async function getCommunityByIds(ids) {
     .in("id", uniqueIds);
 
   if (error) {
-    console.warn("getCommunityByIds error:", error);
-    return new Map();
+    throw listReadError("getCommunityByIds", error);
   }
 
   const map = new Map();
@@ -404,33 +413,33 @@ export async function canSeeEmail(targetCommunityId) {
 
 // ========================
 // REQUEST LISTS (for connectionRequests.js)
-// ALWAYS return rows with `.community`
+// ALWAYS return rows with `.community`; reject when the read fails
 // ========================
 export async function getAcceptedConnections() {
-  if (!ensureSupabase() || !ensureCurrentUserCommunityId()) return [];
+  const memberId = ensureCurrentUserCommunityId();
+  if (!ensureSupabase() || !memberId) return [];
 
   const { data, error } = await supabase
     .from("connections")
     .select("id, from_user_id, to_user_id, created_at, status, type, context_type, context_reason, context_prompt, context_outcome, context_status, context_schedule, context_completed_at, context_completed_by")
     .or(
-      `and(from_user_id.eq.${currentUserCommunityId},status.eq.accepted),and(to_user_id.eq.${currentUserCommunityId},status.eq.accepted)`
+      `and(from_user_id.eq.${memberId},status.eq.accepted),and(to_user_id.eq.${memberId},status.eq.accepted)`
     )
     .order("created_at", { ascending: false });
 
   if (error) {
-    console.warn("getAcceptedConnections error:", error);
-    return [];
+    throw listReadError("getAcceptedConnections", error);
   }
 
   const rows = data || [];
   const otherIds = rows.map((r) =>
-    r.from_user_id === currentUserCommunityId ? r.to_user_id : r.from_user_id
+    r.from_user_id === memberId ? r.to_user_id : r.from_user_id
   );
   const communityMap = await getCommunityByIds(otherIds);
 
   return attachCommunity(
     rows,
-    (r) => (r.from_user_id === currentUserCommunityId ? r.to_user_id : r.from_user_id),
+    (r) => (r.from_user_id === memberId ? r.to_user_id : r.from_user_id),
     communityMap
   );
 }
@@ -446,8 +455,7 @@ export async function getPendingRequestsReceived() {
     .order("created_at", { ascending: false });
 
   if (error) {
-    console.warn("getPendingRequestsReceived error:", error);
-    return [];
+    throw listReadError("getPendingRequestsReceived", error);
   }
 
   const rows = data || [];
@@ -468,8 +476,7 @@ export async function getPendingRequestsSent() {
     .order("created_at", { ascending: false });
 
   if (error) {
-    console.warn("getPendingRequestsSent error:", error);
-    return [];
+    throw listReadError("getPendingRequestsSent", error);
   }
 
   const rows = data || [];
