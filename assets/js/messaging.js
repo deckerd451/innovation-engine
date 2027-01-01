@@ -69,6 +69,20 @@ const MessagingModule = (function () {
   let initPromise = null;
   // Bumped by cleanup(): a load still running for the previous member stops.
   let generation = 0;
+  const pendingSends = new Map();
+  const draftRevisions = new Map();
+  let messageLoadRevision = 0;
+
+  function boundComposer(conversationId) {
+    const input = document.querySelector("#chat-panel .message-input");
+    return input?.dataset.conversationId === conversationId ? input : null;
+  }
+
+  function refreshSendButton() {
+    const button = document.querySelector("#chat-panel .send-button");
+    const id = state.activeConversation?.id;
+    if (button) button.disabled = !id || !boundComposer(id) || pendingSends.has(id);
+  }
 
   // Opening Inbox again shows Messages as it was left (drafts, the open
   // conversation, search, scroll): nothing is rebuilt. A different account
@@ -210,6 +224,9 @@ const MessagingModule = (function () {
     state.messageOffset = 0;
     state.conversationSearch = "";
     state.drafts = {};
+    pendingSends.clear();
+    draftRevisions.clear();
+    messageLoadRevision += 1;
 
     const container = document.getElementById("messages-container");
     if (container) container.innerHTML = "";
@@ -487,6 +504,8 @@ const MessagingModule = (function () {
     requireReady();
 
     const myCid = state.currentUser.communityId;
+    const gen = generation;
+    const current = () => gen === generation && state.currentUser?.communityId === myCid;
 
     const { data, error } = await window.supabase
       .from("conversations")
@@ -502,6 +521,7 @@ const MessagingModule = (function () {
       .or(`participant_1_id.eq.${myCid},participant_2_id.eq.${myCid}`)
       .order("last_message_at", { ascending: false });
 
+    if (!current()) return;
     if (error) {
       console.error("Error loading conversations:", error);
       return;
@@ -546,6 +566,7 @@ const MessagingModule = (function () {
         .neq("sender_id", state.currentUser.communityId)
         .eq("read", false);
 
+      if (!current()) return;
       const unreadMap = {};
       (unreadMsgs || []).forEach((m) => {
         unreadMap[m.conversation_id] = (unreadMap[m.conversation_id] || 0) + 1;
@@ -566,8 +587,9 @@ const MessagingModule = (function () {
   async function loadMessages(conversationId) {
     requireReady();
 
-    state.hasMoreMessages = false;
-    state.messageOffset = 0;
+    const gen = generation;
+    const revision = ++messageLoadRevision;
+    const current = () => gen === generation && revision === messageLoadRevision && state.activeConversation?.id === conversationId;
 
     // Load total count + last 50 messages
     const { data, error, count } = await window.supabase
@@ -577,15 +599,13 @@ const MessagingModule = (function () {
       .order("created_at", { ascending: false })
       .limit(MSG_PAGE_SIZE);
 
+    if (!current()) return false;
     if (error) {
       console.error("Error loading messages:", error);
       return;
     }
 
     const msgs = (data || []).reverse(); // back to chronological order
-    state.hasMoreMessages = (count || 0) > MSG_PAGE_SIZE;
-    state.messageOffset = MSG_PAGE_SIZE;
-
     // sender_id is community.id.
     const senderCommunityIds = [...new Set(msgs.map((m) => m.sender_id).filter(Boolean))];
 
@@ -601,6 +621,9 @@ const MessagingModule = (function () {
       });
     }
 
+    if (!current()) return false;
+    state.hasMoreMessages = (count || 0) > MSG_PAGE_SIZE;
+    state.messageOffset = MSG_PAGE_SIZE;
     state.messages = msgs.map((msg) => ({
       ...msg,
       sender: senderMap[msg.sender_id] || null
@@ -610,8 +633,10 @@ const MessagingModule = (function () {
 
     if (isViewing()) {
       await markMessagesAsRead(conversationId);
+      if (!current()) return false;
       state.messages = state.messages.map((m) => (m.sender_id !== state.currentUser.communityId ? { ...m, read: true } : m));
     }
+    return current();
   }
 
   async function loadEarlierMessages() {
@@ -701,11 +726,12 @@ const MessagingModule = (function () {
     // Match conversation badges: sender_id is a community ID, not auth.uid().
     // RLS restricts visible messages to this member's conversations.
     if (!state.currentUser?.communityId) return;
+    const gen = generation;
     const { count, error } = await window.supabase.from("messages")
       .select("id", { count: "exact", head: true })
       .neq("sender_id", state.currentUser.communityId)
       .eq("read", false);
-    if (!error && Number.isInteger(count)) {
+    if (gen === generation && !error && Number.isInteger(count)) {
       state.unreadCount = count;
       updateUnreadBadge();
     }
@@ -795,11 +821,20 @@ const MessagingModule = (function () {
   }
 
   async function selectConversation(conversation) {
+    const gen = generation;
+    if (state.activeConversation?.id !== conversation.id) {
+      state.messages = [];
+      state.hasMoreMessages = false;
+      state.messageOffset = 0;
+    }
     state.activeConversation = conversation;
+    refreshSendButton(); // The previous composer is not yet bound to this chat.
 
     await loadMessages(conversation.id);
+    if (gen !== generation || state.activeConversation?.id !== conversation.id) return;
     renderChatPanel();
     await updateUnreadCount();
+    if (gen !== generation || state.activeConversation?.id !== conversation.id) return;
 
     // Mobile: switch to chat view like WhatsApp
     setMobileView("chat");
@@ -807,72 +842,95 @@ const MessagingModule = (function () {
 
     // Scroll bottom
     setTimeout(() => {
+      if (gen !== generation || state.activeConversation?.id !== conversation.id) return;
       const area = document.querySelector(".messages-area");
       if (area) area.scrollTop = area.scrollHeight;
     }, 80);
   }
 
-  async function sendMessage(content) {
+  async function sendMessage(input) {
     requireReady();
-    if (!state.activeConversation || !content || !content.trim()) return;
+    const conversationId = state.activeConversation?.id;
+    const senderId = state.currentUser.communityId;
+    const raw = input?.value || "";
+    const messageText = raw.trim();
+    if (!conversationId || input?.dataset.conversationId !== conversationId || !messageText || pendingSends.has(conversationId)) return;
+
+    const gen = generation;
+    const currentMember = () => gen === generation && state.currentUser?.communityId === senderId;
+    const currentChat = () => currentMember() && state.activeConversation?.id === conversationId;
+    const revision = draftRevisions.get(conversationId) || 0;
+    const send = {};
+    pendingSends.set(conversationId, send);
+    state.drafts[conversationId] = raw;
+    refreshSendButton();
+    let inserted = false;
 
     try {
-      const messageText = content.trim();
-
-      // The deployed messaging authorization model stores community.id in
-      // sender_id and RLS maps that profile back to auth.uid().
       const { error } = await window.supabase
         .from("messages")
         .insert({
-          conversation_id: state.activeConversation.id,
-          sender_id: state.currentUser.communityId,
+          conversation_id: conversationId,
+          sender_id: senderId,
           content: messageText,
           read: false
         });
-
       if (error) throw error;
+      inserted = true;
+      if (!currentMember()) return;
 
-      window.Telemetry?.logEvent("message_sent", { entityType: "conversation", entityId: state.activeConversation.id });
+      // Clear only the submitted draft, never a later edit or another chat.
+      const composer = boundComposer(conversationId);
+      if ((draftRevisions.get(conversationId) || 0) === revision && state.drafts[conversationId] === raw) {
+        if (!composer || composer.value === raw) {
+          delete state.drafts[conversationId];
+          if (composer) composer.value = "";
+        }
+      }
 
-      // Clear input
-      const input = document.querySelector(".message-input");
-      if (input) input.value = "";
-      delete state.drafts[state.activeConversation.id];
-
-      // Reload and render
-      await loadMessages(state.activeConversation.id);
-      renderMessages();
-
-      // Update conversation preview (client-side bump)
-      await window.supabase
+      // Keep the existing preview update scoped to the originating chat.
+      // An insert may already have succeeded even if the refresh fails.
+      const { error: previewError } = await window.supabase
         .from("conversations")
         .update({
           last_message_at: new Date().toISOString(),
           last_message_preview: messageText.slice(0, 120)
         })
-        .eq("id", state.activeConversation.id);
+        .eq("id", conversationId);
+      if (!currentMember()) return;
+      if (previewError) console.warn("Message sent; preview update failed", previewError);
 
-      // Dispatch event for message badges
+      window.Telemetry?.logEvent("message_sent", { entityType: "conversation", entityId: conversationId });
+      if (currentChat()) {
+        const loaded = await loadMessages(conversationId);
+        if (loaded && currentChat() && boundComposer(conversationId)) {
+          renderMessages();
+          scrollToBottom();
+        }
+      }
+      if (!currentMember()) return;
       window.dispatchEvent(new CustomEvent('messages-updated'));
-
-      // Scroll to bottom
-      setTimeout(() => {
-        const area = document.querySelector(".messages-area");
-        if (area) area.scrollTop = area.scrollHeight;
-      }, 50);
 
       // XP hook (optional)
       if (window.DailyEngagement?.awardXP && window.DailyEngagement?.XP_REWARDS?.SEND_MESSAGE) {
         await window.DailyEngagement.awardXP(window.DailyEngagement.XP_REWARDS.SEND_MESSAGE, "Sent message");
       }
     } catch (error) {
+      if (!currentMember()) return;
       console.error("Error sending message:", error);
-      showToast(error?.message || "Failed to send message", "error");
+      // Do not imply that a successfully inserted message needs resending.
+      showToast(inserted ? "Message sent, but Inbox could not refresh." : (error?.message || "Failed to send message"), "error");
+    } finally {
+      if (pendingSends.get(conversationId) === send) {
+        pendingSends.delete(conversationId);
+        if (currentMember()) refreshSendButton();
+      }
     }
   }
 
   async function markMessagesAsRead(conversationId) {
     requireReady();
+    const gen = generation;
 
     // Mark as read: messages in convo NOT sent by me
     const { error } = await window.supabase
@@ -883,6 +941,7 @@ const MessagingModule = (function () {
       .eq("read", false);
 
     if (error) throw error;
+    if (gen !== generation) return;
     const conversation = state.conversations.find(c => c.id === conversationId);
     if (conversation) conversation.unreadCount = 0;
     renderConversationsList();
@@ -970,7 +1029,11 @@ const MessagingModule = (function () {
       return supabase.channel("messaging")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, async (payload) => {
         const newMessage = payload.new;
-        if (!newMessage) return;
+        const gen = generation;
+        const memberId = state.currentUser?.communityId;
+        const currentMember = () => gen === generation && state.currentUser?.communityId === memberId;
+        const currentChat = () => currentMember() && state.activeConversation?.id === newMessage.conversation_id;
+        if (!newMessage || !memberId) return;
 
         const isActive = state.activeConversation && newMessage.conversation_id === state.activeConversation.id;
 
@@ -988,30 +1051,39 @@ const MessagingModule = (function () {
             sender = null;
           }
 
-          // A message already shown (your own, reloaded after sending)
-          // is not added twice.
-          if (!state.messages.some((m) => m.id === newMessage.id)) {
-            state.messages.push({
-              ...newMessage,
-              sender: sender ? { id: sender.id, name: sender.name, image_url: window.profilePhotoUrl?.(sender) } : null
-            });
-            renderMessages();
-          }
-
-          const area = document.querySelector(".messages-area");
-          if (area) area.scrollTop = area.scrollHeight;
-
-          // Mark as read if it's not mine and Inbox is in view; otherwise
-          // it stays unread (and counted) until the member comes back.
-          if (newMessage.sender_id !== state.currentUser.communityId) {
-            if (isViewing()) {
-              await markMessagesAsRead(state.activeConversation.id);
-              const read = state.messages[state.messages.length - 1];
-              if (read?.id === newMessage.id) read.read = true;
-            } else {
-              const conv = state.conversations.find((c) => c.id === newMessage.conversation_id);
-              showIncomingToast(conv?.otherUser?.name || "Someone", newMessage.conversation_id);
+          if (!currentMember()) return;
+          // A sender lookup may finish after a different chat is selected.
+          // Never render this message or mark another conversation read.
+          if (currentChat()) {
+            // A message already shown (your own, reloaded after sending)
+            // is not added twice.
+            if (!state.messages.some((m) => m.id === newMessage.id)) {
+              state.messages.push({
+                ...newMessage,
+                sender: sender ? { id: sender.id, name: sender.name, image_url: window.profilePhotoUrl?.(sender) } : null
+              });
+              if (boundComposer(newMessage.conversation_id)) renderMessages();
             }
+
+            const area = boundComposer(newMessage.conversation_id) && document.querySelector(".messages-area");
+            if (area) area.scrollTop = area.scrollHeight;
+
+            // Mark as read if it's not mine and Inbox is in view; otherwise
+            // it stays unread (and counted) until the member comes back.
+            if (newMessage.sender_id !== state.currentUser.communityId) {
+              if (isViewing()) {
+                await markMessagesAsRead(newMessage.conversation_id);
+                if (!currentMember()) return;
+                const read = currentChat() && state.messages.find(m => m.id === newMessage.id);
+                if (read) read.read = true;
+              } else {
+                const conv = state.conversations.find((c) => c.id === newMessage.conversation_id);
+                showIncomingToast(conv?.otherUser?.name || "Someone", newMessage.conversation_id);
+              }
+            }
+          } else if (newMessage.sender_id !== memberId) {
+            const conv = state.conversations.find((c) => c.id === newMessage.conversation_id);
+            showIncomingToast(conv?.otherUser?.name || "Someone", newMessage.conversation_id);
           }
         } else if (newMessage.sender_id !== state.currentUser.communityId) {
           // Show incoming toast for messages in other conversations
@@ -1020,10 +1092,13 @@ const MessagingModule = (function () {
           showIncomingToast(senderName, newMessage.conversation_id);
         }
 
+        if (!currentMember()) return;
         await loadConversations();
+        if (!currentMember()) return;
         renderConversationsList();
         await updateUnreadCount();
-        
+        if (!currentMember()) return;
+
         // Dispatch event for message badges
         window.dispatchEvent(new CustomEvent('messages-updated'));
       })
@@ -1226,13 +1301,16 @@ const MessagingModule = (function () {
     const composer = panel.querySelector(".message-input");
     const conversationId = state.activeConversation.id;
     if (composer) {
+      composer.dataset.conversationId = conversationId;
       composer.value = state.drafts[conversationId] || "";
       composer.addEventListener("input", () => {
+        draftRevisions.set(conversationId, (draftRevisions.get(conversationId) || 0) + 1);
         if (composer.value) state.drafts[conversationId] = composer.value;
         else delete state.drafts[conversationId];
       });
     }
 
+    refreshSendButton();
     // Setup keyboard handling for mobile
     setupMobileKeyboardHandling();
 
@@ -1374,9 +1452,9 @@ const MessagingModule = (function () {
   // ============================================================
 
   function handleSendClick() {
-    const input = document.querySelector(".message-input");
+    const input = document.querySelector("#chat-panel .message-input");
     if (input && input.value.trim()) {
-      sendMessage(input.value);
+      return sendMessage(input);
     }
   }
 

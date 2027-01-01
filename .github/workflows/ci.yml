@@ -122,7 +122,7 @@ jobs:
             suites: run-responsive-parity
             sections: resize, scroll scenarios, close and Messages header
           - group: parity-messages
-            suites: run-responsive-parity
+            suites: run-responsive-parity run-inbox-send-isolation
             sections: conversations, Home refresh, Settings
           - group: parity-destinations
             suites: run-responsive-parity
