@@ -105,7 +105,9 @@ assert.match(base, /@media \(min-width: 1024px\) \{[\s\S]*?#profile-modal\.modal
 // Messages: kept while away; read only in view; discreet notices; cleared on sign-out.
 assert.match(messaging, /function isViewing\(\) \{\s*return !!document\.getElementById\("messages-modal"\)\?\.classList\.contains\("active"\) &&\s*document\.visibilityState !== "hidden";/);
 assert.match(messaging, /if \(isViewing\(\)\) \{\s*await markMessagesAsRead\(conversationId\);/);
-assert.match(messaging, /if \(isViewing\(\)\) \{\s*await markMessagesAsRead\(state\.activeConversation\.id\);/);
+// A realtime lookup can finish after a chat switch: guard the captured chat
+// and mark the message's conversation, not the mutable active conversation.
+assert.match(messaging, /if \(currentChat\(\)\) \{[\s\S]*?if \(isViewing\(\)\) \{\s*await markMessagesAsRead\(newMessage\.conversation_id\);/);
 assert.equal((messaging.match(/markMessagesAsRead\(/g) || []).length, 4, 'every read is guarded (definition, load, realtime, onShown)');
 assert.match(messaging, /function showIncomingToast\(senderName, convId\)/);
 assert.doesNotMatch(messaging.slice(messaging.indexOf('function showIncomingToast'), messaging.indexOf('// REALTIME')), /preview|content/, 'the notice never shows the message');
