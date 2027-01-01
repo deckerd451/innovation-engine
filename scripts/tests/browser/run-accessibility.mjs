@@ -46,7 +46,20 @@ try {
   await run(`window.__adminOpener=document.activeElement;window.currentUserProfile.user_role='Admin';window.openAdminPanel();true`);
   await wait('document.querySelector("#admin-panel")','admin');await wrap('#admin-panel');
   await run(`document.querySelector('#admin-panel [data-tab="manage"]').click();true`);await wait('document.querySelector(".admin-people-filters")','People');
-  await run(`document.querySelector('.admin-people-filters').open=true;true`);await scan('Admin People filters');
+  // Filters appear before their asynchronous member rows. Scan the loaded
+  // controls, not an empty table that could hide accessibility regressions.
+  await wait('document.querySelector(".person-row[data-person-id=m-ana]")&&document.querySelector(".person-card[data-person-id=m-ana]")','loaded synthetic People rows and cards');
+  check(await run(`(() => {
+    const rows=[...document.querySelectorAll('.person-row')];
+    return rows.length>0&&rows.every(row=>{
+      const name=row.querySelector('td:nth-child(2) span').textContent.trim()||'Unnamed';
+      const card=[...document.querySelectorAll('.person-card')].find(card=>card.dataset.personId===row.dataset.personId);
+      return row.querySelector('.person-checkbox').getAttribute('aria-label')==='Select '+name
+        &&row.querySelector('button[onclick="toggleRowMenu(this)"]').getAttribute('aria-label')==='Actions for '+name
+        &&card?.querySelector('.person-checkbox').getAttribute('aria-label')==='Select '+name;
+    });
+  })()`),'Admin People desktop and mobile controls name their member');
+  await run(`document.querySelector('.admin-people-filters').open=true;true`);await scan('Admin People filters with loaded rows');
   await run(`document.querySelector('#admin-panel [data-tab="privacy"]').click();true`);await sleep(200);await scan('Admin Privacy');
   // Existing non-removing dialogs opened from Admin must remain usable.
   await run(`window.openProjectsModal();true`);await sleep(300);
