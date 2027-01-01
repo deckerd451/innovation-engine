@@ -56,6 +56,7 @@ function fixture() {
   const type = text => { composer.value = text; module.getState().drafts[composer.dataset.conversationId] = text; };
   return { module, db, pending, events, toasts, choose, type, button, input: () => composer,
     hold: table => { heldTable = table; },
+    heldCount: () => reads.length,
     releaseReads() { heldTable = null; reads.splice(0).forEach(fn => fn()); },
     receive: message => realtimeCallback({ new: message }),
     async settle(fail = false) { pending.splice(0).forEach(p => fail ? p.fail() : p.complete()); for (let i = 0; i < 8; i++) await flush(); } };
@@ -133,6 +134,86 @@ async function run() {
     f.releaseReads(); await received;
     assert.equal(f.module.getState().messages.length, 1);
     assert.equal(f.module.getState().messages[0].conversation_id, 'B');
+  });
+  // Use the actual initial loader and then suspend the next database boundary.
+  const seed = async (f, n = 120) => {
+    f.db.__db.messages.push(...Array.from({ length: n }, (_, i) => ({
+      id: 'a-' + String(i).padStart(3, '0'), conversation_id: 'A', sender_id: 'me',
+      content: 'A history ' + i, created_at: new Date(1700000000000 + i * 1000).toISOString()
+    })), { id: 'b-1', conversation_id: 'B', sender_id: 'me', content: 'B only', created_at: new Date(1700001000000).toISOString() });
+    await f.module.__loadMessages('A');
+    assert.equal(f.module.getState().messages.length, Math.min(n, 50));
+    assert.equal(f.module.getState().hasMoreMessages, n > 50);
+  };
+  const ids = f => Array.from(f.module.getState().messages, m => m.id);
+  await test('older page completing after chat switch cannot contaminate new chat', async () => {
+    const f = fixture(); await seed(f);
+    f.hold('messages'); const earlier = f.module.loadEarlierMessages(); await flush();
+    f.choose('B'); f.releaseReads();
+    // The new chat is already loaded at the point the old response resumes.
+    f.module.__fixture({ messages: [{ id: 'b-1', conversation_id: 'B' }], hasMoreMessages: false });
+    await earlier;
+    assert.deepEqual(ids(f), ['b-1']);
+    assert.equal(f.module.getState().hasMoreMessages, false);
+  });
+  await test('repeat older-page clicks share one fetch and retain every page', async () => {
+    const f = fixture(); await seed(f);
+    f.hold('messages'); const a = f.module.loadEarlierMessages(), b = f.module.loadEarlierMessages(); await flush();
+    const requests = f.heldCount(); f.releaseReads(); await Promise.all([a,b]);
+    assert.equal(requests, 1);
+    assert.equal(ids(f).length, 100); assert.equal(new Set(ids(f)).size, 100);
+    await f.module.loadEarlierMessages();
+    assert.deepEqual(ids(f), Array.from({ length: 120 }, (_, i) => 'a-' + String(i).padStart(3, '0')));
+    assert.equal(f.module.getState().hasMoreMessages, false);
+  });
+  await test('old sender lookup cannot repopulate history after cleanup', async () => {
+    const f = fixture(); await seed(f);
+    f.hold('community'); const earlier = f.module.loadEarlierMessages(); await flush();
+    f.module.cleanup(); f.module.__fixture({ currentUser: { communityId: 'new' }, activeConversation: { id: 'B' }, messages: [{ id: 'b-1', conversation_id: 'B' }] });
+    f.choose('B'); f.releaseReads(); await earlier;
+    assert.deepEqual(ids(f), ['b-1']);
+  });
+  await test('initial refresh invalidates older page even when conversation ID is unchanged', async () => {
+    const f = fixture(); await seed(f);
+    f.hold('community'); const earlier = f.module.loadEarlierMessages(); await flush();
+    f.hold(null);
+    await f.module.__loadMessages('A'); // Refresh finishes before the old sender lookup.
+    f.releaseReads(); await earlier;
+    assert.equal(ids(f).length, 50);
+    await f.module.loadEarlierMessages();
+    assert.equal(ids(f).length, 100); assert.equal(new Set(ids(f)).size, 100);
+  });
+  await test('history boundary is stable when newer rows arrive or are deleted', async () => {
+    const f = fixture(); await seed(f);
+    f.db.__db.messages = f.db.__db.messages.filter(m => m.id !== 'a-119' && m.id !== 'a-118');
+    f.db.__db.messages.push({ id: 'a-new', conversation_id: 'A', sender_id: 'me', content: 'new', created_at: new Date(1700010000000).toISOString() });
+    await f.module.loadEarlierMessages();
+    assert.equal(ids(f).length, 100);
+    assert.deepEqual(ids(f).slice(0, 50), Array.from({ length: 50 }, (_, i) => 'a-' + String(i + 20).padStart(3, '0')));
+  });
+  await test('same timestamps and legacy null dates page exactly once', async () => {
+    const f = fixture();
+    const expected = Array.from({ length: 130 }, (_, i) => 'a-' + String(i).padStart(3, '0'));
+    f.db.__db.messages.push(...expected.map((id, i) => ({
+      id, conversation_id: 'A', sender_id: 'me', content: id,
+      created_at: i < 60 ? null : '2026-12-01T00:00:00.000Z'
+    })));
+    await f.module.__loadMessages('A');
+    await f.module.loadEarlierMessages();
+    await f.module.loadEarlierMessages();
+    assert.deepEqual(ids(f), expected);
+    assert.equal(f.module.getState().hasMoreMessages, false);
+  });
+  await test('returning to A does not revive an old visit or unlock a new history request', async () => {
+    const f = fixture(); await seed(f);
+    f.hold('community'); const old = f.module.loadEarlierMessages(); await flush();
+    f.hold(null); f.choose('B'); await f.module.__loadMessages('B');
+    f.choose('A'); await f.module.__loadMessages('A');
+    f.hold('messages'); const fresh = f.module.loadEarlierMessages(); await flush();
+    f.releaseReads(); await Promise.all([old,fresh]);
+    assert.equal(ids(f).length, 100);
+    assert.equal(new Set(ids(f)).size, 100);
+    await f.module.loadEarlierMessages(); assert.equal(ids(f).length, 120);
   });
   assert.equal(failures.length, 0, failures.join('; '));
 }
