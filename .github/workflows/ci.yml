@@ -124,6 +124,10 @@ jobs:
           - group: parity-messages
             suites: run-responsive-parity
             sections: conversations, Home refresh, Settings
+          # Keep the focused Inbox regressions independently visible instead
+          # of waiting for the long responsive suite to expose their result.
+          - group: inbox-send-isolation
+            suites: run-inbox-send-isolation
           - group: parity-destinations
             suites: run-responsive-parity
             sections: Inbox and You destinations, signed out
