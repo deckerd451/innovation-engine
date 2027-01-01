@@ -1,7 +1,8 @@
 // Inbox holds everything that needs a reply, in one place:
 //   - Connection requests: listed under Waiting on you and answered in place
 //     (Accept, Decline, with the sender's note), instead of a pop-up panel.
-//     Shown only when someone is waiting. Same list and handlers as the panel
+//     Shown only when someone is waiting, or when the list couldn't be read
+//     (it says so and offers Try again). Same list and handlers as the panel
 //     (connectionRequests.js), so escaping and collaboration invitations
 //     behave the same.
 //   - People you met at events: one row that opens the "People you met"
@@ -78,9 +79,11 @@
   async function renderRequests(slot) {
     const list = slot.querySelector('.inbox-requests-list');
     if (!window.ConnectionRequestsInline?.render) { slot.hidden = true; return 0; }
-    const count = await window.ConnectionRequestsInline.render(list);
-    slot.hidden = !count;
-    return count;
+    const result = await window.ConnectionRequestsInline.render(list);
+    if (!result) return 0; // dropped: a newer read decides what is shown
+    // A failed read stays visible, with its message and Try again.
+    slot.hidden = !result.count && !result.failed;
+    return result.count;
   }
 
   async function renderMet(slot) {

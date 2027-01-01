@@ -51,9 +51,9 @@ for (const { action, call } of handlers) {
 // \`afterChange\` re-renders (and refreshes the count) either way.
 assert.match(src, /const notify = inline\s*\n?\s*\? [\s\S]*?: showPanelNotification;/);
 assert.match(src, /const afterChange = async \(\) => \{[\s\S]*?await loadReceivedRequests\(target\);[\s\S]*?await loadAllSections\(\);[\s\S]*?await refreshPendingCount\(\);/);
-assert.match(src, /if \(!result\?\.success\) throw new Error\(connectionActionErrorMessage\(result, 'Failed to accept connection request\.'\)\);\s*\n\s*notify\('Connection accepted!', 'success'\);\s*\n\s*await afterChange\(\);\s*\n\s*\} catch \(err\) \{\s*\n\s*notify\(err\.message, 'error'\);\s*\n\s*await loadReceivedRequests\(target\);/,
+assert.match(src, /if \(!result\?\.success\) throw new Error\(connectionActionErrorMessage\(result, 'Failed to accept connection request\.'\)\);\s*\n\s*notify\('Connection accepted!', 'success'\);\s*\n\s*forgetAnswered\('received', btn\.dataset\.id\);\s*\n\s*await afterChange\(\);\s*\n\s*\} catch \(err\) \{\s*\n\s*notify\(err\.message, 'error'\);\s*\n\s*await loadReceivedRequests\(target\);/,
   'a failed accept must show an accurate error and restore the button via a re-render, not leave it stuck mid-spin');
-assert.match(src, /if \(!result\?\.success\) throw new Error\(connectionActionErrorMessage\(result, 'Failed to cancel connection request\.'\)\);\s*\n\s*showPanelNotification\('Request cancelled\.', 'info'\);\s*\n\s*await loadSentRequests\(\);\s*\n\s*\} catch \(err\) \{\s*\n\s*showPanelNotification\(err\.message, 'error'\);\s*\n\s*await loadSentRequests\(\);/,
+assert.match(src, /if \(!result\?\.success\) throw new Error\(connectionActionErrorMessage\(result, 'Failed to cancel connection request\.'\)\);\s*\n\s*showPanelNotification\('Request cancelled\.', 'info'\);\s*\n\s*forgetAnswered\('sent', btn\.dataset\.id\);\s*\n\s*await loadSentRequests\(\);\s*\n\s*\} catch \(err\) \{\s*\n\s*showPanelNotification\(err\.message, 'error'\);\s*\n\s*await loadSentRequests\(\);/,
   'a failed cancel must show an accurate error and restore the button via a re-render, not leave it stuck mid-spin');
 
 // --- connectionActionErrorMessage(): behavioral check of every result shape
@@ -77,4 +77,41 @@ assert.equal(sandbox.connectionActionErrorMessage({ success: false }, 'fallback'
 assert.equal(sandbox.connectionActionErrorMessage(undefined, 'fallback'), 'fallback',
   'a missing result must fall back cleanly rather than throwing on optional chaining');
 
-console.log('Connections panel result-check regression: all checks passed');
+// --- A failed read is not an empty list. connections.js's three request
+// lists used to log the error and answer [], so the panel and Inbox showed
+// "No pending requests" (or nothing at all) while someone was waiting.
+(async () => {
+  const connectionsSrc = fs.readFileSync(path.join(root, 'assets/js/connections.js'), 'utf8')
+    .replace(/^export default \{[\s\S]*?^\};?/m, '').replace(/^export /gm, '');
+  let failing = null;
+  let asked = [];
+  const rows = {
+    connections: [{ id: 'c1', from_user_id: 'eli', to_user_id: 'me', status: 'pending' }],
+    community: [{ id: 'eli', name: 'Eli' }, { id: 'me', name: 'Me' }],
+  };
+  const from = (table) => {
+    const query = { then: (resolve) => resolve(failing === table ? { data: null, error: { message: `${table} unavailable` } } : { data: rows[table], error: null }) };
+    ['select', 'eq', 'or', 'in', 'order'].forEach(name => { query[name] = (...args) => { asked.push(args.join(' ')); return query; }; });
+    return query;
+  };
+  const window = { addEventListener() {}, supabase: { from }, currentUserProfile: { id: 'me' } };
+  const context = vm.createContext({ window, console: { log() {}, warn() {}, error() {} } });
+  vm.runInContext(`${connectionsSrc}\nglobalThis.lists = { getPendingRequestsReceived, getPendingRequestsSent, getAcceptedConnections };`, context);
+
+  for (const [name, list] of Object.entries(context.lists)) {
+    failing = null;
+    assert.equal((await list()).length, 1, `${name}() still answers the rows`);
+    for (const table of ['connections', 'community']) {
+      failing = table;
+      await assert.rejects(list(), new RegExp(`${table} unavailable`), `${name}() must reject when ${table} can't be read, never answer an empty list`);
+    }
+  }
+  failing = null;
+  window.currentUserProfile = { id: 'someone-else' };
+  asked = [];
+  await context.lists.getPendingRequestsReceived();
+  assert.ok(asked.includes('to_user_id someone-else') && !asked.includes('to_user_id me'),
+    "after the account changes, the lists are read for the new member, not the previous one's cached id");
+
+  console.log('Connections panel result-check regression: all checks passed');
+})().catch(error => { console.error(error); process.exit(1); });
