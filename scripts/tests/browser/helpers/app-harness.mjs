@@ -8,7 +8,10 @@ import {fileURLToPath} from 'node:url';
 import {waitForChromeEndpoint} from './chrome-startup.mjs';
 // { presentation: false } pins the Experience Presentation off (the legacy
 // screens, which stay as its rollback); by default the page runs as shipped.
-export async function appHarness({ presentation } = {}) {
+// Messages needs the same production-like synthetic hostname as responsive
+// parity: the app's localhost-only realtime guard prevents Inbox initialization.
+// The server still binds loopback and Fetch still blocks all other origins.
+export async function appHarness({ presentation, messagingOrigin = false } = {}) {
   const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
   const root = process.env.A11Y_TEST_ROOT || here;
   // Reuse the established discovery fixture rather than inventing another data model.
@@ -31,9 +34,10 @@ export async function appHarness({ presentation } = {}) {
     res.setHeader('content-type',types[path.extname(file)]||'application/octet-stream');fs.createReadStream(file).pipe(res);
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const base=`http://127.0.0.1:${server.address().port}`;
+  const host=messagingOrigin?'buildspace.test':'127.0.0.1';
+  const base=`http://${host}:${server.address().port}`;
   const profile=fs.mkdtempSync(path.join(os.tmpdir(),'ie-a11y-chrome-'));
-  const chrome=spawn(process.env.CHROME_PATH||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'google-chrome'),['--headless=new','--remote-debugging-port=0',`--user-data-dir=${profile}`,'--no-first-run','--no-default-browser-check','--disable-gpu','--disable-dev-shm-usage','--no-sandbox','about:blank'],{stdio:['ignore','ignore','pipe']});
+  const chrome=spawn(process.env.CHROME_PATH||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'google-chrome'),['--headless=new','--remote-debugging-port=0',`--user-data-dir=${profile}`,'--no-first-run','--no-default-browser-check','--disable-gpu','--disable-dev-shm-usage','--no-sandbox',...(messagingOrigin?['--host-resolver-rules=MAP buildspace.test 127.0.0.1']:[]),'about:blank'],{stdio:['ignore','ignore','pipe']});
   let socket;
   const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   async function close(){socket?.close();chrome.kill();server.closeAllConnections();server.close();await sleep(200);fs.rmSync(profile,{recursive:true,force:true,maxRetries:5,retryDelay:100});}

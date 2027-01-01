@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { appHarness } from './helpers/app-harness.mjs';
 
-const h = await appHarness();
+const h = await appHarness({ messagingOrigin: true });
 const input = '#chat-panel .message-input';
 const button = '#chat-panel .send-button';
 const write = value => h.evaluate(`(() => {
@@ -54,7 +54,7 @@ try {
     })();` });
     // This is the same awaited entry point used by the real Inbox action.
     await h.evaluate('window.openMessagesModal().then(() => true)');
-    assert.equal(await h.evaluate('window.MessagingModule.getState().initialized'), true, layout + ': messaging initialized');
+    assert.equal(await h.evaluate('window.MessagingModule.getState().initialized'), true, layout + ': messaging initialized; ' + await h.evaluate('document.getElementById("messages-container")?.innerText'));
     await h.wait('document.querySelectorAll("#conversations-list .conversation-item").length === 2', 'two rendered conversations');
     assert.deepEqual(await h.evaluate('window.MessagingModule.getState().conversations.map(c => c.id).sort()'), ['audit-a', 'audit-b']);
     await select('audit-a');
