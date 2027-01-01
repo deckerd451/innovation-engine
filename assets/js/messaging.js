@@ -726,11 +726,23 @@ const MessagingModule = (function () {
       const area = document.getElementById("messages-area");
       const prevScrollHeight = area?.scrollHeight || 0;
       const prevScrollTop = area?.scrollTop || 0;
+      // Grouping and date separators can change a bubble's height when
+      // older messages are prepended. Anchor the visible message itself.
+      const areaTop = area?.getBoundingClientRect().top;
+      const anchor = area && Array.from(area.querySelectorAll("[data-msg-id]"))
+        .find(el => el.getBoundingClientRect().bottom > areaTop);
+      const anchorId = anchor?.dataset.msgId;
+      const anchorTop = anchor?.getBoundingClientRect().top;
       state.messages = [...mapped, ...state.messages];
       state.hasMoreMessages = page.hasMore;
       historyCursor = page.cursor;
       renderMessages();
-      if (area) area.scrollTop = prevScrollTop + area.scrollHeight - prevScrollHeight;
+      if (area) {
+        const restored = anchorId && Array.from(area.querySelectorAll("[data-msg-id]"))
+          .find(el => el.dataset.msgId === anchorId);
+        if (restored) area.scrollTop += restored.getBoundingClientRect().top - anchorTop;
+        else area.scrollTop = prevScrollTop + area.scrollHeight - prevScrollHeight;
+      }
     } catch (error) {
       if (current()) console.error("Error loading earlier messages:", error);
     } finally {

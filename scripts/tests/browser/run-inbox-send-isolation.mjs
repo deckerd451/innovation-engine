@@ -164,12 +164,17 @@ try {
     await h.sleep(150); // Selection's existing delayed scroll-to-bottom.
     await historyClick();
     await h.wait('window.__heldHistory.length === 1', 'A fresh history pending');
-    const anchor = () => h.evaluate(`document.querySelector('[data-msg-id="audit-a-070"]').getBoundingClientRect().top - document.getElementById('messages-area').getBoundingClientRect().top`);
     await h.evaluate('document.getElementById("messages-area").scrollTop = 120; true');
-    const before = await anchor();
+    const before = await h.evaluate(`(() => {
+      const area = document.getElementById('messages-area'), top = area.getBoundingClientRect().top;
+      const el = [...area.querySelectorAll('[data-msg-id]')].find(el => el.getBoundingClientRect().bottom > top);
+      return { id: el.dataset.msgId, y: el.getBoundingClientRect().top - top };
+    })()`);
+    const anchor = () => h.evaluate(`document.querySelector('[data-msg-id="${before.id}"]').getBoundingClientRect().top - document.getElementById('messages-area').getBoundingClientRect().top`);
     await releaseHistory();
     await h.wait('window.MessagingModule.getState().messages.length === 100', 'A second page');
-    assert.ok(Math.abs(await anchor() - before) <= 2, layout + ': scroll anchor preserved');
+    const after = await anchor();
+    assert.ok(Math.abs(after - before.y) <= 2, layout + ': scroll anchor preserved (' + before.id + ', ' + before.y + ' → ' + after + ')');
     await historyClick();
     await h.wait('window.__heldHistory.length === 1', 'A last page pending');
     await releaseHistory();
