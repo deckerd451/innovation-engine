@@ -940,7 +940,36 @@ try {
     await waitFor(`[...document.querySelectorAll('.dsc-person')].find(r => /Paul P\./.test(r.innerText))?.querySelector('[data-dsc-note]')`, 'note for Paul', 5000);
     const paulNote = await evaluate(`[...document.querySelectorAll('.dsc-person')].find(r => /Paul P\./.test(r.innerText)).querySelector('[data-dsc-note]').value`);
     check(/because you take part in “Newcomer welcome circle”/.test(paulNote) && !/you list/.test(paulNote), `${name}: newcomers: the note for a participant names the project, not a skill`, paulNote);
+    // A send that fails keeps the member's edited note and lets them retry;
+    // pressing Send again while it is in flight sends nothing more.
+    const paulEdited = await callInPage(function () { const t = [...document.querySelectorAll('.dsc-person')].find(r => /Paul P\./.test(r.innerText)).querySelector('[data-dsc-note]'); t.value = t.value + ' I edited this myself.'; return t.value; });
+    await evaluate(`(() => {
+      const from = window.supabase.from.bind(window.supabase);
+      window.__failFrom = window.supabase.from;
+      window.__failInserts = 0;
+      window.supabase.from = (table) => { const api = from(table); if (table === 'connections') api.insert = () => { window.__failInserts += 1; return new Promise(r => setTimeout(() => r({ data: null, error: { code: '08006', message: 'network' } }), 400)); }; return api; };
+      return true;
+    })()`);
+    const inFlight = await callInPage(function () {
+      const row = [...document.querySelectorAll('.dsc-person')].find(r => /Paul P\./.test(r.innerText));
+      const button = row.querySelector('[data-dsc-send]');
+      button.click(); button.click();
+      button.disabled = false; button.click(); // even a re-enabled button must not send twice
+      return { disabled: row.querySelector('[data-dsc-send]')?.disabled, status: row.querySelector('.dsc-result').textContent };
+    });
+    await waitFor(`/didn’t go through/.test([...document.querySelectorAll('.dsc-person')].find(r => /Paul P\./.test(r.innerText))?.querySelector('.dsc-result')?.textContent || '')`, 'send failure', 5000);
+    const failed = await callInPage(function () {
+      const row = [...document.querySelectorAll('.dsc-person')].find(r => /Paul P\./.test(r.innerText));
+      const send = row.querySelector('[data-dsc-send]');
+      return { note: row.querySelector('[data-dsc-note]')?.value, sendEnabled: !!send && !send.disabled, cancel: !!row.querySelector('[data-dsc-cancel]'), connect: !!row.querySelector('[data-dsc-connect]'), sent: /Connection request sent/.test(row.innerText), inserts: window.__failInserts };
+    });
+    await evaluate('window.supabase.from = window.__failFrom; true');
+    check(failed.inserts === 1 && /Sending/.test(inFlight.status), `${name}: newcomers: pressing Send repeatedly while sending makes one request`, JSON.stringify({ inFlight, inserts: failed.inserts }));
+    check(failed.note === paulEdited && failed.sendEnabled && failed.cancel && !failed.sent, `${name}: newcomers: a failed send keeps the edited note and Send request can be pressed again`, JSON.stringify(failed));
+    check((await evaluate(`window.supabase.__db.connections.filter(c => c.to_user_id === 'nc-paul').length`)) === 0 && !(await evaluate(`window.Discover.readSteps().some(s => s.id === 'person:nc-paul')`)),
+      `${name}: newcomers: a failed send saves nothing and records no step`);
     // The database's unique constraint (23505) is reported as already asked: no new row, no step.
+    // (This retry goes through the composer kept open after the failure.)
     await evaluate(`(() => {
       const from = window.supabase.from.bind(window.supabase);
       window.__dupFrom = window.supabase.from;

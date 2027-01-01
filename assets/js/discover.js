@@ -1291,6 +1291,9 @@
       window.AppNav?.go?.('inbox');
       setTimeout(() => window.MessagingModule?.startConversationWith?.(member.id), 300);
     });
+    // One request at a time for this person, however often Send is pressed
+    // or the note is reopened while one is on its way.
+    let sending = false;
     row.querySelector('[data-dsc-connect]')?.addEventListener('click', () => {
       // The member sees and edits exactly what the other person will read.
       const about = member.skill ? `you list ${member.skill}`
@@ -1308,20 +1311,29 @@
         const origin = session;
         const result = row.querySelector('.dsc-result');
         const text = slot.querySelector('[data-dsc-note]').value.replace(/\s+/g, ' ').trim().slice(0, 500);
-        if (!text) return;
-        event.currentTarget.disabled = true;
+        if (!text || sending) return;
+        const button = event.currentTarget;
+        sending = true;
+        button.disabled = true;
         result.textContent = 'Sending…';
-        const outcome = await requestConnection(member.id, text, member.role.label);
+        let outcome;
+        try { outcome = await requestConnection(member.id, text, member.role.label); } finally { sending = false; }
         if (outcome === 'sent' || outcome === 'exists') {
           origin.data?.requested?.set(member.id, 'pending');
           if (outcome === 'sent') recordStep({ ...base, action: 'Asked to connect' });
         }
         if (session !== origin || !document.contains(row)) return;
+        if (outcome === 'failed') {
+          // Keep the note exactly as they edited it, and let them try again.
+          button.disabled = false;
+          result.textContent = 'That didn’t go through. Check your connection and try again.';
+          return;
+        }
         slot.innerHTML = '';
         if (outcome === 'sent') row.querySelector('.dsc-actions').innerHTML = '<p class="dsc-state">Connection request sent · they can accept or decline</p><button type="button" class="dsc-secondary" data-dsc-profile-view>View profile</button>';
         else if (outcome === 'exists') row.querySelector('.dsc-actions').innerHTML = '<p class="dsc-state">You’ve already asked to connect</p><button type="button" class="dsc-secondary" data-dsc-profile-view>View profile</button>';
         row.querySelector('[data-dsc-profile-view]')?.addEventListener('click', () => view({ kind: 'person', entityId: member.id, title: member.name }));
-        result.textContent = outcome === 'failed' ? 'That didn’t go through. Check your connection and try again.' : '';
+        result.textContent = '';
       });
     });
   }
