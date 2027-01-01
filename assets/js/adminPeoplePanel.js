@@ -594,7 +594,7 @@ function renderTableRow(person) {
   return `
     <tr class="person-row" data-person-id="${person.id}" style="border-bottom: 1px solid rgba(0,224,255,0.1); cursor: pointer; transition: background 0.2s;" onmouseover="this.style.background='rgba(0,224,255,0.05)'" onmouseout="this.style.background='transparent'">
       <td style="padding: 0.75rem;" onclick="event.stopPropagation()">
-        <input type="checkbox" class="person-checkbox" data-person-id="${person.id}" ${state.selectedIds.has(person.id) ? 'checked' : ''} style="cursor: pointer; width: 16px; height: 16px;">
+        <input type="checkbox" class="person-checkbox" data-person-id="${person.id}" aria-label="Select ${esc(person.name?.trim()) || 'Unnamed'}" ${state.selectedIds.has(person.id) ? 'checked' : ''} style="cursor: pointer; width: 16px; height: 16px;">
       </td>
       <td style="padding: 0.75rem;">
         <div style="display: flex; align-items: center; gap: 0.75rem;">
@@ -608,7 +608,7 @@ function renderTableRow(person) {
       <td style="padding: 0.75rem; color: rgba(255,255,255,0.6); font-size: 0.85rem;">${createdDate}</td>
       <td style="padding: 0.75rem; text-align: center;" onclick="event.stopPropagation()">
         <div style="position: relative; display: inline-block;">
-          <button onclick="toggleRowMenu(this)" style="padding: 0.4rem 0.8rem; background: rgba(0,224,255,0.1); border: 1px solid rgba(0,224,255,0.3); border-radius: 6px; color: #00e0ff; cursor: pointer; font-size: 0.85rem;">
+          <button onclick="toggleRowMenu(this)" aria-label="Actions for ${esc(person.name?.trim()) || 'Unnamed'}" style="padding: 0.4rem 0.8rem; background: rgba(0,224,255,0.1); border: 1px solid rgba(0,224,255,0.3); border-radius: 6px; color: #00e0ff; cursor: pointer; font-size: 0.85rem;">
             <i class="fas fa-ellipsis-h"></i>
           </button>
           <div class="row-action-menu" style="display: none; position: absolute; right: 0; top: 100%; margin-top: 4px; background: rgba(10,14,39,0.98); border: 1px solid rgba(0,224,255,0.3); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.6); z-index: 100; min-width: 180px; overflow: hidden;">
@@ -643,7 +643,7 @@ function renderPersonCard(person) {
   return `
     <div class="person-card" data-person-id="${person.id}" style="padding: 1rem; margin-bottom: 0.75rem; background: rgba(0,224,255,0.05); border: 1px solid rgba(0,224,255,0.2); border-radius: 8px; cursor: pointer;">
       <div style="display: flex; gap: 1rem; margin-bottom: 0.75rem;">
-        <input type="checkbox" class="person-checkbox" data-person-id="${person.id}" ${state.selectedIds.has(person.id) ? 'checked' : ''} onclick="event.stopPropagation()" style="cursor: pointer; width: 18px; height: 18px; align-self: flex-start;">
+        <input type="checkbox" class="person-checkbox" data-person-id="${person.id}" aria-label="Select ${esc(person.name?.trim()) || 'Unnamed'}" ${state.selectedIds.has(person.id) ? 'checked' : ''} onclick="event.stopPropagation()" style="cursor: pointer; width: 18px; height: 18px; align-self: flex-start;">
         ${avatar}
         <div style="flex: 1; min-width: 0;">
           <div style="color: white; font-weight: 600; margin-bottom: 0.25rem;">${esc(person.name) || 'Unnamed'}</div>
@@ -723,9 +723,9 @@ function getStatusPills(person) {
     // Check if recently claimed (updated_at within last 24 hours)
     const isRecent = person.updated_at && (Date.now() - new Date(person.updated_at).getTime()) < 24 * 60 * 60 * 1000;
     if (isRecent) {
-      pills.push('<span style="padding: 0.25rem 0.75rem; background: rgba(168,85,247,0.3); border: 1px solid rgba(168,85,247,0.5); border-radius: 12px; color: #c084fc; font-size: 0.75rem; font-weight: 600; white-space: nowrap; animation: pulse 2s infinite;"><i class="fas fa-bolt"></i> Just Claimed</span>');
+      pills.push('<span style="padding: 0.25rem 0.75rem; background: rgba(168,85,247,0.3); border: 1px solid rgba(168,85,247,0.5); border-radius: 12px; color: #d8b4fe; font-size: 0.75rem; font-weight: 600; white-space: nowrap; animation: pulse 2s infinite;"><i class="fas fa-bolt"></i> Just Claimed</span>');
     } else {
-      pills.push('<span style="padding: 0.25rem 0.75rem; background: rgba(168,85,247,0.2); border: 1px solid rgba(168,85,247,0.4); border-radius: 12px; color: #a855f7; font-size: 0.75rem; font-weight: 600; white-space: nowrap;"><i class="fas fa-link"></i> Claimed</span>');
+      pills.push('<span style="padding: 0.25rem 0.75rem; background: rgba(168,85,247,0.2); border: 1px solid rgba(168,85,247,0.4); border-radius: 12px; color: #d8b4fe; font-size: 0.75rem; font-weight: 600; white-space: nowrap;"><i class="fas fa-link"></i> Claimed</span>');
     }
   } else {
     pills.push('<span style="padding: 0.25rem 0.75rem; background: rgba(255,170,0,0.2); border: 1px solid rgba(255,170,0,0.4); border-radius: 12px; color: #ffaa00; font-size: 0.75rem; font-weight: 600; white-space: nowrap;"><i class="fas fa-unlink"></i> Unclaimed</span>');

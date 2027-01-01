@@ -39,6 +39,7 @@
     function matches(row, { column, op, value }) {
       if (op === 'eq') return String(row[column]) === value;
       if (op === 'is') return value === 'null' ? row[column] == null : String(row[column]) === value;
+      if (op === 'lt') return row[column] != null && String(row[column]) < value;
       if (op === 'gt') return row[column] != null && String(row[column]) > value;
       if (op === 'ilike') return ilike(row[column], value);
       return false;
@@ -72,7 +73,8 @@
       let payload = null;
       let single = null;
       let limitN = null;
-      let order = null;
+      const orders = [];
+      let range = null;
       let counted = null;
       const api = {
         // { count: 'exact', head: true } answers with the number of rows, as PostgREST does.
@@ -87,7 +89,8 @@
         contains(column, values) { filters.push(row => values.every(v => (row[column] || []).includes(v))); return api; },
         or(expression) { const parts = parseOr(expression); filters.push(row => parts.some(p => (p.and ? p.and.every(q => matches(row, q)) : matches(row, p)))); return api; },
         ilike(column, pattern) { filters.push(row => ilike(row[column], pattern)); return api; },
-        order(column, opts = {}) { order = { column, asc: opts.ascending !== false }; return api; },
+        order(column, opts = {}) { orders.push({ column, asc: opts.ascending !== false, nullsFirst: opts.nullsFirst ?? (opts.ascending === false) }); return api; },
+        range(from, to) { range = [from, to]; return api; },
         limit(n) { limitN = n; return api; },
         maybeSingle() { single = 'maybe'; return api; },
         single() { single = 'one'; return api; },
@@ -128,7 +131,18 @@
           });
           return { data: single ? allowed[0] : allowed, error: null };
         }
-        if (order) matched = matched.slice().sort((a, b) => (a[order.column] > b[order.column] ? 1 : -1) * (order.asc ? 1 : -1));
+        const count = matched.length;
+        if (orders.length) matched = matched.slice().sort((a, b) => {
+          for (const { column, asc, nullsFirst } of orders) {
+            const left = a[column], right = b[column];
+            if (left == null && right == null) continue;
+            if (left == null) return nullsFirst ? -1 : 1;
+            if (right == null) return nullsFirst ? 1 : -1;
+            if (left !== right) return (left > right ? 1 : -1) * (asc ? 1 : -1);
+          }
+          return 0;
+        });
+        if (range) matched = matched.slice(range[0], range[1] + 1);
         if (limitN != null) matched = matched.slice(0, limitN);
         if (table === 'capability_packages') matched = matched.map(row => ({ ...row, creator: (db.community || []).find(c => c.id === row.creator_id) ? { id: row.creator_id, name: db.community.find(c => c.id === row.creator_id).name } : null, project: (db.projects || []).find(p => p.id === row.project_id) ? { id: row.project_id, title: db.projects.find(p => p.id === row.project_id).title } : null }));
         // The embedded rows the project overlay and task list ask for
@@ -137,7 +151,7 @@
         const person = id => { const c = (db.community || []).find(row => row.id === id); return c ? { id: c.id, name: c.name, image_url: c.image_url || null, skills: c.skills || [], user_id: c.user_id } : null; };
         if (table === 'projects') matched = matched.map(row => ({ ...row, creator: person(row.creator_id), project_members: (db.project_members || []).filter(m => m.project_id === row.id).map(m => ({ user_id: m.user_id, role: m.role, user: person(m.user_id) })) }));
         if (table === 'project_tasks') matched = matched.map(row => ({ ...row, owner: row.owner_id ? person(row.owner_id) : null }));
-        if (counted) return { data: counted.head ? null : matched, count: matched.length, error: null };
+        if (counted) return { data: counted.head ? null : matched, count, error: null };
         if (single === 'maybe') return { data: matched[0] || null, error: null };
         if (single === 'one') return matched[0] ? { data: matched[0], error: null } : { data: null, error: { code: 'PGRST116', message: 'not found' } };
         return { data: matched, error: null };

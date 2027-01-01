@@ -53,7 +53,6 @@ const MessagingModule = (function () {
 
     // Pagination
     hasMoreMessages: false,
-    messageOffset: 0,
 
     // Search
     conversationSearch: "",
@@ -72,6 +71,19 @@ const MessagingModule = (function () {
   const pendingSends = new Map();
   const draftRevisions = new Map();
   let messageLoadRevision = 0;
+  let historyReadyRevision = -1;
+  let historyCursor = null;
+  let historyOwner = null; // The member and conversation of the committed page.
+  let pendingHistory = null;
+
+  function historyLoading() {
+    return historyReadyRevision !== messageLoadRevision || !!pendingHistory;
+  }
+
+  function refreshHistoryButton() {
+    const button = document.querySelector("#chat-panel .load-earlier-btn");
+    if (button) button.disabled = historyLoading();
+  }
 
   function boundComposer(conversationId) {
     const input = document.querySelector("#chat-panel .message-input");
@@ -221,12 +233,15 @@ const MessagingModule = (function () {
     state.allUsers = [];
     state.mobileMode = null;
     state.hasMoreMessages = false;
-    state.messageOffset = 0;
     state.conversationSearch = "";
     state.drafts = {};
     pendingSends.clear();
     draftRevisions.clear();
     messageLoadRevision += 1;
+    historyReadyRevision = -1;
+    historyCursor = null;
+    historyOwner = null;
+    pendingHistory = null;
 
     const container = document.getElementById("messages-container");
     if (container) container.innerHTML = "";
@@ -584,106 +599,186 @@ const MessagingModule = (function () {
 
   const MSG_PAGE_SIZE = 50;
 
+  // A stable (timestamp, id) boundary does not shift when newer messages
+  // are inserted or deleted. UUID breaks ties; legacy null dates come last.
+  function messagePage(conversationId) {
+    return window.supabase.from("messages").select("*")
+      .eq("conversation_id", conversationId)
+      .order("created_at", { ascending: false, nullsFirst: false })
+      .order("id", { ascending: false })
+      .limit(MSG_PAGE_SIZE + 1);
+  }
+
+  function unpackMessagePage(data) {
+    const rows = data || [];
+    const page = rows.slice(0, MSG_PAGE_SIZE);
+    const last = page[page.length - 1];
+    return {
+      messages: page.reverse(),
+      hasMore: rows.length > MSG_PAGE_SIZE,
+      cursor: last ? { created_at: last.created_at ?? null, id: last.id } : null
+    };
+  }
+
   async function loadMessages(conversationId) {
     requireReady();
 
     const gen = generation;
+    const memberId = state.currentUser.communityId;
+    // A failed refresh may reuse only the last committed page of this visit
+    // and member, never a cursor from the previous conversation.
+    const ownsHistory = () => historyOwner?.conversationId === conversationId &&
+      historyOwner?.memberId === memberId;
+    if (!ownsHistory()) {
+      historyOwner = null;
+      historyCursor = null;
+      historyReadyRevision = -1;
+      state.hasMoreMessages = false;
+    }
     const revision = ++messageLoadRevision;
-    const current = () => gen === generation && revision === messageLoadRevision && state.activeConversation?.id === conversationId;
+    pendingHistory = null; // A fresh page supersedes every older-page request.
+    refreshHistoryButton();
+    const current = () => gen === generation && revision === messageLoadRevision &&
+      state.currentUser?.communityId === memberId && state.activeConversation?.id === conversationId;
 
-    // Load total count + last 50 messages
-    const { data, error, count } = await window.supabase
-      .from("messages")
-      .select("*", { count: "exact" })
-      .eq("conversation_id", conversationId)
-      .order("created_at", { ascending: false })
-      .limit(MSG_PAGE_SIZE);
+    try {
+      // One lookahead row tells us whether the history continues.
+      const { data, error } = await messagePage(conversationId);
 
-    if (!current()) return false;
-    if (error) {
-      console.error("Error loading messages:", error);
-      return;
-    }
-
-    const msgs = (data || []).reverse(); // back to chronological order
-    // sender_id is community.id.
-    const senderCommunityIds = [...new Set(msgs.map((m) => m.sender_id).filter(Boolean))];
-
-    let senderMap = {};
-    if (senderCommunityIds.length > 0) {
-      const { data: senders } = await window.supabase
-        .from("community")
-        .select("id, name, image_url, user_id, photo_visible, photo_consent_at")
-        .in("id", senderCommunityIds);
-
-      (senders || []).forEach((s) => {
-        senderMap[s.id] = { id: s.id, name: s.name, image_url: window.profilePhotoUrl?.(s) };
-      });
-    }
-
-    if (!current()) return false;
-    state.hasMoreMessages = (count || 0) > MSG_PAGE_SIZE;
-    state.messageOffset = MSG_PAGE_SIZE;
-    state.messages = msgs.map((msg) => ({
-      ...msg,
-      sender: senderMap[msg.sender_id] || null
-    }));
-
-    console.log(`[Messages] loaded ${state.messages.length} messages`);
-
-    if (isViewing()) {
-      await markMessagesAsRead(conversationId);
       if (!current()) return false;
-      state.messages = state.messages.map((m) => (m.sender_id !== state.currentUser.communityId ? { ...m, read: true } : m));
+      if (error) {
+        console.error("Error loading messages:", error);
+        return;
+      }
+
+      const page = unpackMessagePage(data);
+      const msgs = page.messages; // back to chronological order
+      // sender_id is community.id.
+      const senderCommunityIds = [...new Set(msgs.map((m) => m.sender_id).filter(Boolean))];
+
+      let senderMap = {};
+      if (senderCommunityIds.length > 0) {
+        const { data: senders } = await window.supabase
+          .from("community")
+          .select("id, name, image_url, user_id, photo_visible, photo_consent_at")
+          .in("id", senderCommunityIds);
+
+        (senders || []).forEach((s) => {
+          senderMap[s.id] = { id: s.id, name: s.name, image_url: window.profilePhotoUrl?.(s) };
+        });
+      }
+
+      if (!current()) return false;
+      state.hasMoreMessages = page.hasMore;
+      historyCursor = page.cursor;
+      historyOwner = { conversationId, memberId };
+      historyReadyRevision = revision;
+      state.messages = msgs.map((msg) => ({
+        ...msg,
+        sender: senderMap[msg.sender_id] || null
+      }));
+
+      console.log(`[Messages] loaded ${state.messages.length} messages`);
+
+      if (isViewing()) {
+        await markMessagesAsRead(conversationId);
+        if (!current()) return false;
+        state.messages = state.messages.map((m) => (m.sender_id !== state.currentUser.communityId ? { ...m, read: true } : m));
+      }
+      return current();
+    } finally {
+      if (current()) {
+        // No new page was committed if the refresh failed. Transfer readiness
+        // to this revision only when its retained page still belongs to us.
+        // Never revive the invalidated pending request or unlock a newer one.
+        if (historyReadyRevision !== revision && ownsHistory() && state.hasMoreMessages && historyCursor) {
+          historyReadyRevision = revision;
+        }
+        refreshHistoryButton();
+      }
     }
-    return current();
   }
 
   async function loadEarlierMessages() {
-    if (!state.activeConversation || !state.hasMoreMessages) return;
+    const conversationId = state.activeConversation?.id;
+    const memberId = state.currentUser?.communityId;
+    if (!conversationId || !memberId || !state.hasMoreMessages || !historyCursor ||
+        historyOwner?.conversationId !== conversationId || historyOwner?.memberId !== memberId || historyLoading() || !boundComposer(conversationId)) return;
 
-    const conversationId = state.activeConversation.id;
+    const gen = generation;
+    const revision = messageLoadRevision;
+    const cursor = historyCursor;
+    const request = {};
+    pendingHistory = request;
+    const current = () => gen === generation && revision === messageLoadRevision &&
+      pendingHistory === request && state.currentUser?.communityId === memberId &&
+      state.activeConversation?.id === conversationId && !!boundComposer(conversationId);
+    refreshHistoryButton();
 
-    const { data, error } = await window.supabase
-      .from("messages")
-      .select("*")
-      .eq("conversation_id", conversationId)
-      .order("created_at", { ascending: false })
-      .range(state.messageOffset, state.messageOffset + MSG_PAGE_SIZE - 1);
+    try {
+      // Use the captured page boundary, not an offset that changes as
+      // messages arrive or are deleted. Preserve the existing RLS filter.
+      const query = messagePage(conversationId);
+      if (cursor.created_at == null) {
+        query.or(`and(created_at.is.null,id.lt.${cursor.id})`);
+      } else {
+        query.or(`created_at.lt.${cursor.created_at},and(created_at.eq.${cursor.created_at},id.lt.${cursor.id}),created_at.is.null`);
+      }
+      const { data, error } = await query;
+      if (!current()) return;
+      if (error) throw error;
 
-    if (error) {
-      console.error("Error loading earlier messages:", error);
-      return;
-    }
+      const page = unpackMessagePage(data);
+      const senderCommunityIds = [...new Set(page.messages.map((m) => m.sender_id).filter(Boolean))];
+      const senderMap = {};
+      if (senderCommunityIds.length > 0) {
+        const { data: senders, error: senderError } = await window.supabase
+          .from("community")
+          .select("id, name, image_url, user_id, photo_visible, photo_consent_at")
+          .in("id", senderCommunityIds);
+        if (!current()) return;
+        if (senderError) throw senderError;
+        (senders || []).forEach((s) => {
+          senderMap[s.id] = { id: s.id, name: s.name, image_url: window.profilePhotoUrl?.(s) };
+        });
+      }
+      if (!current()) return;
 
-    const olderMsgs = (data || []).reverse(); // chronological
-    if (olderMsgs.length < MSG_PAGE_SIZE) state.hasMoreMessages = false;
-    state.messageOffset += MSG_PAGE_SIZE;
+      const existing = new Set(state.messages.map(m => m.id));
+      const mapped = page.messages.filter(m => !existing.has(m.id)).map(msg => ({
+        ...msg, sender: senderMap[msg.sender_id] || null
+      }));
 
-    // Lookup senders
-    const senderCommunityIds = [...new Set(olderMsgs.map((m) => m.sender_id).filter(Boolean))];
-    let senderMap = {};
-    if (senderCommunityIds.length > 0) {
-      const { data: senders } = await window.supabase
-        .from("community")
-        .select("id, name, image_url, user_id, photo_visible, photo_consent_at")
-        .in("id", senderCommunityIds);
-      (senders || []).forEach((s) => {
-        senderMap[s.id] = { id: s.id, name: s.name, image_url: window.profilePhotoUrl?.(s) };
-      });
-    }
-
-    const mapped = olderMsgs.map((msg) => ({ ...msg, sender: senderMap[msg.sender_id] || null }));
-
-    // Preserve scroll position
-    const area = document.getElementById("messages-area");
-    const prevScrollHeight = area ? area.scrollHeight : 0;
-
-    state.messages = [...mapped, ...state.messages];
-    renderMessages();
-
-    if (area) {
-      area.scrollTop = area.scrollHeight - prevScrollHeight;
+      // Commit the page and its boundary together, only while still current.
+      const area = document.getElementById("messages-area");
+      const prevScrollHeight = area?.scrollHeight || 0;
+      const prevScrollTop = area?.scrollTop || 0;
+      // Grouping and date separators can change a bubble's height when
+      // older messages are prepended. Anchor the visible message itself.
+      const areaTop = area?.getBoundingClientRect().top;
+      const anchor = area && Array.from(area.querySelectorAll("[data-msg-id]"))
+        .find(el => el.getBoundingClientRect().bottom > areaTop);
+      const anchorId = anchor?.dataset.msgId;
+      const anchorTop = anchor?.getBoundingClientRect().top;
+      state.messages = [...mapped, ...state.messages];
+      state.hasMoreMessages = page.hasMore;
+      historyCursor = page.cursor;
+      renderMessages();
+      if (area) {
+        const restored = anchorId && Array.from(area.querySelectorAll("[data-msg-id]"))
+          .find(el => el.dataset.msgId === anchorId);
+        if (restored) area.scrollTop += restored.getBoundingClientRect().top - anchorTop;
+        else area.scrollTop = prevScrollTop + area.scrollHeight - prevScrollHeight;
+      }
+    } catch (error) {
+      if (current()) console.error("Error loading earlier messages:", error);
+    } finally {
+      // A stale request must not unlock the newer conversation's request.
+      if (pendingHistory === request) {
+        pendingHistory = null;
+        if (gen === generation && revision === messageLoadRevision &&
+            state.activeConversation?.id === conversationId) refreshHistoryButton();
+      }
     }
   }
 
@@ -825,7 +920,9 @@ const MessagingModule = (function () {
     if (state.activeConversation?.id !== conversation.id) {
       state.messages = [];
       state.hasMoreMessages = false;
-      state.messageOffset = 0;
+      historyOwner = null;
+      historyCursor = null;
+      historyReadyRevision = -1;
     }
     state.activeConversation = conversation;
     refreshSendButton(); // The previous composer is not yet bound to this chat.
@@ -1348,7 +1445,7 @@ const MessagingModule = (function () {
 
     // "Load earlier messages" button at top
     if (state.hasMoreMessages) {
-      html += `<div class="load-earlier-wrap"><button class="load-earlier-btn" onclick="MessagingModule.loadEarlierMessages()">Load earlier messages</button></div>`;
+      html += `<div class="load-earlier-wrap"><button class="load-earlier-btn" onclick="MessagingModule.loadEarlierMessages()" ${historyLoading() ? "disabled" : ""}>Load earlier messages</button></div>`;
     }
 
     let lastDateStr = null;
