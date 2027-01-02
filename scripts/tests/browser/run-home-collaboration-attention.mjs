@@ -3,7 +3,7 @@
 // and phone widths. Home shows the question first and one line saying something is waiting.
 //   1. An outcome the collaborator proposed is a row in Waiting on you, with
 //      its button on the first screen of Inbox; the button opens that
-//      collaboration (in You) with the existing Confirm button focused;
+//      collaboration (over Inbox) with the existing Confirm button focused;
 //      confirming sends hpoe_change_reusable_outcome. It is not repeated in
 //      Your activity.
 //   2. An invitation the member received is a row that names nobody; it opens
@@ -101,7 +101,7 @@ try {
     fs.writeFileSync(path.join(out, `proposal-${layout}.png`), Buffer.from(shot.data, 'base64'));
     await app.evaluate(`${rowButton}.click(); true`);
     await app.wait(`document.activeElement?.textContent === 'Confirm outcome and agree to reuse together'`, `${layout}: Confirm focused`);
-    if (!await app.evaluate(`Boolean(document.activeElement.closest('#profile-modal .home-collaboration details[open]')) && document.body.dataset.destination === 'you'`)) fail(`${layout}: not in the opened collaboration in You`);
+    if (!await app.evaluate(`Boolean(document.activeElement.closest('.collab-page[open] details[open]')) && document.body.dataset.destination === 'inbox'`)) fail(`${layout}: not in the collaboration opened over Inbox`);
     await app.evaluate(clearToasts);
     shot = await app.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(out, `proposal-confirm-focused-${layout}.png`), Buffer.from(shot.data, 'base64'));
@@ -130,7 +130,7 @@ try {
     await app.evaluate(visit);
     await app.wait(rowButton, `${layout}: proposal row again`);
     await app.evaluate(`window.__collab.state = 'record'; window.__collab.calls.length = 0; ${rowButton}.click(); true`);
-    await app.wait(`(document.querySelector('.home-collaboration [role=status]')?.textContent || '').includes('That step is no longer available')`, `${layout}: no longer available`);
+    await app.wait(`(document.querySelector('.collab-page [role=status]')?.textContent || '').includes('That step is no longer available')`, `${layout}: no longer available`);
     if (await app.evaluate(`window.__collab.calls.length`)) fail(`${layout}: something was sent for a withdrawn step`);
     results.push(`${layout}: a step withdrawn before the click shows "no longer available"; nothing sent`);
 
@@ -155,7 +155,7 @@ try {
     fs.writeFileSync(path.join(out, `invitation-${layout}.png`), Buffer.from(shot.data, 'base64'));
     await app.evaluate(`${rowButton}.click(); true`);
     await app.wait(`document.activeElement?.dataset?.hpoeCollaboration === 'col-1'`, `${layout}: the invited collaboration is focused`);
-    if (!await app.evaluate(`[...document.querySelectorAll('.home-collaboration button')].some(b => /^Accept/.test(b.textContent)) && [...document.querySelectorAll('.home-collaboration button')].some(b => /^Decline/.test(b.textContent))`)) fail(`${layout}: Accept and Decline not shown`);
+    if (!await app.evaluate(`[...document.querySelectorAll('.collab-page button')].some(b => /^Accept/.test(b.textContent)) && [...document.querySelectorAll('.collab-page button')].some(b => /^Decline/.test(b.textContent))`)) fail(`${layout}: Accept and Decline not shown`);
     await app.evaluate(clearToasts);
     shot = await app.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(out, `invitation-opened-${layout}.png`), Buffer.from(shot.data, 'base64'));

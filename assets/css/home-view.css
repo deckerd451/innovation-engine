@@ -387,7 +387,63 @@
 
 /* You: the participation pilot and Nearify live on the one Settings screen
    (settings-modal.js moves them there while it is open); You keeps them,
-   hidden, as their home. Collaborations stay in You. */
-#profile-modal [data-participation-settings],#profile-modal #network-experiences-card[hidden]{display:none!important}
+   hidden, as their home. So do joining and leaving collaboration; the
+   collaborations themselves are listed in You. */
+#profile-modal [data-participation-settings],#profile-modal .home-entry-settings>.home-collaboration,#profile-modal #network-experiences-card[hidden]{display:none!important}
 /* Edit Profile keeps its own height when You is shorter than the screen. */
 #profile-modal .ch-profile-top>.ch-profile-edit-action{flex:0 0 auto}
+
+/* One collaboration, on a page of its own (hpoe-collaboration.js): the whole
+   screen on a phone, a card over the screen on a desktop. One filled button
+   is the next step; anything that deletes is red and under More. */
+.collab-page { box-sizing:border-box; width:100%; max-width:none; height:100dvh; max-height:none; margin:0; padding:calc(env(safe-area-inset-top) + 1.1rem) 1.25rem calc(env(safe-area-inset-bottom) + 1.5rem); overflow-y:auto; overscroll-behavior:contain; border:0; background:#0e1417; color:#f4f6f8; font:inherit; line-height:1.5; }
+.collab-page::backdrop { background:rgba(0,0,0,.7); }
+.collab-page .collab-close { float:right; width:44px; height:44px; margin:-.4rem -.6rem 0 .5rem; border:0; border-radius:50%; background:none; color:#d5e0e4; font-size:1.8rem; line-height:1; cursor:pointer; }
+.collab-page h2 { margin:0; font-size:1.5rem; line-height:1.25; font-weight:800; color:#fff; overflow-wrap:anywhere; }
+.collab-page h2:is(:focus, :focus-visible) { outline:none !important; } /* a title, focused for screen readers */
+.collab-page p { margin:.5rem 0; overflow-wrap:anywhere; }
+.collab-page .collab-peer { margin:.3rem 0 0; color:#b2b9c1; }
+.collab-page p:empty { display:none; }
+.collab-page .collab-status { padding:.6rem .8rem; border-left:3px solid #85d4ac; background:#16241f; }
+.collab-page .collab-body { margin-top:1.4rem; }
+.collab-page .collab-kicker { margin:0; color:#bbefdc; font-size:.85rem; font-weight:700; }
+.collab-page .collab-step { margin:.2rem 0 .6rem; font-size:1.1rem; }
+.collab-page .home-muted { color:#b2b9c1; font-size:.9rem; }
+.collab-page :is(button, summary, input, select) { font:inherit; }
+.collab-page .home-action { display:block; width:100%; min-height:52px; margin:1.2rem 0 .5rem; padding:.7rem 1rem; border:0; border-radius:12px; background:#85d4ac; color:#102b20; font-size:1rem; font-weight:800; cursor:pointer; }
+.collab-page .home-link { display:block; min-height:44px; padding:.5rem 0; color:#9eefff; text-align:left; }
+.collab-page button:disabled { opacity:.6; }
+.collab-page details { margin-top:1rem; }
+.collab-page summary { min-height:44px; display:flex; align-items:center; color:#d5e0e4; font-weight:700; cursor:pointer; list-style:none; }
+.collab-page summary::-webkit-details-marker { display:none; }
+.collab-page summary::after { content:''; width:7px; height:7px; margin-left:.6rem; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(-45deg); }
+.collab-page details[open] > summary::after { transform:rotate(45deg); }
+.collab-page .collab-more { border-top:1px solid #2a3439; }
+.collab-page label { display:block; margin:.6rem 0; }
+.collab-page :is(input, select) { box-sizing:border-box; display:block; width:100%; max-width:100%; min-height:44px; margin-top:.25rem; padding:.5rem .7rem; border:1px solid #58716f; border-radius:10px; background:#172125; color:#fff; font-size:16px; }
+.collab-page :is(button, summary, input, select):focus-visible { outline:2px solid #85d4ac; outline-offset:2px; }
+.collab-danger .collab-danger-action { min-height:44px; padding:.5rem 0; border:0; background:none; color:#ff9a94; font:inherit; font-weight:700; text-align:left; cursor:pointer; }
+.collab-danger > div .collab-danger-action { margin-right:1.5rem; padding:.5rem .9rem; border:1px solid #ff9a94; border-radius:10px; }
+.collab-danger > div .home-link { display:inline-block; }
+@media (min-width:700px) {
+  .collab-page { width:min(34rem, calc(100vw - 3rem)); height:fit-content; max-height:calc(100dvh - 4rem); margin:auto; padding:1.75rem 2rem 1.5rem; border:1px solid #2a3439; border-radius:18px; }
+}
+
+/* You: each collaboration on one line. */
+.collab-list[hidden] { display:none !important; }
+.collab-list ul { margin:.3rem 0 0; padding:0; list-style:none; }
+.collab-list li + li { border-top:1px solid #2a3439; }
+.collab-list li button { display:flex; flex-direction:column; align-items:flex-start; gap:.1rem; width:100%; min-height:56px; padding:.6rem 1.6rem .6rem 0; border:0; background:none; color:#f4f6f8; font:inherit; text-align:left; cursor:pointer; position:relative; }
+.collab-list li button::after { content:''; position:absolute; right:.4rem; top:50%; width:8px; height:8px; margin-top:-5px; border-right:2px solid #b2b9c1; border-bottom:2px solid #b2b9c1; transform:rotate(-45deg); }
+.collab-list li button > * { max-width:100%; overflow-wrap:anywhere; }
+.collab-list li button span { color:#b2b9c1; font-size:.85rem; }
+.collab-list li button:focus-visible { outline:2px solid #85d4ac; outline-offset:2px; }
+.collab-saved { color:#b2b9c1; font-size:.9rem; }
+.collab-saved .home-link { margin-left:1rem; }
+
+/* Collaboration in Settings: one thing under another. */
+#settings-collaboration p { margin:.7rem 0; line-height:1.5; }
+#settings-collaboration p:empty { display:none; }
+#settings-collaboration .home-link { display:block; box-sizing:border-box; padding:.6rem 0; text-align:left; }
+#settings-collaboration .collab-danger { margin:.5rem 0; }
+#settings-collaboration .collab-danger > div .home-link { display:inline-block; }

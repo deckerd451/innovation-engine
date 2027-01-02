@@ -1,14 +1,14 @@
 // The collaboration outcome workflow in the real app (headless Chrome, fake
 // backend), as both participants. The member's own steps are in Your
 // activity on Home; what others wait on is in Inbox (Waiting on you); the
-// collaboration itself opens in You.
+// collaboration itself opens on its own page over that screen.
 //   1. With the first action confirmed by both, Your activity shows "Record
-//      what came out of it"; it opens that collaboration's outcome form in You
+//      what came out of it"; it opens that collaboration's outcome form
 //      with the description focused, and proposing sends
 //      hpoe_change_reusable_outcome.
 //   2. The proposer then sees it as proposed, never confirmed, with no action.
 //   3. The other participant sees "Review the outcome" in Waiting on you
-//      (Inbox); it opens the same form in You with Confirm focused; the
+//      (Inbox); it opens the same form with Confirm focused; the
 //      proposer never has a Confirm.
 //   4. Once confirmed, each sees "Report that you reused it", which focuses
 //      the existing Report reuse button.
@@ -85,16 +85,16 @@ try {
 
     // 1. Record (as the member).
     await app.evaluate(`${homeAction('record')}.click(); true`);
-    await app.wait(`document.activeElement?.tagName === 'INPUT' && document.activeElement.closest('.home-collaboration details[open]')`, `${layout}: description focused in the opened form`);
-    if ((await app.evaluate(`document.body.dataset.destination`)) !== 'you') fail(`${layout}: not in You`);
-    if (!await app.evaluate(`[...document.querySelectorAll('.home-collaboration [data-hpoe-collaboration]')].some(h => h.dataset.hpoeCollaboration === 'col-1')`)) fail(`${layout}: wrong collaboration`);
+    await app.wait(`document.activeElement?.tagName === 'INPUT' && document.activeElement.closest('.collab-page[open] details[open]')`, `${layout}: description focused in the opened form`);
+    if ((await app.evaluate(`document.body.dataset.destination`)) !== 'home') fail(`${layout}: left Home`);
+    if (!await app.evaluate(`document.querySelector('.collab-page[open] h2').dataset.hpoeCollaboration === 'col-1'`)) fail(`${layout}: wrong collaboration`);
     let shot = await app.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(out, `record-${layout}.png`), Buffer.from(shot.data, 'base64'));
-    await app.evaluate(`document.activeElement.value = 'Shared planting checklist'; [...document.querySelectorAll('.home-collaboration button')].find(b => b.textContent === 'Propose for shared reuse').click(); true`);
+    await app.evaluate(`document.activeElement.value = 'Shared planting checklist'; [...document.querySelectorAll('.collab-page button')].find(b => b.textContent === 'Propose for shared reuse').click(); true`);
     await app.wait(`window.__collab.outcome`, `${layout}: proposal sent`);
     const proposeCall = await app.evaluate(`JSON.stringify(window.__collab.calls.at(-1))`);
     if (proposeCall !== JSON.stringify({ viewer: 'me', p_collaboration: 'col-1', p_action: 'propose', p_kind: 'asset', p_description: 'Shared planting checklist' })) fail(`${layout}: propose call ${proposeCall}`);
-    results.push(`${layout}: member records an outcome from Your activity on Home (the form opens in You, description focused, proposed)`);
+    results.push(`${layout}: member records an outcome from Your activity on Home (the form opens over Home, description focused, proposed)`);
 
     // 2. The proposer's next visit: proposed, not confirmed, no action.
     await app.evaluate(visit);
@@ -105,7 +105,7 @@ try {
     // The proposer has no Confirm in the form either.
     await app.evaluate(`window.HPOECollaboration.openCollaboration('col-1', { focus: 'confirm' }); true`);
     await app.wait(`document.activeElement?.dataset?.hpoeCollaboration === 'col-1'`, `${layout}: proposer lands on the collaboration`);
-    if (await app.evaluate(`[...document.querySelectorAll('.home-collaboration button')].some(b => b.textContent.startsWith('Confirm outcome'))`)) fail(`${layout}: proposer can confirm their own outcome`);
+    if (await app.evaluate(`[...document.querySelectorAll('.collab-page button')].some(b => b.textContent.startsWith('Confirm outcome'))`)) fail(`${layout}: proposer can confirm their own outcome`);
     results.push(`${layout}: proposer sees "Outcome proposed · not confirmed by both", no action, no Confirm`);
 
     // 3. The other participant's next visit: Review the outcome -> Confirm.
@@ -122,7 +122,7 @@ try {
     fs.writeFileSync(path.join(out, `review-${layout}.png`), Buffer.from(shot.data, 'base64'));
     await app.evaluate(`document.activeElement.click(); true`);
     await app.wait(`window.__collab.outcome?.confirmed === true`, `${layout}: confirmed`);
-    results.push(`${layout}: collaborator reviews from Inbox (opens in You, Confirm focused) and confirms`);
+    results.push(`${layout}: collaborator reviews from Inbox (opens over Inbox, Confirm focused) and confirms`);
 
     // 4. Reuse, each participant separately.
     for (const viewer of ['sam', 'me']) {

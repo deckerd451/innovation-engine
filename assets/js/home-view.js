@@ -23,6 +23,7 @@
   // Participation and collaboration settings start in Your work; You may
   // move them to its Account section, so keep the element, not its place.
   let entrySettings = null;
+  let showCollaborations = null; // draws the list of collaborations in You
   // The participation pilot's own element: Settings (settings-modal.js) shows
   // it while open, so it is found through this reference, not its place.
   let pilotEl = null;
@@ -954,16 +955,17 @@
         <button type="submit">Discover</button>
       </form>
       <div class="home-idea-results" aria-live="polite"></div>`;
-    // Participation and collaboration settings are in You (Your work); the
-    // collaboration panel still answers the box's lookup from there.
+    // Collaborations are listed in You and open on their own page; joining
+    // and leaving are in Settings. This box still uses the same lookup.
     const settings = settingsEl();
     const collaboration = window.HPOECollaborationPilot === true && profile()?.user_id && window.supabase && settings
       ? window.HPOECollaboration?.mount(settings, window.supabase, profile().user_id, profile, () => {}, idea => {
         window.AppNav?.go?.('home');
         el.querySelector('#home-idea-input').value = idea;
         el.querySelector('form').requestSubmit();
-      })
+      }, workEl)
       : null;
+    showCollaborations = collaboration?.showList || null;
     let searchRequest = 0;
     el.querySelector('#home-idea-input').addEventListener('input', () => {
       searchRequest += 1;
@@ -1136,16 +1138,16 @@
     paintSignals();
   }
 
-  // One actionable collaboration, not a second activity dashboard. Its
-  // canonical detail in You still owns all status, explanation and consent.
+  // One actionable collaboration, not a second activity dashboard. The button
+  // opens that collaboration's own page, which owns status and consent.
   function paintSignals() {
     const next = digest().homeNextCollaboration?.();
     setSection('next', next ? `<h2 class="home-heading" id="home-next-title">Next step</h2>
       <div class="home-next-row"><div><strong>${esc(next.title)}</strong>${next.peer ? `<span>With ${esc(next.peer)}</span>` : ''}</div>
       <button type="button" class="home-next-action">${esc(next.label)}</button></div>` : '');
-    part('next')?.querySelector('.home-next-action')?.addEventListener('click', () => {
+    part('next')?.querySelector('.home-next-action')?.addEventListener('click', event => {
       if (state.memberId !== profile()?.id || state.accountId !== profile()?.user_id) return;
-      window.HPOECollaboration?.openCollaboration?.(next.id, { focus: next.focus });
+      window.HPOECollaboration?.openCollaboration?.(next.id, { focus: next.focus, opener: event.currentTarget });
     });
   }
 
@@ -1196,6 +1198,7 @@
     // You re-renders its profile; settings it had moved under Account go
     // with the old page, so bring them back to Your work (You moves them again).
     if (workEl && entrySettings && !entrySettings.isConnected) workEl.append(entrySettings);
+    showCollaborations?.();
   }
 
   async function refreshMine() {
@@ -1250,6 +1253,9 @@
     workEl = null;
     entrySettings = null;
     pilotEl = null;
+    showCollaborations = null;
+    window.HPOECollaboration?.closePage?.();
+    window.__hpoePendingOpen = null;
     window.AppNav?.setWaiting?.(0);
     host = null;
     state.memberId = null;
@@ -1287,7 +1293,7 @@
       mountGoal();
       // Rebuilt for another width while Inbox or You held the old parts.
       if (inbox && !inbox.classList.contains('home-offstage')) inbox.append(waitingEl);
-      if (you && !you.classList.contains('home-offstage')) you.append(workEl);
+      if (you && !you.classList.contains('home-offstage')) { you.append(workEl); showCollaborations?.(); }
     }
     state.memberId = p.id;
     state.accountId = p.user_id;

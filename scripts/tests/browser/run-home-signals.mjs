@@ -6,7 +6,8 @@
 // Serves this repository locally with the test-only fake client (no
 // production service is contacted) and checks, at desktop and phone widths:
 //   - a member with an actionable collaboration sees one next step on Home,
-//     and it opens that collaboration in You
+//     and it opens that collaboration on its own page, where
+//     one press of "We’ve started" records it and Home moves on
 //   - the activity dashboard, report, endorsements and network statistics are
 //     gone, not hidden
 //   - the evidence behind them still has every section, each item labelled by
@@ -40,7 +41,7 @@ const seed = (withRecords, role) => `(async () => {
     const task = db.project_tasks.find(t => t.id === 'dddddddd-dddd-4ddd-8ddd-dddddddddddd');
     Object.assign(task, { owner_id: me, status: 'done', completed_at: ago(2) });
   }
-  // Enrolled members have an opt-in on record; the collaboration panel in You reads it.
+  // Enrolled members have an opt-in on record; Settings reads it.
   db.hpoe_opt_in = ${withRecords} ? [{ user_id: window.currentUserProfile.user_id }] : [];
   const rpc = window.supabase.rpc.bind(window.supabase);
   window.supabase.rpc = async (name, args) => {
@@ -92,8 +93,57 @@ try {
     const shot = await app.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(out, 'home-next-' + layout + '.png'), Buffer.from(shot.data, 'base64'));
     await app.evaluate(`document.querySelector('.home-next-action').click(); true`);
-    await app.wait(`document.body.dataset.destination === 'you' && document.querySelector('#profile-modal .home-collaboration details[open]')`, 'canonical collaboration in You');
+    await app.wait(`document.body.dataset.destination === 'home' && document.querySelector('.collab-page[open] details[open]')`, 'the collaboration opens over Home');
+    await app.evaluate(`document.querySelector('.collab-page .collab-close').click(); true`);
+    await app.wait(`!document.querySelector('.collab-page[open]') && document.activeElement?.classList.contains('home-next-action')`, 'closing returns to the button that opened it');
+
+    // Agreed but not started: Home's button opens only that collaboration, and
+    // one press records the start.
+    await app.evaluate(`(async () => {
+      const rpc = window.supabase.rpc.bind(window.supabase);
+      window.__start = { phase: 'accepted', calls: [] };
+      const row = (id, recipe, phase) => ({ id, incoming: false, recipe, phase, own_confirmed: false, jointly_confirmed: false, peer_profile_id: '33333333-3333-4333-8333-333333333333' });
+      window.supabase.rpc = async (name, args) => {
+        if (name === 'hpoe_my_collaborations') return { data: [row('col-1', 'garden', window.__start.phase), row('col-2', 'workshop', 'declined')], error: null };
+        if (name === 'hpoe_advance') { window.__start.calls.push(args); window.__start.phase = 'started'; return { data: null, error: null }; }
+        return rpc(name, args);
+      };
+      window.HomeView.clear(); window.HomeView.show();
+      await window.StartDailyDigest.renderNetworkReflection(window.currentUserProfile);
+      return true;
+    })()`);
+    await app.wait(`${next}?.textContent === 'Open'`, 'the button says what it does');
+    await app.evaluate(`${next}.click(); true`);
+    const act = `document.querySelector('.collab-page[open] .collab-body > .home-action')`;
+    await app.wait(`${act}?.textContent === 'We’ve started'`, 'one filled button on the page');
+    const page = await app.evaluate(`document.querySelector('.collab-page').innerText`);
+    if (!page.includes('Explore a small community garden') || !/With Sam/.test(page)) fail(layout + ': the page does not say what and with whom: ' + page);
+    if (/coding session|fictional|211|delete my records|Remove for both/.test(page)) fail(layout + ': something else is on show: ' + page);
+    if (!await app.evaluate(`(() => { const r = ${act}.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.querySelector('.collab-page').scrollWidth <= innerWidth; })()`)) fail(layout + ': the button is not on the first screen');
+    await app.evaluate(`document.querySelectorAll('.toast,.toast-notification,.unified-network-notification,.synapse-notification').forEach(n => n.remove()); true`);
+    let picture = await app.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(out, 'start-' + layout + '.png'), Buffer.from(picture.data, 'base64'));
+    await app.evaluate(`${act}.click(); true`);
+    await app.wait(`${act}?.textContent === 'We did the first step' && document.querySelector('.collab-page [role=status]').textContent.startsWith('Started.')`, 'it says it started and what comes next');
+    const calls = await app.evaluate(`JSON.stringify(window.__start.calls.map(({ p_id, p_action }) => [p_id, p_action]))`);
+    if (calls !== '[["col-1","start"]]') fail(layout + ': start recorded as ' + calls);
+    await app.evaluate(`document.querySelector('.collab-page .collab-more').open = true; true`);
+    picture = await app.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(out, 'started-more-' + layout + '.png'), Buffer.from(picture.data, 'base64'));
+    await app.evaluate(`document.querySelector('.collab-page .collab-close').click(); window.AppNav.go('you'); true`);
+    await app.wait(`document.querySelectorAll('#profile-modal .collab-list [data-open-collaboration]').length === 2`, 'You lists each on one line');
+    await app.evaluate(`document.querySelector('.collab-list').scrollIntoView({ block: 'center' }); true`);
+    picture = await app.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(out, 'you-' + layout + '.png'), Buffer.from(picture.data, 'base64'));
+    if (/fictional|211|delete my records/.test(await app.evaluate(`document.querySelector('#profile-modal').innerText`))) fail(layout + ': You still holds what moved to Settings');
+    await app.evaluate(`window.SettingsModal.open(); document.querySelector('#settings-collaboration summary').click(); true`);
+    await app.wait(`/delete my records/.test(document.querySelector('#settings-collaboration').innerText)`, 'leaving is in Settings');
+    await app.evaluate(`document.querySelector('#settings-collaboration').scrollIntoView(); true`);
+    picture = await app.send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(out, 'settings-' + layout + '.png'), Buffer.from(picture.data, 'base64'));
+    await app.evaluate(`window.SettingsModal.close(); true`);
     if (await app.evaluate(panelShown)) fail(layout + ': the Next steps panel is on screen in You (duplicate)');
+    results.push(layout + ': Home opens one collaboration, one press starts it, and You lists it on one line');
     await app.evaluate(`window.AppNav.go('home'); try { sessionStorage.removeItem('app-destination'); } catch (_) {} true`);
     results.push(layout + ': one next action opens existing collaboration; no activity dashboard, report, endorsement or network-statistics feature');
 

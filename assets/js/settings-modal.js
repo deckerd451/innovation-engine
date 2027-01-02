@@ -183,6 +183,9 @@ ${photoKnown ? `
             <section class="settings-moved" id="settings-participation" hidden>${heading('fa-hands-helping', 'Participation')}
               <div class="settings-slot"></div>
             </section>
+            <section class="settings-moved" id="settings-collaboration" hidden>${heading('fa-handshake', 'Collaboration')}
+              <div class="settings-slot"></div>
+            </section>
             <section class="settings-moved" id="settings-apps" hidden>${heading('fa-plug', 'Connected apps')}
               <div class="settings-slot"></div>
             </section>
@@ -230,12 +233,13 @@ ${debug ? `
   let borrowed = []; // [element, placeholder] moved in from You
   let openedFor = null; // the member Settings was opened for
 
-  // The participation pilot (only when the member is eligible) and the
-  // Nearify row. Each is shown in Settings only if it exists and is meant to
+  // The participation pilot and collaboration's joining and leaving (only
+  // when the member is eligible) and the Nearify row. Each is shown in Settings only if it exists and is meant to
   // be shown.
   function borrow() {
     const parts = [
       ['settings-participation', document.querySelector('.home-entry-settings [data-participation-settings]'), el => !el.hidden],
+      ['settings-collaboration', document.querySelector('.home-entry-settings .home-collaboration'), el => !el.hidden],
       ['settings-apps', document.querySelector('#nearify-experience-row'), el => !!el.textContent.trim()],
     ];
     for (const [sectionId, el, show] of parts) {

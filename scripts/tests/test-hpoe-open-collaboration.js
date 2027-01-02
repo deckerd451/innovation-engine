@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 'use strict';
 
-// Journey 4: from a Daily Brief collaboration item to the action on Home.
+// Journey 4: from a Daily Brief collaboration item to the action itself.
 //  1. The brief item's button calls HPOECollaboration.openCollaboration with
 //     that collaboration's id; no button without an action or without the
 //     panel's API.
-//  2. openCollaboration shows Home and opens the collaboration panel on that
-//     collaboration (focused), also when Home mounts the panel afterwards.
+//  2. openCollaboration opens that one collaboration on a page of its own,
+//     over the current screen (no navigation), with its title focused, also
+//     when Home mounts afterwards. No other collaboration is on the page.
 //  3. The existing control then takes the action through hpoe_advance with
 //     the signed-in account as actor; a failed action says so.
-//  4. A collaboration no longer listed says so; members the panel is hidden
+//  4. A collaboration no longer listed says so; members collaboration is hidden
 //     from, and a changed account, get nothing.
+//  5. Removing for both members asks again before anything is sent.
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -39,8 +41,11 @@ class El extends EventTarget {
     this._open = false;
   }
   get isConnected() { return this.connected !== false; } // set connected = false to retire a mounted panel
-  append(...nodes) { for (const node of nodes) if (node && typeof node === 'object') this.children.push(node); }
+  append(...nodes) { for (const node of nodes) if (node && typeof node === 'object') { node.parent = this; this.children.push(node); } }
   appendChild(node) { this.append(node); return node; }
+  get parentElement() { return this.parent || null; }
+  getClientRects() { return []; }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter(el => el !== this); this.parent = null; }
   prepend(...nodes) { this.children.unshift(...nodes.filter(node => node && typeof node === 'object')); }
   replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
   setAttribute(name, value) { this.attributes[name] = String(value); }
@@ -58,6 +63,8 @@ class El extends EventTarget {
   all() { return this.children.flatMap(child => [child, ...child.all()]); }
 }
 doc.createElement = tag => new El(tag);
+doc.body = new El('body');
+doc.querySelectorAll = selector => (selector === '.collab-page' ? doc.body.children.filter(el => el.className === 'collab-page') : []);
 global.document = doc;
 global.Option = function Option(label, value) { return { label, value }; };
 
@@ -98,9 +105,12 @@ function fakeClient({ state = { eligible: true, enrolled: true, pending: false }
   };
 }
 const panelOf = container => container.children.find(child => child.tagName === 'DETAILS');
-const headingFor = (container, id) => panelOf(container).all().find(el => el.dataset.hpoeCollaboration === id);
-const buttonsIn = (container, text) => panelOf(container).all().filter(el => el.tagName === 'BUTTON' && el.textContent === text);
-const statusOf = container => panelOf(container).all().find(el => el.attributes.role === 'status');
+// The one collaboration page on screen (the latest mount's).
+const page = () => doc.body.children.find(el => el.className === 'collab-page');
+const title = () => page().all().find(el => el.tagName === 'H2');
+const buttons = text => page().all().filter(el => el.tagName === 'BUTTON' && el.textContent === text);
+const pageStatus = () => page().all().find(el => el.attributes.role === 'status');
+const shows = id => page()?.open === true && title().dataset.hpoeCollaboration === id && doc.activeElement === title();
 
 (async () => {
   // --- 1. The brief item's button ---------------------------------------------
@@ -129,50 +139,75 @@ const statusOf = container => panelOf(container).all().find(el => el.attributes.
   const otherType = vm.runInNewContext('this.render', sandbox)({ headline: 'x', action: { type: 'something_else', collaborationId: 'acc' } });
   assert.ok(!otherType.all().some(el => el.className === 'ie-brief-action'), 'only hpoe_open actions render');
 
-  // --- 2. Open in You (Your work), focused, even when the panel mounts later --
+  // --- 2. Open on its own page, focused, even when Home mounts later ---------
   delete global.__hpoePendingOpen;
   assert.equal(engine.openCollaboration('acc'), true);
-  assert.deepEqual(navigations, ['you'], 'You, where Your work holds the panel, is shown');
+  assert.deepEqual(navigations, [], 'the member stays on the screen they are on');
   const container = new El('div');
   const client = fakeClient();
   engine.mount(container, client, ACCOUNT, () => ({ user_id: ACCOUNT }));
   await settle();
-  assert.equal(panelOf(container).open, true, 'the panel opened');
-  assert.equal(doc.activeElement, headingFor(container, 'acc'), 'that collaboration is focused');
-  assert.equal(headingFor(container, 'acc').scrolled, true, 'and scrolled into view');
+  assert.ok(shows('acc'), 'that collaboration is open and its title focused');
+  assert.equal(title().textContent, 'Explore a small community garden');
+  assert.ok(!page().all().some(el => /coding session/.test(el.textContent)), 'no other collaboration is on the page');
+  assert.ok(!page().all().some(el => /fictional|211|delete my records/.test(el.textContent)), 'nor anything that is not this collaboration');
+  assert.equal(panelOf(container).open, false, 'joining and leaving stay closed in Settings');
   assert.equal(global.__hpoePendingOpen, null, 'the request is consumed');
 
   // Opening again while mounted (already open).
   engine.openCollaboration('started');
   await settle();
-  assert.equal(doc.activeElement, headingFor(container, 'started'));
+  assert.ok(shows('started'));
+  assert.equal(buttons('We’ve started').length, 0, 'an already started collaboration does not offer starting');
+  engine.openCollaboration('acc');
+  await settle();
 
   // --- 3. The existing control takes the action -------------------------------
-  const [startButton] = buttonsIn(container, 'Record that we started');
-  assert.ok(startButton, 'the accepted collaboration offers "Record that we started"');
+  const [startButton] = buttons('We’ve started');
+  assert.ok(startButton, 'the accepted collaboration offers "We’ve started"');
   startButton.click();
   await settle();
   assert.deepEqual(client.calls.filter(([name]) => name === 'hpoe_advance'), [['hpoe_advance', { p_actor: ACCOUNT, p_id: 'acc', p_action: 'start' }]],
     'through hpoe_advance, as the signed-in account');
+  assert.ok(shows('acc'), 'the page stays on that collaboration');
+  assert.match(pageStatus().textContent, /^Started\./, 'and says it was recorded');
+
+  // Removing for both members: asked again, cancelled, then confirmed.
+  const removals = () => client.calls.filter(([name, args]) => name === 'hpoe_advance' && args.p_action === 'remove');
+  const removeFor = () => buttons('Remove for both members')[0];
+  removeFor().click();
+  await settle();
+  assert.equal(removals().length, 0, 'the first press only asks');
+  assert.equal(doc.activeElement.textContent, 'Cancel', 'with the safe choice focused');
+  doc.activeElement.click();
+  await settle();
+  assert.equal(removals().length, 0, 'cancelling sends nothing');
+  assert.equal(doc.activeElement, removeFor());
+  removeFor().click();
+  buttons('Yes, remove it')[0].click();
+  await settle();
+  assert.deepEqual(removals(), [['hpoe_advance', { p_actor: ACCOUNT, p_id: 'acc', p_action: 'remove' }]]);
 
   // A collaboration no longer listed.
   engine.openCollaboration('gone');
   await settle();
-  assert.equal(statusOf(container).textContent, 'That collaboration is no longer in your list.');
-  assert.equal(doc.activeElement, panelOf(container).children[0], 'focus returns to the panel heading');
+  assert.equal(pageStatus().textContent, 'That collaboration is no longer in your list.');
+  assert.equal(doc.activeElement, title(), 'focus is on the page title');
 
+  container.connected = false; // one signed-in page at a time, as in the app
   const failing = new El('div');
   const failingClient = fakeClient({ advanceError: { message: 'not allowed' } });
   engine.mount(failing, failingClient, ACCOUNT, () => ({ user_id: ACCOUNT }));
   await settle();
   engine.openCollaboration('acc');
   await settle();
-  buttonsIn(failing, 'Record that we started')[0].click();
+  buttons('We’ve started')[0].click();
   await settle();
-  assert.equal(statusOf(failing).textContent, 'Could not complete that action. Please try again.', 'a failed action says so');
+  assert.equal(pageStatus().textContent, 'Could not complete that action. Please try again.', 'a failed action says so');
 
   // --- 4. Hidden panel, changed account --------------------------------------
 
+  failing.connected = false;
   const hidden = new El('div');
   const hiddenClient = fakeClient({ state: { eligible: false, enrolled: false, pending: false } });
   engine.mount(hidden, hiddenClient, ACCOUNT, () => ({ user_id: ACCOUNT }));
@@ -180,9 +215,13 @@ const statusOf = container => panelOf(container).all().find(el => el.attributes.
   engine.openCollaboration('acc');
   await settle();
   assert.equal(panelOf(hidden).hidden, true);
-  assert.equal(panelOf(hidden).open, false, 'a member the panel is hidden from gets nothing');
+  assert.ok(!page()?.open, 'a member the panel is hidden from gets nothing');
   assert.ok(!hiddenClient.calls.some(([name]) => name === 'hpoe_my_collaborations'), 'and nothing is read for them');
 
+  assert.equal(global.__hpoePendingOpen.id, 'acc');
+  hidden.connected = false;
+  // A press nobody could answer doesn't open something much later.
+  global.__hpoePendingOpen.at -= 60000;
   let profile = { user_id: ACCOUNT };
   const switched = new El('div');
   const switchedClient = fakeClient();
@@ -191,7 +230,7 @@ const statusOf = container => panelOf(container).all().find(el => el.attributes.
   profile = { user_id: 'someone-else' };
   engine.openCollaboration('acc');
   await settle();
-  assert.equal(panelOf(switched).open, false, 'after the account changes, the old panel does nothing');
+  assert.ok(!page()?.open, 'after the account changes, the old page does nothing');
 
   // Nothing to open.
   assert.equal(engine.openCollaboration(''), false);
@@ -220,9 +259,8 @@ const statusOf = container => panelOf(container).all().find(el => el.attributes.
     from: () => { const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: { user_id: ACCOUNT }, error: null }) }; return chain; },
   });
   const formOf = (panel, id) => {
-    const all = panelOf(panel).all();
-    const at = all.indexOf(headingFor(panel, id));
-    return all.slice(at).find(el => el.tagName === 'DETAILS');
+    assert.equal(title().dataset.hpoeCollaboration, id, panel && 'the form is this collaboration’s');
+    return page().all().find(el => el.tagName === 'DETAILS' && el.className !== 'collab-more');
   };
   const outcomePanel = new El('div');
   engine.mount(outcomePanel, outcomeClient(), ACCOUNT, () => ({ user_id: ACCOUNT }));
@@ -233,13 +271,13 @@ const statusOf = container => panelOf(container).all().find(el => el.attributes.
   await settle();
   assert.equal(doc.activeElement?.tagName, 'INPUT', 'the description field is focused');
   assert.equal(formOf(outcomePanel, 'none').open, true, 'the outcome form is expanded');
-  buttonsIn(outcomePanel, 'Propose for shared reuse')[0].click();
+  buttons('Propose for shared reuse')[0].click();
   await settle();
   assert.equal(outcomeCalls.length, 0, 'an empty description is not sent');
   engine.openCollaboration('none', { focus: 'propose' });
   await settle();
   doc.activeElement.value = '  Planting guide  ';
-  buttonsIn(outcomePanel, 'Propose for shared reuse')[0].click();
+  buttons('Propose for shared reuse')[0].click();
   await settle();
   assert.deepEqual(outcomeCalls.at(-1), { p_collaboration: 'none', p_action: 'propose', p_kind: 'asset', p_description: 'Planting guide' }, 'proposed through hpoe_change_reusable_outcome');
 
@@ -255,8 +293,8 @@ const statusOf = container => panelOf(container).all().find(el => el.attributes.
   // The proposer has no Confirm: asking for it lands on the collaboration, says so.
   engine.openCollaboration('mine', { focus: 'confirm' });
   await settle();
-  assert.equal(doc.activeElement, headingFor(outcomePanel, 'mine'));
-  assert.match(statusOf(outcomePanel).textContent, /no longer available/);
+  assert.equal(doc.activeElement, title());
+  assert.match(pageStatus().textContent, /no longer available/);
   assert.ok(!formOf(outcomePanel, 'mine').all().some(el => el.textContent === 'Confirm outcome and agree to reuse together'), 'the proposer cannot confirm their own outcome');
 
   // Reuse: only once confirmed.
@@ -268,15 +306,15 @@ const statusOf = container => panelOf(container).all().find(el => el.attributes.
   assert.deepEqual(outcomeCalls.at(-1), { p_collaboration: 'reuse', p_action: 'report_reuse', p_proposal: 'p-reuse' });
   engine.openCollaboration('review', { focus: 'reuse' });
   await settle();
-  assert.equal(doc.activeElement, headingFor(outcomePanel, 'review'), 'no reuse before confirmation');
+  assert.equal(doc.activeElement, title(), 'no reuse before confirmation');
   assert.ok(!formOf(outcomePanel, 'review').all().some(el => el.textContent === 'Report that we reused this outcome'));
 
   // Withdrawn by the other member before the review: the step is gone.
   delete outcomes.review;
   engine.openCollaboration('review', { focus: 'confirm' });
   await settle();
-  assert.equal(doc.activeElement, headingFor(outcomePanel, 'review'));
-  assert.match(statusOf(outcomePanel).textContent, /no longer available/);
+  assert.equal(doc.activeElement, title());
+  assert.match(pageStatus().textContent, /no longer available/);
 
   // A refused change (e.g. the server's checks) says so.
   outcomes.review = { proposal_id: 'p-review', collaboration_id: 'review', kind: 'asset', description: 'Shared checklist', own_proposal: false, confirmed: false, own_reuse: false, joint_reuse: false };

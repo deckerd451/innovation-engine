@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import { appHarness } from './helpers/app-harness.mjs';
 
@@ -25,21 +26,52 @@ await app.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
   };
 })();` });
 const require = createRequire(import.meta.url);
-const panel = 'document.querySelector(".home-collaboration")';
-const click = text => run(`Array.from(${panel}.querySelectorAll('button')).find(b=>b.textContent===${JSON.stringify(text)}).click();true`);
+// node run-hpoe-collaboration.mjs [outDir]: keep a picture of the page.
+const shot = async name => {
+  fs.mkdirSync(process.argv[2], { recursive: true });
+  const { data } = await app.send('Page.captureScreenshot', { format: 'png' });
+  fs.writeFileSync(path.join(process.argv[2], `${name}.png`), Buffer.from(data, 'base64'));
+};
+// Two places: one collaboration on its own page, and Settings for joining,
+// leaving and everything that isn't a collaboration.
+const panel = 'document.querySelector(".collab-page")';
+const settings = 'document.querySelector(".home-collaboration")';
+const clickIn = (where, text) => run(`Array.from(${where}.querySelectorAll('button')).find(b=>b.textContent===${JSON.stringify(text)}).click();true`);
+const click = text => clickIn(panel, text);
 const clickIdea = text => run(`Array.from(document.querySelectorAll('.home-possibility button')).find(b=>b.textContent===${JSON.stringify(text)}).click();true`);
-const waitText = text => app.wait(`${panel}.textContent.includes(${JSON.stringify(text)})`, text);
-async function open() {
-  await app.wait(`${panel} && !${panel}.hidden`, 'eligible collaboration control');
-  await run(`${panel}.querySelector('summary').click();true`);
+const waitText = text => app.wait(`${panel}?.textContent.includes(${JSON.stringify(text)})`, text);
+const waitSettings = text => app.wait(`${settings}.textContent.includes(${JSON.stringify(text)})`, text);
+const closeCase = () => run(`document.querySelector('.collab-page[open] .collab-close')?.click();true`);
+// You lists collaborations one line each; the line opens its page.
+async function showYou() {
+  await closeCase();
+  await run("window.SettingsModal.close();window.AppNav.go('home');window.AppNav.go('you');true");
+  await app.wait("document.querySelector('#profile-modal .home-work')", 'You holds the list');
 }
+async function open(id = 'test-invite') {
+  await showYou();
+  const line = `document.querySelector('#profile-modal .collab-list [data-open-collaboration="${id}"]')`;
+  await app.wait(`${line}?.getClientRects().length`, 'the collaboration is listed in You');
+  await run(`${line}.click();true`);
+  await app.wait(`${panel}?.open && ${panel}.querySelector('h2').dataset.hpoeCollaboration===${JSON.stringify(id)} && !${panel}.textContent.includes('Opening')`, 'the collaboration page');
+}
+// Joining and leaving: the real Settings dialog.
+async function openSettings() {
+  await closeCase();
+  await run("window.SettingsModal.close();window.SettingsModal.open();true");
+  await app.wait(`${settings}?.closest('#settings-modal') && ${settings}.getClientRects().length`, 'collaboration is in Settings');
+  await run(`${settings}.open=false;true`);
+  await app.sleep(50);
+  await run(`${settings}.querySelector('summary').click();true`);
+}
+const closeSettings = () => run("window.SettingsModal.close();true");
 try {
   for (const width of [390, 1280]) {
     await app.load(width, 844);
     await app.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await run(fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8') + ';true');
     assert.equal(await run('window.HPOECollaborationPilot === true && window.HPOECompositionalPilot !== true && window.HPEResearchPilot !== true'), true);
-    await app.wait(`${panel}?.hidden`, 'collaboration hidden without audience authorization');
+    await app.wait(`${settings}?.hidden`, 'collaboration hidden without audience authorization');
     await run(`(async () => {
       const client = window.supabase;
       const from = client.from.bind(client);
@@ -185,20 +217,20 @@ try {
       window.__test.switch('c');
       return true;
     })()`);
-    assert.equal(await run(`${panel}.hidden`), true, 'account outside audience cannot see invitation controls');
+    assert.equal(await run(`${settings}.hidden`), true, 'account outside audience cannot see invitation controls');
     await run("const input=document.querySelector('#home-idea-input');input.value='community garden';input.form.requestSubmit();true");
     await app.wait("document.querySelector('.home-possibility')?.textContent.includes('Starter plan')", 'starter plan outside the pilot audience');
     assert.equal(await run("document.querySelector('.home-possibility').textContent.includes('Open editable project draft')"), true);
     assert.equal(await run("document.querySelector('.home-possibility').textContent.includes('Open collaboration settings')"), false);
     await run("window.__test.switch('a');true");
-    await open();
-    await waitText('Opt in to collaboration');
-    assert.equal(await run(`${panel}.querySelector('a').href`), 'https://www.tuw.org/211');
-    assert.equal(await run(`${panel}.textContent.includes('Generate a fictional development chain')`), false,
+    await openSettings();
+    await waitSettings('Opt in to collaboration');
+    assert.equal(await run(`${settings}.querySelector('a').href`), 'https://www.tuw.org/211');
+    assert.equal(await run(`${settings}.textContent.includes('Generate a fictional development chain')`), false,
       'eligible accounts must opt in before seeing fictional generation');
-    await click('Opt in to collaboration');
-    await waitText('Use the prompt above');
-    await waitText('Generate a fictional development chain');
+    await clickIn(settings, 'Opt in to collaboration');
+    await waitSettings('Type an idea on Home');
+    await waitSettings('Generate a fictional development chain');
     await run(`window.HPOESyntheticPilot=true;Object.defineProperty(window.supabase,'functions',{configurable:true,value:{
       invoke: async (name, options) => {
         if(name!=='hpoe-synthesize'||JSON.stringify(options.body)!=='{"operation":"synthetic"}') throw Error('Unexpected synthetic input');
@@ -209,15 +241,17 @@ try {
           nextUsesCapability:'Charting',constraints:'Fictional data only'
         }}};
       }
-    }});${panel}.open=false;true`);
-    await app.sleep(50);
-    await open();
-    await waitText('Generate a fictional development chain');
-    await click('Generate a fictional development chain');
-    await waitText('Reusable output: Invented guide');
+    }});true`);
+    await openSettings();
+    await waitSettings('Generate a fictional development chain');
+    await clickIn(settings, 'Generate a fictional development chain');
+    await waitSettings('Reusable output: Invented guide');
     await run('window.__test.providerDown=true;true');
-    await click('Generate a fictional development chain');
-    await waitText('AI generation is unavailable');
+    await clickIn(settings, 'Generate a fictional development chain');
+    await waitSettings('AI generation is unavailable');
+    assert.equal(await run(`Array.from(${settings}.querySelectorAll('button')).some(b=>b.textContent==='We’ve started')`), false, 'Settings holds no collaboration');
+    await closeSettings();
+    await app.wait(`${settings}.closest('.home-entry-settings')`, 'Settings gives its rows back');
     assert.equal(await run("document.querySelectorAll('.home-idea input:not([type=checkbox])').length"), 1);
     // Home has no example links: the member types into the one question.
     await run("window.__test.noMatch=true;document.querySelector('#home-idea-input').value='Explore a community garden';document.querySelector('#home-idea-input').focus();true");
@@ -260,8 +294,10 @@ try {
     await run("window.closeEnhancedProjectModal();document.querySelector('.home-possibility details').open=true;true");
     assert.equal(await run("document.querySelector('.home-possibility details').textContent.includes('Gardening: still needed')"), true);
     await run("Array.from(document.querySelectorAll('.home-possibility button')).find(el=>el.textContent==='Save idea for later').click();true");
-    await app.wait(`${panel}.querySelector('summary').textContent.includes('Saved idea')`, 'saved idea visible in settings');
-    await click('Revisit: Explore a small community garden');
+    await showYou();
+    await app.wait("document.querySelector('#profile-modal .collab-saved')?.textContent.includes('Saved idea: Explore a small community garden')", 'saved idea is in You');
+    await clickIn("document.querySelector('.collab-saved')", 'Revisit');
+    await app.wait("document.body.dataset.destination==='home'", 'revisiting goes to Home');
     await app.wait("document.querySelector('.home-possibility')?.textContent.includes('Starter plan')", 'saved idea reruns planning');
     await run("document.querySelector('.home-possibility details').open=true;true");
     await clickIdea('Find relevant organizations and opportunities');
@@ -284,36 +320,46 @@ try {
     await run("window.__test.switch('b');true");
     await open();
     await waitText('Accept invitation');
-    assert.equal(await run(`${panel}.textContent.includes('Revisit:')`), false, 'saved idea stays with its account');
-    assert.equal(await run(`${panel}.querySelector('summary').textContent`), 'Review collaboration invitation');
+    assert.equal(await run("Boolean(document.querySelector('.collab-saved'))"), false, 'saved idea stays with its account');
+    assert.match(await run("document.querySelector('#profile-modal .collab-list').textContent"), /Explore a small community gardenInvitation to answer/, 'the list says an invitation waits, without naming anyone');
+    assert.equal(await run(`${panel}.querySelector('.collab-peer').textContent`), '', 'the inviter is not named before it is accepted');
+    assert.equal(await run(`/fictional|211|delete my records/.test(${panel}.textContent)`), false, 'the page holds only this collaboration');
     assert.equal(await run(`${panel}.textContent.includes('Private fixture draft')`), false);
     assert.equal(await run(`${panel}.textContent.includes('Open your conversation')`), false);
     await click('Accept invitation');
-    await waitText('Both members agreed');
+    await waitText('We’ve started');
+    if (process.argv[2]) await shot(`accepted-${width}`);
     await click('Open your conversation');
-    assert.equal(await run('window.__test.messages.length'), 1);
-    await click('Record that we started');
-    await waitText('Confirm we completed the first action');
-    await click('Open project creation');
+    await app.wait('window.__test.messages.length===1', 'the conversation opens');
+    assert.equal(await run(`${panel}.open`), false, 'the page makes way for the conversation');
+    await open();
+    await click('We’ve started');
+    await waitText('We did the first step');
+    await waitText('Started. ');
+    assert.equal(await run(`${panel}.open && !Array.from(${panel}.querySelectorAll('button')).some(b=>b.textContent==='We’ve started')`), true, 'one press starts it, on the same page');
+    await run(`${panel}.querySelector('.collab-more').open=true;true`);
+    await click('Turn this into a project');
+    await app.wait('window.__test.projects===2', 'project creation opens');
     assert.equal(await run('window.__test.projects'), 2);
     await app.wait("document.querySelector('#enhanced-project-description')?.value.includes('one-bed trial')", 'editable project draft');
     assert.match(await run('window.__test.draft.description'), /one-bed trial/);
     assert.ok(!(await run('JSON.stringify(window.__test.draft)')).includes('Private fixture draft'));
     await run('window.closeEnhancedProjectModal();true');
-    await click('Confirm we completed the first action');
-    await waitText('You confirmed the first action');
+    await open();
+    await click('We did the first step');
+    await waitText('You confirmed the first step');
     assert.equal(await run(`${panel}.textContent.includes('Draft the next step')`), false);
 
     await run("window.__test.switch('a');true");
     await open();
-    await waitText('Confirm we completed the first action');
-    await click('Confirm we completed the first action');
-    await waitText('Both members confirmed the first action');
+    await waitText('We did the first step');
+    await click('We did the first step');
+    await waitText('You both confirmed the first step');
     await waitText('If you have a sketch');
     // Not met at an event: no question.
     assert.equal(await run(`${panel}.textContent.includes('Did meeting there lead to this collaboration?')`), false);
     // Met at Show & Tell before this began: each member is asked, privately.
-    await run(`window.__test.metAt=true;${panel}.open=false;true`);
+    await run(`window.__test.metAt=true;true`);
     await app.sleep(100);
     await open();
     await waitText('You two met at Show & Tell. Did meeting there lead to this collaboration? Only you see your answer.');
@@ -337,30 +383,34 @@ try {
     await app.wait("document.querySelector('.home-mine-list')?.textContent.includes('Explore a small community garden')", 'created project returns to Home continuity');
     assert.equal(await run("window.supabase.__db.projects.some(p=>p.title==='Explore a small community garden' && p.required_skills.includes('Gardening'))"), true,
       'project and its capability requirements persist in the test database');
-    await run(`window.__test.history=true;${panel}.open=false;true`);
-    await app.sleep(100);
-    await open();
-    await waitText('More collaborations');
-    assert.equal(await run(`${panel}.textContent.includes('Both members confirmed the first action')`), false);
-    await click('More collaborations');
-    await waitText('Both members confirmed the first action');
-    await waitText('Previous collaborations');
-    await run(`window.HPOEReusableOutcomes=true;${panel}.open=false;true`);
+    // More than one page of collaborations: the list loads the rest on
+    // request, and a page opens wherever its collaboration is.
+    await run('window.__test.history=true;true');
+    await showYou();
+    const listed = id => `Boolean(document.querySelector('#profile-modal .collab-list [data-open-collaboration="${id}"]'))`;
+    await app.wait(listed('history-19'), 'the first page is listed');
+    assert.equal(await run(listed('test-invite')), false);
+    await clickIn("document.querySelector('.collab-list')", 'More collaborations');
+    await app.wait(listed('test-invite'), 'the rest is listed');
+    assert.equal(await run("Array.from(document.querySelectorAll('.collab-list button')).some(b=>b.textContent==='More collaborations')"), false);
+    await run("window.HPOECollaboration.openCollaboration('test-invite');true");
+    await waitText('You both confirmed the first step');
+    await run(`window.HPOEReusableOutcomes=true;window.__test.history=false;true`);
     await app.sleep(100);
     await open();
     await waitText('What came out of this collaboration?');
-    await run(`const outcome=${panel}.querySelector('details');outcome.open=true;outcome.querySelector('input').value='Fictional checklist';true`);
+    await run(`const outcome=${panel}.querySelector('details:not(.collab-more)');outcome.open=true;outcome.querySelector('input').value='Fictional checklist';true`);
     await click('Propose for shared reuse');
     await waitText('One member reported this');
     assert.equal(await run(`${panel}.textContent.includes('Confirm outcome and agree to reuse together')`), false);
     await run("window.__test.history=false;window.__test.switch('b');true");
     await open();
     await waitText('Confirm outcome and agree to reuse together');
-    await run(`${panel}.querySelector('details').open=true;true`);
+    await run(`${panel}.querySelector('details:not(.collab-more)').open=true;true`);
     await click('Confirm outcome and agree to reuse together');
     await waitText('Both members confirmed this');
     await waitText('try the confirmed asset on one new task');
-    await run(`${panel}.querySelector('details').open=true;true`);
+    await run(`${panel}.querySelector('details:not(.collab-more)').open=true;true`);
 
     const violations = await run(`axe.run(${panel}, {runOnly:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}).then(r=>r.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.target)})))`);
     assert.deepEqual(violations, []);
@@ -370,37 +420,39 @@ try {
     await run("window.__test.switch('a');true");
     await open();
     await waitText('Report that we reused this outcome');
-    await run(`${panel}.querySelector('details').open=true;true`);
+    await run(`${panel}.querySelector('details:not(.collab-more)').open=true;true`);
     await click('Report that we reused this outcome');
     await waitText('Both members reported using this outcome');
     await waitText('write down what made the asset useful');
-    assert.equal(await run(`${panel}.textContent.includes('Plan a new idea')`), false);
-    await run(`window.HPOEStructuredDiscovery=true;${panel}.open=false;true`);
+    assert.equal(await run(`${settings}.textContent.includes('Plan a new idea')`), false);
+    await run(`window.HPOEStructuredDiscovery=true;true`);
     await app.sleep(100);
-    await open();
-    await waitText('Plan a new idea');
-    await run(`const planner=Array.from(${panel}.querySelectorAll('details')).find(node=>node.firstChild.textContent==='Plan a new idea');
+    await openSettings();
+    await waitSettings('Plan a new idea');
+    await run(`const planner=Array.from(${settings}.querySelectorAll('details')).find(node=>node.firstChild.textContent==='Plan a new idea');
       planner.open=true;
       const [goal, skills, resources]=planner.querySelectorAll('input');
       goal.value='Plan a neighborhood oral history walk';
       skills.value='Project management, Gardening, Editing';
       resources.value='Route permissions';
       true`);
-    await click('Find a first step');
-    await waitText('Capabilities to find: editing');
-    await waitText('Resources to verify: route permissions');
-    await waitText('Synthetic B lists gardening');
-    const discoveryViolations = await run(`axe.run(${panel}, {
+    await clickIn(settings, 'Find a first step');
+    await waitSettings('Capabilities to find: editing');
+    await waitSettings('Resources to verify: route permissions');
+    await waitSettings('Synthetic B lists gardening');
+    const discoveryViolations = await run(`axe.run(${settings}, {
       runOnly:['wcag2a','wcag2aa','wcag21aa','wcag22aa']
     }).then(r=>r.violations.map(v=>v.id))`);
     assert.deepEqual(discoveryViolations, []);
 
+    await closeSettings();
+    await open();
     assert.equal(await run(`${panel}.textContent.includes('Shared development plan')`), false);
-    await run(`window.HPOESharedDiscovery=true;${panel}.open=false;true`);
+    await run(`window.HPOESharedDiscovery=true;true`);
     await app.sleep(100);
     await open();
     await waitText('Shared development plan');
-    const openShared = () => run(`Array.from(${panel}.querySelectorAll('details')).find(d=>d.firstChild.textContent==='Shared development plan').open=true;true`);
+    const openShared = () => run(`Array.from(${panel}.querySelectorAll('details')).find(d=>d.firstChild.textContent==='Shared development plan').open=true;${panel}.querySelector('.collab-more').open=true;true`);
     await openShared();
     await waitText('Write a shared plan');
     await click('Write a shared plan');
@@ -431,28 +483,25 @@ try {
     assert.equal(await run(`${panel}.textContent.includes('Proposed sequence: Try checklist')`), false);
     await click('Withdraw the shared plan');
     await waitText('Write a shared plan');
-    await run(`window.__test.extraSharedCase=true;${panel}.open=false;true`);
-    await app.sleep(100);
-    await open();
+    // Another collaboration opens alone: one page, one shared plan.
+    await run('window.__test.extraSharedCase=true;true');
+    await open('secondary-case');
     const sharedPanels = `Array.from(${panel}.querySelectorAll('details')).filter(d=>d.firstChild.textContent==='Shared development plan')`;
-    await app.wait(`${sharedPanels}.length===2`, 'two available shared plans');
-    await run(`${sharedPanels}[0].open=true;true`);
-    await app.wait(`${sharedPanels}[0].open`, 'first shared plan open');
-    await run(`${sharedPanels}[1].open=true;true`);
-    await app.wait(`!${sharedPanels}[0].open&&${sharedPanels}[1].open`, 'only the current plan remains open');
+    assert.equal(await run(`${sharedPanels}.length`), 1);
+    assert.equal(await run(`${panel}.querySelector('h2').textContent`), 'Explore a beginner coding session');
     await run("window.__test.extraSharedCase=false;true");
     await run("window.HPOESharedDiscovery=false;window.__test.switch('a');true");
     await open();
 
     assert.equal(await run(`${panel}.textContent.includes('Reuse across collaborations')`), false);
-    await run(`window.HPOEOutcomeTransfer=true;${panel}.open=false;true`);
+    await run(`window.HPOEOutcomeTransfer=true;true`);
     await app.sleep(100);
     await open();
     await waitText('Reuse across collaborations');
-    const openTransfer = () => run(`Array.from(${panel}.querySelectorAll('details')).find(d=>d.firstChild.textContent==='Reuse across collaborations').open=true;true`);
+    const openTransfer = () => run(`Array.from(${panel}.querySelectorAll('details')).find(d=>d.firstChild.textContent==='Reuse across collaborations').open=true;${panel}.querySelector('.collab-more').open=true;true`);
     await openTransfer();
     await waitText('No authorized reuse is available');
-    await run(`window.__test.transfer=true;${panel}.open=false;true`);
+    await run(`window.__test.transfer=true;true`);
     await app.sleep(100);
     await open();
     await openTransfer();
@@ -462,7 +511,7 @@ try {
     await app.wait(`!${panel}.textContent.includes('Report reuse in this collaboration')`, 'transfer report refresh');
     await openTransfer();
     await waitText('You reported using this outcome here.');
-    await run(`window.__test.converged=true;${panel}.open=false;true`);
+    await run(`window.__test.converged=true;true`);
     await app.sleep(100);
     await open();
     await openTransfer();
@@ -478,13 +527,13 @@ try {
     await run(`Array.from(${incomingSections}[1].querySelectorAll('button')).find(b=>b.textContent==='Report reuse in this collaboration').click();true`);
     await app.wait('window.__test.secondTransferUsed === true', 'the second grant receives its own reuse report');
 
-    await run(`window.__test.pendingTarget=true;${panel}.open=false;true`);
+    await run(`window.__test.pendingTarget=true;true`);
     await app.sleep(100);
     await open();
     await openTransfer();
     await waitText('Waiting for the follow-on invitation to be accepted.');
     assert.equal(await run(`${panel}.textContent.includes('Authorize reuse in this collaboration')`), false);
-    await run(`window.__test.pendingTarget=false;${panel}.open=false;true`);
+    await run(`window.__test.pendingTarget=false;true`);
     await app.sleep(100);
     await open();
     await openTransfer();
@@ -500,12 +549,26 @@ try {
       ['p_profile_id', 'p_proposal', 'p_recipe', 'p_source']);
 
 
-    await run(`${panel}.querySelector('details').open=true;true`);
+    await run(`${panel}.querySelector('details:not(.collab-more)').open=true;true`);
     await click('Withdraw this outcome');
     await waitText('Propose for shared reuse');
-    await click('Leave collaborations and delete my records');
-    await waitText('Opt in to collaboration');
-    assert.equal(await run(`${panel}.textContent.includes('Plan a new idea')`), false);
+    // Leaving asks again, and cancelling keeps everything.
+    await openSettings();
+    await waitSettings('Leave collaborations and delete my records');
+    await clickIn(settings, 'Leave collaborations and delete my records');
+    await app.sleep(100);
+    assert.equal(await run("document.activeElement.textContent"), 'Cancel');
+    await clickIn(settings, 'Cancel');
+    await closeSettings();
+    await open();
+    await openSettings();
+    await waitSettings('Leave collaborations and delete my records');
+    await clickIn(settings, 'Leave collaborations and delete my records');
+    await clickIn(settings, 'Yes, leave and delete');
+    await waitSettings('Opt in to collaboration');
+    assert.equal(await run(`${settings}.textContent.includes('Plan a new idea')`), false);
+    assert.equal(await run("Boolean(document.querySelector('.collab-page[open]'))"), false);
+    await closeSettings();
     assert.equal(await run("localStorage.getItem('hpoe-starter:a')"), null, 'withdrawal clears the saved topic');
     console.log(`HPOE collaboration, opt-out and accessibility passed at ${width}px`);
   }

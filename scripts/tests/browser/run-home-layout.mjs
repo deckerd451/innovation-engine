@@ -146,7 +146,7 @@ try {
         const text = await app.evaluate(`${row}?.closest('.home-row')?.innerText || ''`);
         if (!/proposed an outcome of "Explore a small community garden"\. Confirm it if you agree\./.test(text) || !text.includes('Review the outcome')) fail(`${tag}: #444 row ${text}`);
         await app.evaluate(`${row}.click(); true`);
-        await app.wait(`document.body.dataset.destination === 'you' && document.activeElement?.textContent === 'Confirm outcome and agree to reuse together'`, `${tag}: #444 opens in You with Confirm focused`);
+        await app.wait(`document.body.dataset.destination === 'inbox' && document.activeElement?.textContent === 'Confirm outcome and agree to reuse together'`, `${tag}: #444 opens over Inbox with Confirm focused`);
       }
       await app.evaluate(`window.AppNav.go('home'); true`);
       await app.sleep(300);
