@@ -13,7 +13,7 @@ The captures use the same synthetic member and browser fixture. The baseline is 
 
 - Ordinary names, skills and keywords use existing community search. Requests beginning with “Search for” or “Find” go directly to search. Explicit learning requests retain the existing participation-pilot learning behavior.
 - For an eligible account, a supported collaboration idea can yield one proposal, with the listed skills that explain it, prerequisites, a first step and a voluntary invitation. When no match is available, Home offers a starter plan with a solo first action, roles to confirm, resources to verify, and targeted community discovery. The member can open the existing editable project form or save one idea in this browser to check again later. The raw idea stays in the browser for the collaboration flow.
-- Participation settings and Collaboration settings sit under the prompt. Enrollment and withdrawal remain available as before. A pending collaboration invitation retains its own actionable label. Existing inbox attention still takes priority. The server-side audience, account checks and feature flags use the existing values and policies.
+- Participation and collaboration's joining, leaving and planning are in Settings. Each collaboration is one line in You and opens on a page of its own, which Home's next step and Inbox open directly. Enrollment and withdrawal remain available as before. A pending collaboration invitation retains its own actionable label. Existing inbox attention still takes priority. The server-side audience, account checks and feature flags use the existing values and policies.
 
 ## Validation
 

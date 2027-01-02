@@ -162,7 +162,7 @@ const plain = value => JSON.parse(JSON.stringify(value)); // across vm realms
   const next = plain(page.StartDailyDigest.homeNextCollaboration());
   assert.equal(next.id, expected.action.collaborationId);
   assert.equal(next.title, expected.collaboration_title);
-  assert.ok(['Mark started', 'Confirm first action', 'Record outcome', 'Report reuse'].includes(next.label));
+  assert.ok(['Open', 'Record outcome', 'Report reuse'].includes(next.label));
   assert.doesNotMatch(JSON.stringify(next), /PAIR-PRIVATE|invitation|outcome_confirm/);
   assert.equal(loadDigest({ id: 'someone-else', user_id: 'auth-other' }, brief).StartDailyDigest.homeNextCollaboration(), null);
   assert.equal(loadDigest(null, brief).StartDailyDigest.homeNextCollaboration(), null);

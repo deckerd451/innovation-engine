@@ -210,7 +210,7 @@ global.window = {
   const communityBuilder = source.slice(source.indexOf('function _buildCommunityOpen'), source.indexOf('function _buildOpportunitiesForYou'));
   assert.doesNotMatch(communityBuilder, /hpoe/i);
   assert.match(fs.readFileSync(path.join(root, 'assets/js/start-daily-digest.js'), 'utf8'), /key: 'collaboration'/);
-  assert.match(fs.readFileSync(path.join(root, 'assets/js/hpoe-collaboration.js'), 'utf8'), /recipeTitle, openCollaboration, mount \}\)/);
+  assert.match(fs.readFileSync(path.join(root, 'assets/js/hpoe-collaboration.js'), 'utf8'), /recipeTitle, openCollaboration, closePage, mount \}\)/);
 
   console.log('daily brief hpoe collaboration: ok');
 })().catch((error) => { console.error(error); process.exit(1); });

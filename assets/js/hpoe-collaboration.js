@@ -242,7 +242,7 @@
     return defaultAction;
   }
 
-  function mount(container, client, accountId, getProfile, onAvailability = () => {}, revisit = () => {}) {
+  function mount(container, client, accountId, getProfile, onAvailability = () => {}, revisit = () => {}, work = null) {
     const current = () => container.isConnected && root.HPOECollaborationPilot === true &&
       getProfile()?.user_id === accountId;
     const savedKey = 'hpoe-starter:' + accountId;
@@ -256,9 +256,12 @@
       if (key) root.localStorage.setItem(savedKey, key);
       else root.localStorage.removeItem(savedKey);
     }
+    // Three places, one job each: a collaboration opens on a page of its own
+    // (over the screen the member is on), You lists them one line each, and
+    // Settings holds joining, leaving and everything that isn't a collaboration.
     const details = document.createElement('details');
     const label = document.createElement('summary');
-    label.textContent = 'Collaboration settings';
+    label.textContent = 'Joining, leaving and local support';
     const body = document.createElement('div');
     const status = document.createElement('p');
     status.setAttribute('role', 'status');
@@ -277,12 +280,81 @@
     let eligible = false;
     let enrolled = false;
     let availabilityKnown = false;
-    // A collaboration the Daily Brief asked to open ({ id, focus }), focused
-    // after the next refresh. Case headings and each case's outcome controls
-    // by collaboration id, rebuilt on every refresh.
-    let pendingFocus = null;
-    const caseHeadings = new Map();
-    const outcomeControls = new Map();
+
+    // One page per session: a page left by an earlier mount (another account
+    // or a rebuilt Home) goes with it.
+    closePage();
+    const page = document.createElement('dialog');
+    page.className = 'collab-page';
+    const pageTitle = document.createElement('h2');
+    pageTitle.id = 'collab-page-title';
+    pageTitle.tabIndex = -1;
+    page.setAttribute('aria-labelledby', pageTitle.id);
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.className = 'collab-close';
+    closeButton.setAttribute('aria-label', 'Close');
+    closeButton.textContent = '×';
+    const pagePeer = document.createElement('p');
+    pagePeer.className = 'collab-peer';
+    const pageStatus = document.createElement('p');
+    pageStatus.className = 'collab-status';
+    pageStatus.setAttribute('role', 'status');
+    const pageBody = document.createElement('div');
+    pageBody.className = 'collab-body';
+    page.append(closeButton, pageTitle, pagePeer, pageStatus, pageBody);
+    closeButton.addEventListener('click', () => hidePage());
+    // A tap on the backdrop closes it, as Settings does.
+    page.addEventListener('click', event => { if (event.target === page) hidePage(); });
+    // The app's own shortcuts listen on the document and would take Escape (and
+    // act on the screen underneath), so keys pressed here stay here.
+    page.tabIndex = -1;
+    page.addEventListener('keydown', event => {
+      event.stopPropagation();
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      hidePage();
+    });
+    // This event comes after the page has closed; if it was reopened meanwhile,
+    // the new page is not this event's to reset.
+    page.addEventListener('close', () => {
+      if (page.open) return;
+      openId = null;
+      pageRequest += 1;
+      restoreFocus();
+    });
+    let openId = null;
+    let pageRequest = 0;
+    let opener = null;
+    // The controls of the open collaboration's outcome form (see renderPage).
+    let outcomeControls = null;
+
+    function showPage() {
+      if (!page.parentElement) document.body.append(page);
+      if (page.open) return;
+      if (typeof page.showModal === 'function') page.showModal();
+      else page.open = true;
+    }
+    // refocus: false when another screen is about to open and take focus.
+    function hidePage({ refocus = true } = {}) {
+      if (!refocus) opener = null;
+      openId = null;
+      pageRequest += 1;
+      if (!page.open) return;
+      if (typeof page.close === 'function') page.close();
+      else page.open = false;
+    }
+    function restoreFocus() {
+      const from = opener;
+      opener = null;
+      if (!from) return;
+      // Home and the list are redrawn after a change, so the button may be new.
+      const back = from.isConnected ? from
+        : from.className ? document.querySelector('.' + from.className)
+          : [...list.querySelectorAll('[data-open-collaboration]')].find(el => el.dataset.openCollaboration === from.dataset.openCollaboration) || list.querySelector('h2');
+      back?.focus?.();
+    }
+
     async function updateAvailability() {
       const result = await client.rpc('hpoe_status', { p_actor: accountId });
       if (!current() || result.error) return false;
@@ -292,8 +364,6 @@
       availabilityKnown = true;
       details.hidden = !eligible && !enrolled;
       onAvailability(eligible && enrolled);
-      label.textContent = state?.pending ? 'Review collaboration invitation'
-        : eligible && savedIdea() ? 'Saved idea and collaboration settings' : 'Collaboration settings';
       return true;
     }
     let refreshDiscovery;
@@ -309,72 +379,40 @@
     };
     root.addEventListener('focus', onFocus);
 
-    // Open one collaboration (from the Daily Brief): the panel opens, the
-    // list refreshes, and that collaboration's heading is focused. Nothing is
-    // done for members the panel is hidden from.
-    function openCase(id, focus = null) {
+    // Open one collaboration (from Home, Inbox or the list in You) on its own
+    // page, over the current screen. Nothing is done for members collaboration
+    // is hidden from.
+    function openCase(id, focus = null, from = null) {
       if (!current() || !availabilityKnown || details.hidden || !id) return false;
-      pendingFocus = { id: String(id), focus: ['propose', 'confirm', 'reuse'].includes(focus) ? focus : null };
-      if (!details.open) details.open = true; // the toggle handler refreshes
-      else if (!busy) {
-        busy = true;
-        updateAvailability().then(() => refresh()).catch(() => {
-          if (current()) status.textContent = 'Collaboration options are unavailable. Close and reopen to retry.';
-        }).finally(() => { busy = false; });
-      }
+      // Safari doesn't focus a tapped button, so the button is passed along.
+      if (!page.open) opener = from || document.activeElement;
+      showPage();
+      renderPage(String(id), { focus: ['propose', 'confirm', 'reuse'].includes(focus) ? focus : null });
       return true;
-    }
-    // Focus the requested step: the outcome form's description ('propose'),
-    // its Confirm button ('confirm') or Report reuse ('reuse'), expanding the
-    // form. If that step is no longer available (someone else acted, it was
-    // withdrawn), the collaboration itself is focused and its current state
-    // is what shows.
-    function focusPending() {
-      if (!pendingFocus || !current()) return;
-      const { id, focus } = pendingFocus;
-      pendingFocus = null;
-      const heading = caseHeadings.get(id);
-      if (!heading) {
-        status.textContent = 'That collaboration is no longer in your list.';
-        label.focus();
-        return;
-      }
-      const controls = outcomeControls.get(id);
-      const target = focus && controls ? controls[focus] : null;
-      if (target) {
-        controls.disclosure.open = true;
-        target.scrollIntoView?.({ block: 'nearest' });
-        target.focus();
-        return;
-      }
-      if (focus) status.textContent = 'That step is no longer available. The collaboration shows where it stands now.';
-      heading.scrollIntoView?.({ block: 'nearest' });
-      heading.focus();
     }
     const onOpenRequest = event => {
       if (!current()) {
         root.removeEventListener('hpoe-open-collaboration', onOpenRequest);
         return;
       }
-      if (openCase(event?.detail?.id, event?.detail?.focus)) root.__hpoePendingOpen = null;
+      if (openCase(event?.detail?.id, event?.detail?.focus, event?.detail?.opener)) root.__hpoePendingOpen = null;
     };
     root.addEventListener('hpoe-open-collaboration', onOpenRequest);
     updateAvailability().then(() => {
+      if (!current()) return; // a later mount's request isn't this one's to take
       const request = root.__hpoePendingOpen;
-      if (request && current()) {
-        root.__hpoePendingOpen = null;
-        openCase(request.id, request.focus);
-      }
+      root.__hpoePendingOpen = null;
+      // Only a press the member is still waiting on; never one from earlier.
+      if (request && Date.now() - request.at < 20000) openCase(request.id, request.focus, request.opener);
     }).catch(() => {});
 
     let busy = false;
-    let pageOffset = 0;
     const pageSize = 20;
-
-    function paragraph(text) {
+    function paragraph(text, target = content, className = '') {
       const element = document.createElement('p');
       element.textContent = text;
-      content.append(element);
+      if (className) element.className = className;
+      target.append(element);
       return element;
     }
 
@@ -385,6 +423,7 @@
       element.textContent = title;
       element.addEventListener('click', async () => {
         if (!current() || busy) return;
+        const session = pageRequest;
         busy = true;
         element.disabled = true;
         feedback.textContent = '';
@@ -394,7 +433,8 @@
           if (auth.error || auth.data?.user?.id !== accountId) throw Error('Account changed');
           await action();
         } catch {
-          if (current()) feedback.textContent = 'Could not complete that action. Please try again.';
+          // Not on another collaboration opened meanwhile.
+          if (current() && (feedback !== pageStatus || session === pageRequest)) feedback.textContent = 'Could not complete that action. Please try again.';
         } finally {
           busy = false;
           element.disabled = false;
@@ -404,79 +444,327 @@
       return element;
     }
 
-    async function write(query, offset = pageOffset) {
+    // Something that can't be undone says so and asks again, in place.
+    function dangerButton(title, question, confirmTitle, action, target = content, feedback = status) {
+      const box = document.createElement('div');
+      box.className = 'collab-danger';
+      const ask = document.createElement('button');
+      ask.type = 'button';
+      ask.className = 'collab-danger-action';
+      ask.textContent = title;
+      const confirm = document.createElement('div');
+      confirm.hidden = true;
+      paragraph(question, confirm);
+      const settle = () => { confirm.hidden = true; ask.hidden = false; };
+      button(confirmTitle, action, confirm, feedback).className = 'collab-danger-action';
+      const keep = document.createElement('button');
+      keep.type = 'button';
+      keep.className = 'home-link';
+      keep.textContent = 'Cancel';
+      keep.addEventListener('click', () => { settle(); ask.focus(); });
+      confirm.append(keep);
+      ask.addEventListener('click', () => { confirm.hidden = false; ask.hidden = true; keep.focus(); });
+      box.append(ask, confirm);
+      target.append(box);
+    }
+
+    // A change to one collaboration: its page shows where it stands now, and
+    // Home's next step, Inbox and the list in You follow.
+    // id: the collaboration changed, which may no longer be the one open.
+    async function write(collaborationId, query, done = '') {
+      const id = String(collaborationId);
       const result = await query;
       if (result.error) throw result.error;
-      if (current()) {
-        await updateAvailability();
-        await refresh(offset);
-        if (current() && !details.hidden) label.focus();
+      if (!current()) return;
+      await updateAvailability();
+      root.StartDailyDigest?.renderNetworkReflection?.(root.currentUserProfile);
+      refreshList();
+      if (openId === id) await renderPage(id, { done });
+    }
+    // Joining or leaving, from Settings.
+    async function writeMembership(query) {
+      const result = await query;
+      if (result.error) throw result.error;
+      if (!current()) return;
+      await updateAvailability();
+      root.StartDailyDigest?.renderNetworkReflection?.(root.currentUserProfile);
+      refreshList();
+      await refresh();
+      if (current() && !details.hidden) label.focus();
+    }
+
+    async function readCollaborations(offset) {
+      const result = await client.rpc('hpoe_my_collaborations', { p_actor: accountId, p_offset: offset });
+      if (result.error) throw result.error;
+      const rows = result.data || [];
+      return { rows: rows.slice(0, pageSize), more: rows.length > pageSize };
+    }
+    async function findCollaboration(id) {
+      for (let offset = 0; current(); offset += pageSize) {
+        const { rows, more } = await readCollaborations(offset);
+        const row = rows.find(item => String(item.id) === id);
+        if (row || !more) return row || null;
+      }
+      return null;
+    }
+    // Names of accepted collaborators, as Home shows them. The server gives no
+    // profile for an invitation, so an inviter is never named.
+    async function peerNames(rows) {
+      const ids = [...new Set(rows.map(row => row.peer_profile_id).filter(Boolean).map(String))];
+      if (!ids.length) return new Map();
+      try {
+        const result = await client.from('community').select('id, name').in('id', ids);
+        return new Map((result.data || []).filter(peer => peer.name).map(peer => [String(peer.id), peer.name]));
+      } catch { return new Map(); }
+    }
+
+    // Draws the page, or says why not. Whatever a page left behind is still
+    // waiting for, its answer or its failure, never reaches the next page.
+    async function renderPage(id, options = {}) {
+      const token = ++pageRequest;
+      const stale = () => token !== pageRequest || !current();
+      try {
+        await drawPage(id, options, stale);
+      } catch {
+        if (!stale()) pageStatus.textContent = [options.done, 'This collaboration is unavailable. Close and reopen to retry.'].filter(Boolean).join(' ');
+      }
+    }
+    async function drawPage(id, { focus = null, done = '' }, stale) {
+      if (openId !== id) {
+        pageTitle.textContent = 'Collaboration';
+        pagePeer.textContent = '';
+        pageBody.replaceChildren();
+        pageStatus.textContent = 'Opening…';
+      }
+      openId = id;
+      const row = await findCollaboration(id);
+      if (stale()) return;
+      if (!row || !recipes[row.recipe]) {
+        pageTitle.textContent = 'Collaboration';
+        pagePeer.textContent = '';
+        pageBody.replaceChildren();
+        outcomeControls = null;
+        pageStatus.textContent = done || 'That collaboration is no longer in your list.';
+        pageTitle.focus();
+        return;
+      }
+      const names = await peerNames([row]);
+      if (stale()) return;
+      let outcome;
+      let outcomesRead = false;
+      if (root.HPOEReusableOutcomes === true && row.jointly_confirmed) {
+        const result = await client.rpc('hpoe_my_reusable_outcomes', { p_collaborations: [row.id] });
+        if (stale()) return;
+        if (!result.error) {
+          outcomesRead = true;
+          outcome = (result.data || []).find(item => String(item.collaboration_id) === id);
+        }
+      }
+      // "Did meeting at <event> lead to this?" for a confirmed collaboration.
+      // Before 20261210c is applied the call fails and nothing is asked.
+      let origin;
+      if (row.jointly_confirmed) {
+        const result = await client.rpc('hpoe_meeting_origin', { p_actor: accountId });
+        if (stale()) return;
+        if (!result.error && Array.isArray(result.data)) origin = result.data.find(item => String(item.collaboration_id) === id);
+      }
+      pageBody.replaceChildren();
+      outcomeControls = null;
+      pageStatus.textContent = done;
+      renderCase(row, names.get(String(row.peer_profile_id)) || '', outcome, outcomesRead, origin);
+      // The step that was asked for: the outcome form's description
+      // ('propose'), its Confirm ('confirm') or Report reuse ('reuse'). If it
+      // is gone (someone else acted, it was withdrawn), say so.
+      const step = focus && outcomeControls ? outcomeControls[focus] : null;
+      if (step) {
+        outcomeControls.disclosure.open = true;
+        step.scrollIntoView?.({ block: 'nearest' });
+        step.focus();
+        return;
+      }
+      if (focus) pageStatus.textContent = 'That step is no longer available. The collaboration shows where it stands now.';
+      pageTitle.focus();
+    }
+
+    // Leave the page for another screen; if that screen can't open, come back.
+    async function leaveFor(collaborationId, open) {
+      const id = String(collaborationId);
+      if (openId !== id) return; // closed, or another opened, while this waited
+      hidePage({ refocus: false });
+      try {
+        await open();
+      } catch (error) {
+        if (current() && !page.open) { showPage(); openId = id; }
+        throw error;
       }
     }
 
-    function renderCase(row, outcome, canRecordOutcome, origin) {
+    function renderCase(row, peer, outcome, canRecordOutcome, origin) {
       const recipe = recipes[row.recipe];
-      if (!recipe) return;
       const { incoming, jointly_confirmed: settled, own_confirmed: ownConfirmed } = row;
-      const heading = document.createElement('h3');
-      heading.className = 'home-subheading';
-      heading.textContent = recipe.title;
-      heading.tabIndex = -1;
-      heading.dataset.hpoeCollaboration = String(row.id);
-      caseHeadings.set(String(row.id), heading);
-      content.append(heading);
-      const advance = action => write(client.rpc('hpoe_advance', { p_actor: accountId, p_id: row.id, p_action: action }));
+      const other = peer || 'the other member';
+      pageTitle.textContent = recipe.title;
+      pageTitle.dataset.hpoeCollaboration = String(row.id);
+      pagePeer.textContent = peer ? 'With ' + peer : '';
+      const say = (text, className) => paragraph(text, pageBody, className);
+      const act = (title, action, target = pageBody) => button(title, action, target, pageStatus);
+      const primary = (title, action) => { act(title, action).className = 'home-action'; };
+      const advance = (action, done) => write(row.id, client.rpc('hpoe_advance', { p_actor: accountId, p_id: row.id, p_action: action }), done);
+      const active = row.phase === 'accepted' || row.phase === 'started';
+      const more = document.createElement('details');
+      more.className = 'collab-more';
+      const moreLabel = document.createElement('summary');
+      moreLabel.textContent = 'More';
+      more.append(moreLabel);
+
       if (row.phase === 'invited') {
-        paragraph(incoming ? 'A connection invited you to explore this idea. Accepting shares your interest and opens the option to contact the other member. You can leave at any time.' : 'Invitation sent. You can withdraw it while you wait.');
+        say(incoming ? 'A connection invited you to explore this idea. Accepting shares your interest and opens the option to contact the other member. You can leave at any time.' : 'Invitation sent. You can withdraw it while you wait.');
         if (incoming) {
-          if (eligible) button('Accept invitation', () => advance('accept'));
-          button('Decline', () => advance('decline'));
+          if (eligible) primary('Accept invitation', () => advance('accept', 'You accepted.'));
+          act('Decline', () => advance('decline', 'You declined.'));
         }
       }
-      if (row.phase === 'accepted' || row.phase === 'started') {
-        paragraph('Both members agreed to explore this objective.');
-        paragraph(recipe.missing);
-        paragraph(recipe.first);
-        if (row.peer_profile_id) button('Open your conversation', () => {
+      if (active) {
+        if (!settled) {
+          say('First step', 'collab-kicker');
+          say(recipe.first, 'collab-step');
+          say(recipe.missing, 'home-muted');
+        }
+        if (eligible && row.phase === 'accepted') {
+          primary('We’ve started', () => advance('start', 'Started. ' + (peer || 'Your collaborator') + ' will see this too.'));
+        } else if (eligible && row.phase === 'started' && !settled && !ownConfirmed) {
+          primary('We did the first step', () => advance('confirm', 'You confirmed the first step.'));
+          say('It counts once you both confirm.', 'home-muted');
+        } else if (ownConfirmed) {
+          say(settled ? 'You both confirmed the first step.' : 'You confirmed the first step. Waiting for ' + other + ' to confirm too.');
+        }
+        const followUp = outcomeFollowUp(recipe.followUp, outcome);
+        const project = (title, target) => act(title, () => {
+          if (typeof root.showEnhancedProjectCreation !== 'function') throw Error('Project creation unavailable');
+          return leaveFor(row.id, () => root.showEnhancedProjectCreation({
+            title: recipe.title,
+            requiredSkills: recipe.roleLabels,
+            description: settled
+              ? 'Possible next step: ' + followUp + '\n' + recipe.missing
+              : 'Proposed first action: ' + recipe.first + '\n' + recipe.missing
+          }));
+        }, target);
+        if (eligible && settled) {
+          say('Possible next step', 'collab-kicker');
+          say(followUp, 'collab-step');
+          if (row.peer_profile_id) project('Draft the next step', pageBody);
+        }
+        if (row.peer_profile_id) act('Open your conversation', () => {
           if (typeof root.openMessageForUser !== 'function') throw Error('Messaging unavailable');
-          return root.openMessageForUser(row.peer_profile_id);
+          return leaveFor(row.id, () => root.openMessageForUser(row.peer_profile_id));
         });
-        if (eligible && row.phase === 'accepted') button('Record that we started', () => advance('start'));
-        else if (eligible && row.phase === 'started' && !settled && !ownConfirmed) button('Confirm we completed the first action', () => advance('confirm'));
-        else if (ownConfirmed) paragraph(settled ? 'Both members confirmed the first action.' : 'You confirmed the first action.');
         // Asked once both confirmed, if they met at a Nearify event before
         // this began (the server decides). Private to this member; it only
         // records their own view of how the collaboration came about.
         if (settled && origin) {
           if (origin.own_answer === true || origin.own_answer === false) {
-            paragraph(origin.own_answer ? `You said meeting at ${origin.event_name} led to this.` : `You said meeting at ${origin.event_name} didn’t lead to this.`);
+            say(origin.own_answer ? `You said meeting at ${origin.event_name} led to this.` : `You said meeting at ${origin.event_name} didn’t lead to this.`);
           } else {
-            paragraph(`You two met at ${origin.event_name}. Did meeting there lead to this collaboration? Only you see your answer.`);
-            const answer = ledTo => write(client.rpc('hpoe_answer_meeting_origin', { p_actor: accountId, p_id: row.id, p_led_to: ledTo }));
-            button('Yes, it did', () => answer(true));
-            button('No', () => answer(false));
+            say(`You two met at ${origin.event_name}. Did meeting there lead to this collaboration? Only you see your answer.`);
+            const answer = ledTo => write(row.id, client.rpc('hpoe_answer_meeting_origin', { p_actor: accountId, p_id: row.id, p_led_to: ledTo }));
+            act('Yes, it did', () => answer(true));
+            act('No', () => answer(false));
           }
         }
-        if (settled && canRecordOutcome) renderOutcome(row, outcome);
-        if (root.HPOEOutcomeTransfer === true) renderOutcomeTransfer(row, outcome);
-        if (root.HPOESharedDiscovery === true && enrolled && root.HPOECompose?.compose) renderScopedDiscovery(row);
-        const followUp = outcomeFollowUp(recipe.followUp, outcome);
-        if (eligible && settled) paragraph('Possible next step: ' + followUp);
-        if (eligible && row.peer_profile_id && row.phase === 'started') {
-          button(settled ? 'Draft the next step' : 'Open project creation', () => {
-            if (typeof root.showEnhancedProjectCreation !== 'function') throw Error('Project creation unavailable');
-            return root.showEnhancedProjectCreation({
-              title: recipe.title,
-              requiredSkills: recipe.roleLabels,
-              description: settled
-                ? 'Possible next step: ' + followUp + '\n' + recipe.missing
-                : 'Proposed first action: ' + recipe.first + '\n' + recipe.missing
-            });
-          });
-        }
+        if (settled && canRecordOutcome) renderOutcome(row, outcome, pageBody);
+        if (eligible && !settled && row.phase === 'started' && row.peer_profile_id) project('Turn this into a project', more);
+        if (root.HPOEOutcomeTransfer === true) renderOutcomeTransfer(row, outcome, more);
+        if (root.HPOESharedDiscovery === true && enrolled && root.HPOECompose?.compose) renderScopedDiscovery(row, more);
       }
-      if (row.phase === 'declined') paragraph('The invitation was declined.');
-      button('Remove for both members', () => advance('remove'));
+      if (row.phase === 'declined') say('The invitation was declined.');
+      if (!eligible) say('New collaboration actions are paused for this account.', 'home-muted');
+      pageBody.append(more);
+      dangerButton('Remove for both members',
+        'This deletes the collaboration for both of you, including anything recorded in it. It can’t be undone.',
+        'Yes, remove it', () => advance('remove', 'The collaboration was removed for both of you.'), more, pageStatus);
+    }
+
+    // ---- You: every collaboration on one line, each opening its page --------
+    const list = document.createElement('section');
+    list.className = 'home-section collab-list';
+    list.setAttribute('aria-labelledby', 'collab-list-title');
+    list.hidden = true;
+    work?.prepend(list);
+    let listWanted = false;
+    let listRequest = 0;
+    function stateOf(row) {
+      if (row.phase === 'invited') return row.incoming ? 'Invitation to answer' : 'Waiting for an answer';
+      if (row.phase === 'accepted') return 'Not started yet';
+      if (row.phase === 'started') return row.jointly_confirmed ? 'First step done' : row.own_confirmed ? 'Waiting for them to confirm' : 'Started';
+      return 'Declined';
+    }
+    async function refreshList() {
+      if (!work || !listWanted) return;
+      const token = ++listRequest;
+      const stale = () => token !== listRequest || !current();
+      try {
+        if (!availabilityKnown) await updateAvailability();
+        if (stale()) return;
+        const first = enrolled ? await readCollaborations(0) : { rows: [], more: false };
+        const names = await peerNames(first.rows);
+        if (stale()) return;
+        const heading = document.createElement('h2');
+        heading.className = 'home-heading';
+        heading.id = 'collab-list-title';
+        heading.tabIndex = -1;
+        heading.textContent = 'Your collaborations';
+        const items = document.createElement('ul');
+        const addRows = (rows, people) => {
+          for (const row of rows) {
+            if (!recipes[row.recipe]) continue;
+            const open = document.createElement('button');
+            open.type = 'button';
+            open.dataset.openCollaboration = String(row.id);
+            const name = document.createElement('strong');
+            name.textContent = recipes[row.recipe].title;
+            const detail = document.createElement('span');
+            const peer = people.get(String(row.peer_profile_id));
+            detail.textContent = [peer ? 'With ' + peer : '', stateOf(row)].filter(Boolean).join(' · ');
+            open.append(name, detail);
+            open.addEventListener('click', () => openCase(row.id, null, open));
+            const item = document.createElement('li');
+            item.append(open);
+            items.append(item);
+          }
+        };
+        addRows(first.rows, names);
+        list.replaceChildren(heading, items);
+        const feedback = document.createElement('p');
+        feedback.setAttribute('role', 'status');
+        if (first.more) {
+          let offset = pageSize;
+          const moreRows = button('More collaborations', async () => {
+            const next = await readCollaborations(offset);
+            const people = await peerNames(next.rows);
+            if (stale()) return;
+            const at = items.children.length;
+            addRows(next.rows, people);
+            offset += pageSize;
+            if (!next.more) moreRows.remove();
+            items.children[at]?.querySelector('button')?.focus();
+          }, list, feedback);
+        }
+        const saved = eligible && savedIdea();
+        if (saved) {
+          const idea = document.createElement('p');
+          idea.className = 'collab-saved';
+          idea.textContent = 'Saved idea: ' + recipes[saved].title;
+          list.append(idea);
+          button('Revisit', () => revisit(recipes[saved].prompt), idea, feedback);
+          button('Forget', async () => { saveIdea(null); await refreshList(); }, idea, feedback);
+        }
+        list.append(feedback);
+        list.hidden = !items.children.length && !saved;
+      } catch { /* You keeps what it last showed. */ }
+    }
+    function showList() {
+      listWanted = true;
+      refreshList();
     }
 
     function renderFollowOnPlanner(row, outcome, body, feedback) {
@@ -520,20 +808,20 @@
           ' Still to verify: ' + plan.missing.resources.join(', ') +
           '. The invitation shares the objective only. Reuse requires separate authorization after acceptance.';
         proposal.append(explanation);
-        button('Send this follow-on invitation', () => write(client.rpc('hpoe_invite_follow_on', {
+        button('Send this follow-on invitation', () => write(row.id, client.rpc('hpoe_invite_follow_on', {
           p_source: row.id, p_proposal: outcome.proposal_id, p_profile_id: peer.id, p_recipe: key
         })), proposal, feedback);
       }, body, feedback);
       body.append(proposal);
     }
 
-    function renderOutcomeTransfer(row, outcome) {
+    function renderOutcomeTransfer(row, outcome, view) {
       const disclosure = document.createElement('details');
       const summary = document.createElement('summary');
       summary.textContent = 'Reuse across collaborations';
       const body = document.createElement('div');
       disclosure.append(summary, body);
-      content.append(disclosure);
+      view.append(disclosure);
 
       const scope = (recipe, date) => {
         const title = recipes[recipe]?.title || 'Follow-on collaboration';
@@ -572,7 +860,7 @@
           for (const transfer of transfers.data) {
             const outgoing = transfer.direction === 'outgoing';
             const active = Date.parse(transfer.expires_at) > Date.now();
-            const change = action => write(client.rpc('hpoe_change_outcome_transfer', {
+            const change = action => write(row.id, client.rpc('hpoe_change_outcome_transfer', {
               p_transfer: transfer.transfer_id, p_action: action
             }));
             const title = outgoing ? 'Reuse in ' + scope(transfer.target_recipe, transfer.target_created_at)
@@ -614,7 +902,7 @@
                 select.focus();
                 return;
               }
-              return write(client.rpc('hpoe_propose_outcome_transfer', {
+              return write(row.id, client.rpc('hpoe_propose_outcome_transfer', {
                 p_source: row.id, p_proposal: outcome.proposal_id, p_target: select.value
               }));
             }, body, feedback);
@@ -626,25 +914,25 @@
       });
     }
 
-    function renderOutcome(row, outcome) {
+    function renderOutcome(row, outcome, view) {
       const disclosure = document.createElement('details');
       const summary = document.createElement('summary');
       summary.textContent = 'What came out of this collaboration?';
       disclosure.append(summary);
-      content.append(disclosure);
+      view.append(disclosure);
       const addText = text => {
         const line = document.createElement('p');
         line.textContent = text;
         disclosure.append(line);
       };
-      const change = (action, fields = {}) => write(client.rpc('hpoe_change_reusable_outcome', {
+      const change = (action, fields = {}) => write(row.id, client.rpc('hpoe_change_reusable_outcome', {
         p_collaboration: row.id, p_action: action, ...fields
       }));
       const feedback = document.createElement('p');
       feedback.setAttribute('role', 'status');
-      // The controls the Daily Brief can open this form on (see focusPending).
+      // The controls Home and Inbox can open this form on (see renderPage).
       const controls = { disclosure, propose: null, confirm: null, reuse: null };
-      outcomeControls.set(String(row.id), controls);
+      outcomeControls = controls;
       if (outcome) {
         addText((outcome.kind === 'asset' ? 'Reusable asset: ' : 'Capability practiced: ') + outcome.description);
         addText(outcome.confirmed ? 'Both members confirmed this and agreed to reuse it together.'
@@ -689,7 +977,7 @@
       disclosure.append(feedback);
     }
 
-    function renderScopedDiscovery(row) {
+    function renderScopedDiscovery(row, parent) {
       root.addEventListener('profile-loaded', onFocus);
       const panel = document.createElement('details');
       const summary = document.createElement('summary');
@@ -698,11 +986,11 @@
       const feedback = document.createElement('p');
       feedback.setAttribute('role', 'status');
       panel.append(summary, view, feedback);
-      content.append(panel);
+      parent.append(panel);
       let lastRead = 0;
       let reading = false;
       let editing = false;
-      const open = () => current() && details.open && panel.isConnected && panel.open;
+      const open = () => current() && page.open && panel.isConnected && panel.open;
       const copy = (text, target = view) => {
         const line = document.createElement('p');
         line.textContent = text;
@@ -897,7 +1185,7 @@
         refreshDiscovery = () => load();
         load(true);
       });
-      if (details.open && openDiscoveryScope === row.id) panel.open = true;
+      if (page.open && openDiscoveryScope === row.id) { parent.open = true; panel.open = true; }
     }
 
     function renderAspirationPlanner() {
@@ -968,84 +1256,30 @@
       }
     }
 
-    async function refresh(offset = pageOffset) {
+    // Settings: joining, leaving, planning and local support. Collaborations
+    // themselves are in You.
+    async function refresh() {
       if (!current()) return;
       status.textContent = 'Checking collaboration options…';
       const opt = await client.from('hpoe_opt_in').select('user_id').eq('user_id', accountId).maybeSingle();
       if (!current()) return;
       if (opt.error) throw opt.error;
       content.replaceChildren();
-      caseHeadings.clear();
-      outcomeControls.clear();
       status.textContent = '';
-      const saved = eligible && savedIdea();
-      if (saved) {
-        button('Revisit: ' + recipes[saved].title, () => {
-          details.open = false;
-          revisit(recipes[saved].prompt);
-        });
-        button('Forget saved idea', async () => {
-          saveIdea(null);
-          await updateAvailability();
-          await refresh();
-          if (current()) label.focus();
-        });
-      }
       if (!opt.data) {
-        pageOffset = 0;
         paragraph('Opt in to explore ideas with connections who also opt in. Your listed skills can help suggest a collaborator. Joining is optional and your draft stays in this tab. Leaving deletes shared collaboration records for both members.');
-        if (eligible) button('Opt in to collaboration', () => write(client.from('hpoe_opt_in').insert({ user_id: accountId })));
-        focusPending();
+        if (eligible) button('Opt in to collaboration', () => writeMembership(client.from('hpoe_opt_in').insert({ user_id: accountId })));
         return;
-      }
-      const cases = await client.rpc('hpoe_my_collaborations', { p_actor: accountId, p_offset: offset });
-      if (!current()) return;
-      if (cases.error) throw cases.error;
-      const rows = cases.data || [];
-      if (!rows.length && offset > 0) return refresh(Math.max(0, offset - pageSize));
-      pageOffset = offset;
-      const visibleRows = rows.slice(0, pageSize);
-      const confirmedIds = visibleRows.filter(row => row.jointly_confirmed).map(row => row.id);
-      let outcomes;
-      if (root.HPOEReusableOutcomes === true && confirmedIds.length) {
-        const result = await client.rpc('hpoe_my_reusable_outcomes', { p_collaborations: confirmedIds });
-        if (!current()) return;
-        if (!result.error) outcomes = new Map(result.data.map(outcome => [outcome.collaboration_id, outcome]));
-      }
-      // "Did meeting at <event> lead to this?" for confirmed collaborations.
-      // Before 20261210c is applied the call fails and nothing is asked.
-      let origins;
-      if (confirmedIds.length) {
-        const result = await client.rpc('hpoe_meeting_origin', { p_actor: accountId });
-        if (!current()) return;
-        if (!result.error && Array.isArray(result.data)) origins = new Map(result.data.map(item => [item.collaboration_id, item]));
-      }
-      for (const row of visibleRows) renderCase(row, outcomes?.get(row.id), Boolean(outcomes), origins?.get(row.id));
-      focusPending();
-      if (offset || rows.length > pageSize) {
-        const controls = document.createElement('div');
-        controls.setAttribute('role', 'group');
-        controls.setAttribute('aria-label', 'Collaboration pages');
-        content.append(controls);
-        const go = async next => {
-          await refresh(next);
-          if (current()) {
-            status.textContent = 'Collaboration page ' + (Math.floor(pageOffset / pageSize) + 1);
-            label.focus();
-          }
-        };
-        if (offset) button('Previous collaborations', () => go(offset - pageSize), controls);
-        if (rows.length > pageSize) button('More collaborations', () => go(offset + pageSize), controls);
       }
       if (!eligible) {
         paragraph('New collaboration actions are paused for this account.');
-        button('Leave collaborations and delete my records', leave);
+        leaveButton();
         return;
       }
       if (root.HPOEStructuredDiscovery === true && enrolled && root.HPOECompose?.compose) {
         renderAspirationPlanner();
       }
-      paragraph('Use the prompt above to explore a community garden, coding workshop, or local resource guide.');
+      paragraph('Type an idea on Home to explore a community garden, coding workshop, or local resource guide.');
       if (enrolled && root.HPOESyntheticPilot === true) {
         paragraph('AI experiment: fictional participants only. No member details are sent. Results are hypothetical, not verified opportunities.');
         const output = document.createElement('div');
@@ -1077,14 +1311,25 @@
         content.append(output);
       }
 
-      button('Leave collaborations and delete my records', leave);
+      leaveButton();
     }
 
     async function leave() {
       const result = await client.from('hpoe_opt_in').delete().eq('user_id', accountId);
       if (result.error) throw result.error;
       try { saveIdea(null); } catch { /* Withdrawal still took effect on the server. */ }
-      await write(result);
+      hidePage();
+      await writeMembership(result);
+    }
+    function leaveButton() {
+      dangerButton('Leave collaborations and delete my records',
+        'This deletes your shared collaboration records, for you and for the people you were working with. It can’t be undone.',
+        'Yes, leave and delete', leave);
+    }
+    function openSettings() {
+      root.SettingsModal?.open?.();
+      details.open = true; // the toggle handler refreshes
+      label.focus();
     }
 
     async function explore(idea, slot, stillCurrent, searchInstead) {
@@ -1128,15 +1373,16 @@
           if (sent.error) throw sent.error;
           if (!current() || !stillCurrent()) return;
           card.replaceChildren();
-          copy('p', 'Invitation sent. You can withdraw it in Collaboration settings.');
-          const settingsButton = button('Open collaboration settings', async () => {
-            details.open = true;
-            await refresh(0);
-            if (current()) label.focus();
+          copy('p', 'Invitation sent. You can withdraw it under Your collaborations, in You.');
+          const settingsButton = button('See your collaborations', async () => {
+            root.AppNav?.go?.('you');
+            listWanted = true;
+            await refreshList();
+            list.querySelector('h2')?.focus();
           }, card);
           settingsButton.focus();
           await updateAvailability();
-          if (details.open) await refresh(0);
+          refreshList();
         }, card, feedback);
         card.append(feedback);
         invite.className = 'home-action';
@@ -1200,11 +1446,7 @@
         noExternal.textContent = 'No recently reviewed external listing matched this idea. Check the provider directly before making plans.';
         planDetails.append(noExternal);
       }
-      if (canCollaborate && !enrolled) button('Open collaboration settings', async () => {
-        details.open = true;
-        await refresh();
-        if (current()) label.focus();
-      }, planDetails, feedback);
+      if (canCollaborate && !enrolled) button('Open collaboration settings', openSettings, planDetails, feedback);
       const draft = button('Open editable project draft', () => {
         if (!stillCurrent() || typeof root.showEnhancedProjectCreation !== 'function') throw Error('Draft form unavailable');
         return root.showEnhancedProjectCreation({
@@ -1224,9 +1466,8 @@
       if (canCollaborate) button('Save idea for later', async () => {
         if (!stillCurrent()) return;
         saveIdea(plan.key);
-        feedback.textContent = 'Saved in this browser. Revisit it under Collaboration settings.';
-        await updateAvailability();
-        if (current() && details.open) await refresh();
+        feedback.textContent = 'Saved in this browser. Revisit it under Your collaborations, in You.';
+        refreshList();
       }, card, feedback);
       card.append(feedback);
     }
@@ -1247,7 +1488,7 @@
         if (current()) status.textContent = 'Collaboration options are unavailable. Close and reopen to retry.';
       }).finally(() => { busy = false; });
     });
-    return { explore };
+    return { explore, showList };
   }
 
   // Read-only: the display title of a collaboration recipe (used by the Daily Brief).
@@ -1255,25 +1496,29 @@
     return Object.prototype.hasOwnProperty.call(recipes, key) ? recipes[key].title : null;
   }
 
-  // Daily Brief -> Home: show Home and open one collaboration there. The
+  // Close the open collaboration (sign-out, another account, a rebuilt Home).
+  function closePage() {
+    root.document?.querySelectorAll?.('.collab-page').forEach(page => page.remove());
+  }
+
+  // Home and Inbox -> one collaboration, on its own page over that screen. The
   // action itself is taken with the existing controls (hpoe_advance,
-  // hpoe_change_reusable_outcome), under the same consent checks. If Your
-  // work has not mounted the panel yet, it opens the collaboration once it does.
+  // hpoe_change_reusable_outcome), under the same consent checks. If Home has
+  // not mounted collaboration yet, it opens once it does.
   // options.focus: 'propose' | 'confirm' | 'reuse' opens the outcome form on
-  // that existing control (otherwise the collaboration's heading).
+  // that control (otherwise the collaboration's title). options.opener: the
+  // button pressed, which gets focus back when the page closes.
   function openCollaboration(id, options = {}) {
     if (id == null || id === '') return false;
-    const request = { id: String(id), focus: options?.focus || null };
+    const request = { id: String(id), focus: options?.focus || null, opener: options?.opener || null, at: Date.now() };
     root.__hpoePendingOpen = request;
-    // The collaboration panel is in You (Your work).
-    try { root.AppNav?.go?.('you'); } catch { /* navigation is best effort */ }
     try {
       root.dispatchEvent?.(new CustomEvent('hpoe-open-collaboration', { detail: request }));
     } catch { /* the panel picks up the pending id when it mounts */ }
     return true;
   }
 
-  const engine = Object.freeze({ propose, starterPlan, externalResources, outcomeFollowUp, scopedTransferReferences, composeFollowOn, composeScopedDiscovery, recipeTitle, openCollaboration, mount });
+  const engine = Object.freeze({ propose, starterPlan, externalResources, outcomeFollowUp, scopedTransferReferences, composeFollowOn, composeScopedDiscovery, recipeTitle, openCollaboration, closePage, mount });
   if (typeof module !== 'undefined' && module.exports) module.exports = engine;
   else root.HPOECollaboration = engine;
 })(globalThis);

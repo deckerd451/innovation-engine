@@ -109,7 +109,7 @@ To pause rollout, remove the flag from the app shell. If database rollback is ne
 
 ## Structured discovery experiment
 
-The optional Home planner in **Collaboration settings** accepts an idea, explicitly listed capabilities and resources to check. It uses only the current authorized connection RPC and the member's listed skills. The idea and requirements stay in the tab and the preview does not send invitations or create records. **Plan a new idea** is gated by `HPOEStructuredDiscovery`, collaboration opt-in and the existing audience.
+The optional planner in **Settings > Collaboration** accepts an idea, explicitly listed capabilities and resources to check. It uses only the current authorized connection RPC and the member's listed skills. The idea and requirements stay in the tab and the preview does not send invitations or create records. **Plan a new idea** is gated by `HPOEStructuredDiscovery`, collaboration opt-in and the existing audience.
 
 The local composer also accepts a structured aspiration with requested outputs and explicitly shared `developmentSteps`. Each step has an objective ID, action, required resource kinds, required capabilities and one proposed output. The planner can consider up to four requested outputs, 24 scoped steps and four actions in a proposed chain. It abstains on an objective above the output limit. It uses only current, in-scope verified resource availability and reuse-authorized outcomes. Time and cost ceilings require estimates. Participant limits and explicit unavailability constrain composition. New outputs remain proposed, and neither authorization nor a feasible plan establishes commitment or availability of a future output.
 

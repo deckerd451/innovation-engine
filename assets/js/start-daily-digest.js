@@ -2101,8 +2101,8 @@ window.StartDailyDigest.renderHomeSignals = function (root, options) {
   return rendered;
 };
 // Home shows only one of the member's own actionable collaborations. The
-// complete collaboration list and controls live in You, including waiting
-// and confirmed records. Inbound invitations and confirmation requests stay
+// complete list is in You, including waiting and confirmed records. "Open"
+// says what the button does: starting is recorded on the page it opens. Inbound invitations and confirmation requests stay
 // in Inbox; never duplicate them here.
 window.StartDailyDigest.homeNextCollaboration = function () {
   const brief = _lastDailyBrief;
@@ -2117,7 +2117,7 @@ window.StartDailyDigest.homeNextCollaboration = function () {
     stage: item.stage,
     id: String(item.action.collaborationId),
     focus: item.action.focus || null,
-    label: ({ start: 'Mark started', confirm: 'Confirm first action', outcome: 'Record outcome', reuse: 'Report reuse' })[item.stage] || item.action.label,
+    label: ({ start: 'Open', confirm: 'Open', outcome: 'Record outcome', reuse: 'Report reuse' })[item.stage] || item.action.label,
   };
 };
 // Needs your attention: the two collaboration steps another member is
