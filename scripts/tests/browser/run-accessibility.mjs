@@ -10,6 +10,13 @@ const app=await appHarness();
 let checks=0;
 const check=(ok,label)=>{assert.ok(ok,label);checks++;console.log('PASS',label);};
 const {evaluate:run,wait,key,sleep}=app;
+// Chromium's native button activation needs the Enter character on keyDown;
+// the shared key helper intentionally sends only navigation key events.
+async function activateFocusedButton() {
+  const event = {key:'Enter',code:'Enter',windowsVirtualKeyCode:13};
+  await app.send('Input.dispatchKeyEvent',{...event,type:'keyDown',text:'\r',unmodifiedText:'\r'});
+  await app.send('Input.dispatchKeyEvent',{...event,type:'keyUp'});
+}
 async function scan(label) {
   await run(axe+';true');
   const violations=await run(`axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}}).then(r=>r.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>({target:n.target,details:n.any.map(c=>c.data)}))})))`);
@@ -28,11 +35,11 @@ try {
   check(await run(`document.activeElement.dataset.resource==='projects'&&document.querySelector('.udc-resource-tab[aria-selected="true"]').dataset.resource==='projects'`),'ArrowRight synchronizes focus and category selection');
   await key('End');check(await run(`document.activeElement.dataset.resource==='opportunities'`),'End selects the last category');
   await key('Home');check(await run(`document.activeElement.dataset.resource==='people'&&document.querySelectorAll('.udc-resource-tab[tabindex="0"]').length===1`),'Home restores one roving tab stop');
-  await run(`document.getElementById('ie-more-categories').focus();true`);await key('Enter');
+  await run(`document.getElementById('ie-more-categories').focus();true`);await activateFocusedButton();
   check(await run(`document.getElementById('ie-more-categories').getAttribute('aria-expanded')==='true' && [...document.querySelectorAll('.udc-resource-tab')].filter(t=>t.getClientRects().length).length===5`),'More categories expands with the keyboard');
   await run(`document.querySelector('[data-resource="people"]').focus();true`);await key('End');
   check(await run(`document.activeElement.dataset.resource==='organizations'`),'Expanded specialist categories are keyboard reachable');
-  await run(`document.getElementById('ie-more-categories').focus();true`);await key('Enter');
+  await run(`document.getElementById('ie-more-categories').focus();true`);await activateFocusedButton();
   check(await run(`!document.querySelector('[data-resource="organizations"]').hidden && document.querySelector('[data-resource="themes"]').hidden`),'Collapsing keeps the selected specialist category reachable');
   await run(`document.querySelector('[data-resource="organizations"]').focus();true`);await key('Home');
   check(await run(`document.querySelector('[data-resource="organizations"]').hidden`),'Returning to People restores the three primary categories');
