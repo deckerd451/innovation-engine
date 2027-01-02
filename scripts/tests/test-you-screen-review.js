@@ -39,7 +39,7 @@ assert.match(home, /<span class="home-mine-icon" aria-hidden="true">\$\{esc\(pro
 
 // Your steps wording.
 // Self-report stays labelled as such (evidence labels), in plainer words.
-assert.match(home, /Steps you picked in Discover, saved on this device and seen only by you\. “It happened” is your own report\./);
+assert.match(home, /Saved on this device, seen only by you\. Outcomes are self-reported\./);
 assert.doesNotMatch(home, /What you chose in Discover, kept on this device/);
 assert.match(home, /const STEP_ACTIONS = \{ 'Opened the project form': 'Started a project' \};/, 'older steps read as what the member did');
 assert.match(home, /\$\{stepAction\(step\.action\)\} \$\{shortDate\(step\.at\)\}/);
@@ -64,6 +64,6 @@ assert.match(home, /if \(workEl && entrySettings && !entrySettings\.isConnected\
 
 // You: Account is a section heading holding the settings, apps and actions.
 assert.match(xp, /created\('h2', 'xp-account-label home-work-title'\)/);
-assert.match(xp, /arrange\(top, \[header, edit, rightNow, cards, \.\.\.others, network, work, label, label && settings, apps, actions\]\)/);
+assert.match(xp, /arrange\(top, \[header, edit, network, rightNow, details, \.\.\.others, work, label, label && settings, apps, actions\]\)/);
 
 console.log('You screen review: initials, steps wording, settings placement checks passed');

@@ -441,8 +441,9 @@ try {
       `${name}: a Charleston pathway step has no Continue (no in-app page)`);
     await click(`${rootSel()} [data-step-status="done"]`);
     await sleep(500);
+    await click(`${rootSel()} .home-step-history > summary`);
     steps = await callInPage(function (root) { return document.querySelector(root + ' [data-home="steps"]').innerText.replace(/\s+/g, ' '); }, rootSel());
-    check(/You said it happened/.test(steps) && /Build on this/.test(steps) && /your own report/.test(steps),
+    check(/You said it happened/.test(steps) && /Build on this/.test(steps) && /self-reported/.test(steps),
       `${name}: “It happened” is recorded as the member’s own report, with a way to build on it`, steps);
 
     // Use what you know: a project needing your listed skill; Ask to join writes a pending request.
@@ -583,9 +584,10 @@ try {
     // (Last use of Your steps in this flow.)
     // Build on this opens Discover for the same idea, on top of whatever screen
     // Your steps is on (on phones that's You, which sits above Home).
-    await evaluate(`window.AppNav.go('you'); true`);
+    await evaluate(`window.AppNav.go('home'); true`);
     await sleep(500);
-    await waitFor(`[...document.querySelectorAll('[data-step-build]')].some(b => b.getClientRects().length)`, 'Build on this in You', 8000);
+    await evaluate(`(() => { const history=document.querySelector('.home-step-history'); if(history && !history.open) history.querySelector('summary').click(); return true; })()`);
+    await waitFor(`[...document.querySelectorAll('[data-step-build]')].some(b => b.getClientRects().length)`, 'Build on this in saved steps', 8000);
     await evaluate(`[...document.querySelectorAll('[data-step-build]')].find(b => b.getClientRects().length).click(); true`);
     await waitFor(`(() => { const o = document.querySelector('.dsc-overlay'); if (!o || !/What could happen|Here’s what I heard/.test(o.querySelector('#dsc-title')?.textContent || '')) return false; const hit = document.elementFromPoint(innerWidth / 2, innerHeight / 3); return !!hit?.closest('.dsc-overlay'); })()`, 'Build on this opens Discover on top', 8000);
     check(true, `${name}: Build on this opens Discover for that idea, visible on top`);
@@ -733,7 +735,7 @@ try {
       return [...document.querySelectorAll('.dsc-overlay .dsc-past > .xp-art')].map(a => ({ caption: a.querySelector('figcaption')?.textContent || '', alt: a.querySelector('img')?.getAttribute('alt'),
         people: window.EditorialPhotos?.PHOTOS.find(p => p.id === a.dataset.xpPhoto)?.people }));
     });
-    check(photos.every(p => /^Illustrative photo, not of this project · /.test(p.caption) && p.alt === '' && p.people === false), `${name}: any photo on a project card is people-free and labelled "not of this project"`, JSON.stringify(photos));
+    check(photos.length === 0, `${name}: published projects do not show unrelated stock imagery`, JSON.stringify(photos));
     const ext = past?.order.indexOf('external') ?? -1;
     check(ext > 0 && past.order.slice(0, ext).some(t => /Who could help|Already happening|Build on|Start it as a project/i.test(t)), `${name}: native results come first`, JSON.stringify(past?.order));
     check((await evaluate('window.__invokes')) === invokesBefore, `${name}: projects add no Gemini request`, `${await evaluate('window.__invokes')}`);
@@ -814,7 +816,7 @@ try {
     await callInPage(function (root) { const i = document.querySelector(root + ' #home-idea-input'); i.value = ''; i.form.requestSubmit(); return true; }, rootSel());
     await waitFor(`document.querySelector('.dsc-overlay #dsc-text')`, 'Listen', 5000);
     const listen = await callInPage(function () { const root = document.querySelector('.dsc-overlay'); return { title: root.querySelector('#dsc-title').textContent.trim(), chips: root.querySelectorAll('.dsc-chip, select').length }; });
-    check(listen.title === 'What would you like to change, create, or make possible?' && listen.chips === 0, `${name}: Listen asks in the person’s own words, with no topics to choose`, JSON.stringify(listen));
+    check(listen.title === 'What would you like to make possible?' && listen.chips === 0, `${name}: Listen asks in the person’s own words, with no topics to choose`, JSON.stringify(listen));
     // An unusual intention that fits no area: continue without choosing one.
     await callInPage(function () { document.querySelector('#dsc-text').value = 'I want to start a repair café where neighbors fix broken things together'; document.querySelector('.dsc-listen').requestSubmit(); return true; });
     await waitFor(`/what I heard/.test(document.querySelector('.dsc-overlay #dsc-title')?.textContent || '')`, 'Reflect', 5000);

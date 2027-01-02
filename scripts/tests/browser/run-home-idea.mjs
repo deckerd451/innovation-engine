@@ -403,7 +403,7 @@ try {
       const s = document.querySelector(root + ' [data-home="goal"]');
       return { tag: s.tagName, text: [s.querySelector('h2')?.textContent, s.querySelector('p')?.textContent].join(' ').replace(/\s+/g, ' ').trim(), inputs: s.querySelectorAll('form input').length, buttons: [...s.querySelectorAll('form button')].map(b => b.textContent.trim()), resume: !!document.querySelector(root + ' .home-resume'), only: [...document.querySelectorAll(root + ' .home-grid > [data-home]')].map(e => e.dataset.home).join(), links: s.querySelectorAll('[data-idea-example], [data-idea-search]').length };
     }, ROOT());
-    check(/What would you like to change, create, or make possible/i.test(section.text) && section.inputs === 1 && JSON.stringify(section.buttons) === '["Discover"]',
+    check(/What would you like to make possible/i.test(section.text) && section.inputs === 1 && JSON.stringify(section.buttons) === '["Discover"]',
       `${name}: one input and one action, with the plain promise`, JSON.stringify(section));
     check(!section.resume && !/worksheet|draft|Get help|next step/i.test(section.text) && section.only.split(',')[0] === 'goal' && section.only.split(',').every(p => ['goal', 'waitline', 'steps', 'mine', 'signals'].includes(p)) && section.links === 0, `${name}: Home leads with the question, then only the member's own things, with no example or search links; no worksheet language or draft resume`, JSON.stringify(section));
 

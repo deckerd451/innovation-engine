@@ -59,7 +59,7 @@
       event.preventDefault();
       const text = input.value.trim();
       if (!text) {
-        note.textContent = 'Type what you’d like to change, create or make possible.';
+        note.textContent = 'Describe what you’d like to make possible.';
         input.focus();
         return;
       }

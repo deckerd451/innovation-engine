@@ -9,7 +9,7 @@
 //     work, each item labelled by where it comes from; You doesn't repeat it
 //   - the Next steps panel is not on screen on Home or You, so nothing is
 //     shown twice
-//   - desktop Explore still shows the same sections in the Next steps panel,
+//   - desktop Network still shows the same sections in the Next steps panel,
 //     and Home's section is not on screen there
 //   - another member's private playbook, attempt and finished task, and a
 //     hidden profile, never appear; an administrator sees the same as a member
@@ -81,6 +81,9 @@ try {
     await app.evaluate(`document.querySelector('.home-signals').scrollIntoView({block:'start'}); true`);
     await app.sleep(300);
     if (!await app.evaluate(onScreen('.home-signals'))) fail(`${layout}: Your activity is not on screen`);
+    if (await app.evaluate(`document.querySelector('.home-activity-disclosure').open`)) fail(`${layout}: activity history is expanded by default`);
+    if (!await app.evaluate(`window.__ieOnScreen(document.querySelector('[data-home-active-collaboration] .ie-brief-action'))`)) fail(`${layout}: actionable collaboration is not directly reachable`);
+    await app.evaluate(`document.querySelector('.home-activity-disclosure > summary').click(); true`);
     const text = await app.evaluate(signalsText);
     for (const expected of ['Your collaborations', 'Capability Memory', 'Your requests and offers', 'Work you finished',
       'First action confirmed by both · no outcome yet', 'Self-reported · in progress', 'Your request · matches are listed skills, not verified', 'Marked done by your project team · not verified']) {
@@ -101,12 +104,15 @@ try {
       await app.evaluate(`window.AppNav.go('explore'); true`);
       await app.sleep(800);
       if (await app.evaluate(onScreen('.home-signals'))) fail('desktop Explore: Home section still on screen');
-      if (!await app.evaluate(onScreen('#network-reflection'))) fail('desktop Explore: Next steps panel not shown');
+      if (await app.evaluate(onScreen('#network-reflection'))) fail('desktop Explore: duplicate Next steps panel shown');
+      await app.evaluate(`window.AppNav.openNetwork(); true`);
+      await app.sleep(800);
+      if (!await app.evaluate(onScreen('#network-reflection'))) fail('desktop Network: Next steps panel not shown');
       const panel = await app.evaluate(`document.getElementById('network-reflection-brief')?.innerText || ''`);
-      for (const expected of ['Capability Memory', 'Your requests and offers', 'Work you finished', 'Your collaborations']) if (!panel.toLowerCase().includes(expected.toLowerCase())) fail(`desktop Explore panel: missing ${expected}`);
+      for (const expected of ['Capability Memory', 'Your requests and offers', 'Work you finished', 'Your collaborations']) if (!panel.toLowerCase().includes(expected.toLowerCase())) fail(`desktop Network panel: missing ${expected}`);
       const exploreShot = await app.send('Page.captureScreenshot', { format: 'png' });
       fs.writeFileSync(path.join(out, 'explore-panel-desktop.png'), Buffer.from(exploreShot.data, 'base64'));
-      results.push('desktop Explore: Next steps panel keeps the sections; Home section not on screen');
+      results.push('desktop Network: Next steps panel keeps the sections; Explore and Home do not duplicate the panel');
       await app.evaluate(`window.AppNav.go('home'); try { sessionStorage.removeItem('app-destination'); } catch (_) {} true`);
     }
 
@@ -115,6 +121,7 @@ try {
     await app.evaluate(seed(true, 'admin'));
     await app.wait(`document.querySelector('.home-signals') && !document.querySelector('.home-signals').hidden`, `${layout}: admin Your activity`);
     await app.sleep(300);
+    await app.evaluate(`document.querySelector('.home-activity-disclosure > summary').click(); true`);
     const adminText = await app.evaluate(signalsText);
     if (adminText !== text) fail(`${layout}: administrator sees different content than a member`);
     results.push(`${layout}: administrator sees the same content as a member; no other member's private records`);

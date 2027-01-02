@@ -1,6 +1,5 @@
-// Home is about you: the question (what would you like to change, create,
-// or make possible?), then one line on what's waiting, Your steps, Your
-// projects and Your activity. Each shows only when it has something, so a
+// Home is about you: the question (what would you like to make possible?),
+// then one line on what’s waiting, Your steps, Your projects and Your activity. Each shows only when it has something, so a
 // new member sees the question alone.
 //
 // Two parts live elsewhere, still painted from here (same data, same
@@ -969,11 +968,11 @@
     const el = part('goal');
     if (!el || el.dataset.mounted === 'true') return;
     el.dataset.mounted = 'true';
-    el.innerHTML = `<h2 class="home-heading" id="home-idea-title">What would you like to change, create, or make possible?</h2>
-      <p class="home-entry-description">Say it in your own words. We’ll help you find a real way to start.</p>
+    el.innerHTML = `<h2 class="home-heading" id="home-idea-title">What would you like to make possible?</h2>
+      <p class="home-entry-description">Find people and a practical way to get started.</p>
       <form class="home-idea-form" aria-labelledby="home-idea-title">
-        <label class="home-sr" for="home-idea-input">What would you like to change, create, or make possible?</label>
-        <input id="home-idea-input" name="idea" maxlength="280" autocomplete="off" enterkeyhint="go" placeholder="Build an app for local founders…">
+        <label class="home-sr" for="home-idea-input">What would you like to make possible?</label>
+        <input id="home-idea-input" name="idea" maxlength="280" autocomplete="off" enterkeyhint="go" placeholder="Describe your idea…">
         <button type="submit">Discover</button>
       </form>
       <div class="home-idea-results" aria-live="polite"></div>`;
@@ -1113,9 +1112,11 @@
     if (!el) return;
     const steps = (window.Discover?.readSteps?.(profile()?.id) || []).slice(0, 5);
     if (!steps.length) { setSection('steps', ''); return; }
-    setSection('steps', `<h2 class="home-heading" id="home-steps-title">Your steps</h2>
-      <p class="home-signals-note">Steps you picked in Discover, saved on this device and seen only by you. “It happened” is your own report.</p>
-      <ul class="home-steps-list">${steps.map(step => `<li class="home-step" data-step="${esc(step.id)}">
+    const previousOpen = el.querySelector('.home-step-history')?.open === true;
+    const expandedPlans = new Set([...el.querySelectorAll('.home-step-plan[open]')].map(plan => plan.closest('[data-step]')?.dataset.step));
+    const current = steps.find(step => step.status !== 'done' && step.status !== 'didnt');
+    const remaining = steps.filter(step => step !== current);
+    const stepHTML = step => `<li class="home-step" data-step="${esc(step.id)}">
         <strong>${esc(step.title)}</strong>
         <span class="home-muted">${esc([step.org, `${stepAction(step.action)} ${shortDate(step.at)}`].filter(Boolean).join(' · '))}</span>
         <span class="home-step-status">${esc(STEP_STATUS[step.status] || '')}</span>
@@ -1126,8 +1127,16 @@
             ? '<button type="button" class="home-action" data-step-build>Find another way</button>'
             : '<button type="button" class="home-dismiss" data-step-status="done">It happened</button><button type="button" class="home-dismiss" data-step-status="not_yet">Not yet</button><button type="button" class="home-dismiss" data-step-status="didnt">Didn’t work out</button>'}
           <button type="button" class="home-dismiss" data-step-remove aria-label="Remove ${esc(step.title)} from your steps">Remove</button></div>
-      </li>`).join('')}</ul>`);
+      </li>`;
+    setSection('steps', `<h2 class="home-heading" id="home-steps-title">Your steps</h2>
+      <p class="home-signals-note">Saved on this device, seen only by you. Outcomes are self-reported.</p>
+      ${current ? `<ul class="home-steps-list">${stepHTML(current)}</ul>` : ''}
+      ${remaining.length ? `<details class="home-more-list home-step-history" ${previousOpen ? 'open' : ''}><summary>${current ? 'Other saved steps' : 'Saved steps'} (${remaining.length})</summary><ul class="home-steps-list">${remaining.map(stepHTML).join('')}</ul></details>` : ''}`);
     el.querySelectorAll('[data-step]').forEach(row => {
+      if (expandedPlans.has(row.dataset.step)) {
+        const plan = row.querySelector('.home-step-plan');
+        if (plan) plan.open = true;
+      }
       const step = steps.find(item => item.id === row.dataset.step);
       row.querySelectorAll('[data-step-status]').forEach(button => button.addEventListener('click', () => window.Discover.updateStep(step.id, button.dataset.stepStatus)));
       row.querySelector('[data-step-remove]')?.addEventListener('click', () => window.Discover.removeStep(step.id));
@@ -1160,7 +1169,16 @@
     const el = part('signals');
     const slot = el?.querySelector('[data-home-signals]');
     if (!el || !slot) return;
+    const active = el.querySelector('[data-home-active-collaboration]');
+    const disclosure = el.querySelector('.home-activity-disclosure');
+    if (active) active.textContent = '';
     const count = digest().renderHomeSignals?.(slot, { skipIds: state.attentionItemIds }) || 0;
+    // Keep real next actions in plain sight; only the record of activity is
+    // collapsed. Move the rendered section, preserving its existing handlers.
+    const collaboration = slot.querySelector('[data-brief-section="collaboration"]');
+    if (active && collaboration?.querySelector('.ie-brief-action')) active.append(collaboration);
+    if (active) active.hidden = !active.childElementCount;
+    if (disclosure) disclosure.hidden = !slot.childElementCount;
     el.hidden = count === 0;
     syncMore();
   }
@@ -1177,10 +1195,13 @@
         <section class="home-section home-waitline" data-home="waitline" aria-label="Waiting on you" hidden></section>
         <section class="home-section home-steps" data-home="steps" aria-labelledby="home-steps-title" hidden></section>
         <section class="home-section home-mine" data-home="mine" aria-labelledby="home-mine-title" hidden></section>
-        <section class="home-section home-signals" data-home="signals" aria-labelledby="home-signals-title" hidden>
-          <h2 class="home-heading" id="home-signals-title">Your evolving picture</h2>
-          <p class="home-signals-note">A growing record of what you’re working on, what you’ve contributed, and what you’ve shared. Each item shows where it came from. Only you see this.</p>
-          <div data-home-signals></div>
+        <section class="home-section home-signals" data-home="signals" aria-label="Your activity" hidden>
+          <div data-home-active-collaboration hidden></div>
+          <details class="home-activity-disclosure">
+            <summary class="home-heading" id="home-signals-title">Your activity</summary>
+            <p class="home-signals-note">Your private record of collaborations, contributions and outcomes.</p>
+            <div data-home-signals></div>
+          </details>
         </section>
       </div>
       <div class="home-offstage" hidden></div>
@@ -1188,6 +1209,7 @@
     // Home is about you: the question, then one line on what's waiting (answered
     // in Inbox), Your steps, Your projects and Your evolving picture, each shown only
     // when it has something, so a new member still sees the question alone.
+    // Secondary saved steps and activity are disclosed on request.
     // Waiting on you itself (shown in Inbox) and the participation settings
     // (shown in You) stay connected off-stage until those screens open.
     const offstage = target.querySelector('.home-offstage');

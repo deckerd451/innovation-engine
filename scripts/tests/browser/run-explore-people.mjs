@@ -274,7 +274,7 @@ async function openPage(page) {
 async function compactLayout(name) {
   await evaluate(`document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))`);
   const layout = await callInPage(function () {
-    const tabs = [...document.querySelectorAll('#udc-resource-tabs .udc-resource-tab')];
+    const tabs = [...document.querySelectorAll('#udc-resource-tabs .udc-resource-tab')].filter(el => el.getClientRects().length);
     const row = document.querySelector('#udc-resource-list .udc-resource-item');
     const r = row?.getBoundingClientRect();
     const action = row?.querySelector('button');
@@ -286,10 +286,16 @@ async function compactLayout(name) {
       height:innerHeight, navTop:nav?.getBoundingClientRect().top};
   });
   console.log(`  geometry ${name}: first result starts ${Math.round(layout.top)}px, ends ${Math.round(layout.bottom)}px`);
-  check(layout.tabs.length===5 && layout.tabs.every(t=>t.height>=44 && t.width>=44 && t.fits), `${name}: all five category labels fit with 44px touch targets`, JSON.stringify(layout));
+  check(layout.tabs.length===3 && layout.tabs.every(t=>t.height>=44 && t.width>=44 && t.fits), `${name}: three primary category labels fit with 44px touch targets`, JSON.stringify(layout));
   check(layout.tabs.some(t=>t.label.startsWith('Opportunities')) && !layout.tabs.some(t=>/^Opps/.test(t.label)), `${name}: Opportunities has its full readable label`);
   check(!layout.overflow && layout.top <= (view.width<360?460:400) && layout.bottom < view.height-view.bottom-70 && layout.action, `${name}: a complete person and action fit on first load without resizing`, JSON.stringify(layout));
   await phoneShot(`compact-categories-${name}`);
+  const more = await evaluate(`(() => { const el=document.getElementById('ie-more-categories'); const r=el.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2,visible:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===el}; })()`);
+  check(more.visible, `${name}: More categories is unobstructed`);
+  await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:more.x,y:more.y}]});
+  await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await sleep(200);
+  check(await evaluate(`[...document.querySelectorAll('#udc-resource-tabs .udc-resource-tab')].filter(el=>el.getClientRects().length).length===5`), `${name}: all five categories are reachable`);
   for (const category of ['projects','themes','organizations','opportunities','people']) {
     const point = await evaluate(`(() => { const el=document.querySelector('[data-resource="${category}"]'); const r=el.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2,visible:document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('[data-resource]')===el}; })()`);
     check(point.visible, `${name}: ${category} category is unobstructed`);
@@ -298,6 +304,7 @@ async function compactLayout(name) {
     await sleep(200);
     check(await evaluate(`document.querySelector('[data-resource="${category}"]').classList.contains('active')`), `${name}: tapping ${category} selects it`);
   }
+  await evaluate(`document.getElementById("ie-more-categories").click(); true`);
 }
 const NETWORK_BEFORE = [
   ['Dana (fixture)', 'Direct connection'], ['Sam (fixture)', 'Direct connection'],

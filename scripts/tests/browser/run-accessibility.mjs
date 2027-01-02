@@ -28,6 +28,14 @@ try {
   check(await run(`document.activeElement.dataset.resource==='projects'&&document.querySelector('.udc-resource-tab[aria-selected="true"]').dataset.resource==='projects'`),'ArrowRight synchronizes focus and category selection');
   await key('End');check(await run(`document.activeElement.dataset.resource==='opportunities'`),'End selects the last category');
   await key('Home');check(await run(`document.activeElement.dataset.resource==='people'&&document.querySelectorAll('.udc-resource-tab[tabindex="0"]').length===1`),'Home restores one roving tab stop');
+  await run(`document.getElementById('ie-more-categories').focus();true`);await key('Enter');
+  check(await run(`document.getElementById('ie-more-categories').getAttribute('aria-expanded')==='true' && [...document.querySelectorAll('.udc-resource-tab')].filter(t=>t.getClientRects().length).length===5`),'More categories expands with the keyboard');
+  await run(`document.querySelector('[data-resource="people"]').focus();true`);await key('End');
+  check(await run(`document.activeElement.dataset.resource==='organizations'`),'Expanded specialist categories are keyboard reachable');
+  await run(`document.getElementById('ie-more-categories').focus();true`);await key('Enter');
+  check(await run(`!document.querySelector('[data-resource="organizations"]').hidden && document.querySelector('[data-resource="themes"]').hidden`),'Collapsing keeps the selected specialist category reachable');
+  await run(`document.querySelector('[data-resource="organizations"]').focus();true`);await key('Home');
+  check(await run(`document.querySelector('[data-resource="organizations"]').hidden`),'Returning to People restores the three primary categories');
   await scan('Explore');
   await run(`window.__a11yOpener=document.querySelector('#udc-resource-list button');window.__a11yOpener.focus();window.viewProjectDetails(window.supabase.__db.projects[0].id);true`);
   await wait('document.querySelector("#project-detail-overlay")','project');await sleep(300);

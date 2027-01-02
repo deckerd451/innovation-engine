@@ -680,14 +680,17 @@ try {
       await new Promise(r => setTimeout(r, 600));
       const sec = [...document.querySelectorAll('[data-home="steps"]')].find(el => el.getClientRects().length);
       if (!sec) return { missing: true };
+      const history = sec.querySelector('.home-step-history');
+      const defaultCount = [...sec.querySelectorAll('.home-step')].filter(li => li.getClientRects().length).length;
+      if (history && !history.open) history.querySelector('summary').click();
       const inner = sec.getBoundingClientRect().right - parseFloat(getComputedStyle(sec).paddingRight) - parseFloat(getComputedStyle(sec).borderRightWidth);
       const cards = [...sec.querySelectorAll('.home-step')];
-      const out = { cards: cards.length, over: cards.map(li => Math.round(li.getBoundingClientRect().right - inner)), spill: cards.filter(li => li.scrollWidth > li.clientWidth + 1).length, split: [...sec.querySelectorAll('.home-step button')].filter(b => b.getClientRects().length > 1 || b.getBoundingClientRect().height > 52).map(b => b.textContent.trim()) };
+      const out = { defaultCount, cards: cards.length, over: cards.map(li => Math.round(li.getBoundingClientRect().right - inner)), spill: cards.filter(li => li.scrollWidth > li.clientWidth + 1).length, split: [...sec.querySelectorAll('.home-step button')].filter(b => b.getClientRects().length > 1 || b.getBoundingClientRect().height > 52).map(b => b.textContent.trim()) };
       localStorage.removeItem('discover-steps:v1:' + id);
       window.dispatchEvent(new CustomEvent('discover-steps-changed'));
       return out;
     });
-    check(steps.cards === 5 && steps.over.every(x => x <= 0) && !steps.spill && !steps.split.length, `${name}: Your steps stay inside their section, each action on one line`, JSON.stringify(steps));
+    check(steps.defaultCount === 1 && steps.cards === 5 && steps.over.every(x => x <= 0) && !steps.spill && !steps.split.length, `${name}: Your steps stay inside their section, each action on one line`, JSON.stringify(steps));
 
     // Explore keeps working, restyled.
     await callInPage(function () { document.querySelector('#app-nav .app-nav-btn[data-destination="explore"]').click(); return true; });

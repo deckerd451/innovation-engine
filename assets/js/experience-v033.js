@@ -588,9 +588,9 @@
     const activeTab = document.querySelector('#udc-resource-tabs .udc-resource-tab.active, #udc-resource-tabs [aria-selected="true"]');
     const tab = activeTab?.dataset.resource || (/people/i.test(activeTab?.id || '') ? 'people' : '');
     const people = !activeTab || tab === 'people' || /people/i.test(activeTab.id || activeTab.textContent);
-    const kind = people && list.querySelector('.udc-resource-show-btn[aria-label^="View profile"]') ? 'people' : (ART_TABS[tab] ? tab : 'other');
+    const kind = people && list.querySelector('.udc-resource-show-btn[aria-label^="View profile"]') ? 'people' : (RESOURCE_KINDS[tab] ? tab : 'other');
     if (list.dataset.xpKind !== kind) list.dataset.xpKind = kind;
-    if (kind !== 'people') { enhanceExploreArt(list, tab); return; }
+    if (kind !== 'people') return;
     const ids = [];
     const shown = !!list.getClientRects().length;
     list.querySelectorAll('.udc-resource-item[data-id]').forEach(row => {
@@ -609,8 +609,7 @@
     if (shown) loadPhotos(ids);
   }
 
-  // You: the person first, then what they bring and look for, their
-  // network, their work, and the account (connected apps, settings, sign out) last.
+  // You: identity and network first; profile detail and account follow.
   function enhanceYou() {
     const top = document.querySelector('#profile-modal .ch-profile-top');
     if (!top) return;
@@ -618,7 +617,7 @@
     const header = pick('.ch-profile-header');
     const edit = pick('.ch-profile-edit-action');
     const rightNow = pick('.ch-right-now-card');
-    const cards = pick('.ch-profile-cards');
+    const details = pick('.ch-profile-details');
     const network = pick('.ch-your-network');
     const apps = pick('.ch-network-experiences-card');
     const actions = pick('.ch-profile-actions');
@@ -631,37 +630,9 @@
     // Participation and collaboration settings sit with the other settings,
     // under Account, rather than at the end of Your work.
     const settings = pick('.home-entry-settings') || work?.querySelector('.home-entry-settings');
-    const known = [header, edit, rightNow, cards, network, work, label, settings, apps, actions];
+    const known = [header, edit, network, rightNow, details, work, label, settings, apps, actions];
     const others = [...top.children].filter(el => !known.includes(el));
-    arrange(top, [header, edit, rightNow, cards, ...others, network, work, label, label && settings, apps, actions]);
-  }
-
-  // ---------------------------------------------------------------- editorial (0.3.4)
-  // Image-led presentation after the Experience Lab: a hero photograph on
-  // Home, three ways in, and photographs on project, organization,
-  // opportunity and past-project cards. Every photo is illustrative stock
-  // photography from window.EditorialPhotos and is labelled as such; member
-  // photos (Explore people) stay the members' own, under their consent.
-  function artFor(photo, className = 'xp-art', { eager = false, forRecord = false } = {}) {
-    const figure = created('figure', className);
-    // Decorative: the caption stays visible but isn't read before every card.
-    if (className.includes('xp-hero-art') === false) figure.setAttribute('aria-hidden', 'true');
-    figure.dataset.xpPhoto = photo.id;
-    const img = document.createElement('img');
-    img.alt = '';
-    img.decoding = 'async';
-    img.loading = eager ? 'eager' : 'lazy';
-    img.src = window.EditorialPhotos.url(photo);
-    img.addEventListener('error', () => { img.remove(); figure.classList.add('xp-art-missing'); });
-    const caption = document.createElement('figcaption');
-    caption.className = 'xp-art-label';
-    caption.textContent = window.EditorialPhotos.label(photo, { forRecord });
-    const credit = document.createElement('span');
-    credit.className = 'xp-art-credit';
-    credit.textContent = ` · ${window.EditorialPhotos.credit(photo)}`;
-    caption.append(credit);
-    figure.append(img, caption);
-    return figure;
+    arrange(top, [header, edit, network, rightNow, details, ...others, work, label, label && settings, apps, actions]);
   }
 
   // Home is one question (home-view.js): no photograph, credit line or
@@ -693,28 +664,7 @@
   }
 
 
-  const ART_TABS = { projects: 'projects', organizations: 'organizations', opportunities: 'opportunities' };
-  function enhanceExploreArt(list, tab) {
-    const topic = ART_TABS[tab];
-    // A list the app reuses for another tab keeps no photographs from before.
-    if (!topic) { list.querySelectorAll('.udc-resource-item > .xp-art').forEach(el => el.remove()); return; }
-    if (!window.EditorialPhotos) return;
-    list.querySelectorAll('.udc-resource-item[data-id]').forEach((row, index) => {
-      if (row.querySelector(':scope > .xp-art')) return;
-      const kind = { projects: 'project', organizations: 'organization', opportunities: 'opportunity' }[tab];
-      row.prepend(artFor(window.EditorialPhotos.pick(topic, row.dataset.id, index, { forRecord: true }), 'xp-art', { forRecord: kind }));
-    });
-  }
-
-  function enhancePastProjects() {
-    if (!window.EditorialPhotos) return;
-    document.querySelectorAll('.dsc-overlay .dsc-past').forEach((item, index) => {
-      if (item.querySelector(':scope > .xp-art')) return;
-      const title = item.querySelector('strong')?.textContent || '';
-      item.prepend(artFor(window.EditorialPhotos.pick('history', title, index, { forRecord: true }), 'xp-art', { forRecord: 'project' }));
-      item.closest('.dsc-orgs')?.classList.add('xp-past-grid');
-    });
-  }
+  const RESOURCE_KINDS = { projects: 'projects', organizations: 'organizations', opportunities: 'opportunities' };
 
   let navShown = null;
   function enhanceApp() {
@@ -726,7 +676,6 @@
     enhanceExplore();
     enhanceYou();
     enhanceHome();
-    enhancePastProjects();
   }
 
   function measureNav() {

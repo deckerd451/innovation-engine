@@ -255,18 +255,39 @@ window.CommandDashboard = (() => {
     });
   }
 
+  // Three ways to act first. The remaining categories are still real tabs,
+  // revealed by the same control at every width. A selected secondary tab
+  // stays visible when the disclosure is closed (including deep links).
+  let _moreCategories = false;
   function _syncResourceTabs() {
+    const more = $id('ie-more-categories');
+    if (more) {
+      more.setAttribute('aria-expanded', String(_moreCategories));
+      more.textContent = _moreCategories ? 'Less' : 'More';
+      more.setAttribute('aria-label', _moreCategories ? 'Fewer categories' : 'More categories');
+    }
     $all('.udc-resource-tab').forEach(tab => {
       const selected = tab.dataset.resource === _activeResourceTab;
       tab.classList.toggle('active', selected);
       tab.setAttribute('aria-selected', String(selected));
       tab.tabIndex = selected ? 0 : -1;
+      if (tab.hasAttribute('data-secondary-category')) {
+        tab.hidden = !_moreCategories && !selected;
+      }
     });
     $id('udc-resource-list')?.setAttribute('aria-labelledby', `explore-tab-${_activeResourceTab}`);
   }
 
   function _wireResourceTabs() {
     _syncResourceTabs();
+    $id('ie-more-categories')?.addEventListener('click', () => {
+      _moreCategories = !_moreCategories;
+      _syncResourceTabs();
+    });
+    window.addEventListener('user-logged-out', () => {
+      _moreCategories = false;
+      _syncResourceTabs();
+    });
     $all('.udc-resource-tab').forEach(tab => {
       tab.addEventListener('click', () => {
         const resource = tab.dataset.resource;

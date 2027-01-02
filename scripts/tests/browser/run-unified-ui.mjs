@@ -137,6 +137,10 @@ async function usable(selector) {
   return !info.missing && info.onScreen && info.clear && info.owns;
 }
 async function press(selector, label = selector) {
+  // Specialist categories are accessible through the More disclosure.
+  if (selector.includes('data-resource=') && await callInPage(sel => document.querySelector(sel)?.matches('[data-secondary-category][hidden]') || false, selector)) {
+    await press('#ie-more-categories', 'More categories');
+  }
   const info = await locate(selector);
   if (info.missing) throw new Error(`Missing: ${label}`);
   if (!info.onScreen || !info.clear || !info.owns) throw new Error(`${label} is not usable (on screen: ${info.onScreen}, clear of tab bar: ${info.clear}, hit: ${info.hit})`);
@@ -667,7 +671,7 @@ try {
     });
     check(notePanel.skipped || (notePanel.text === 'Hi <b>there</b>, saw your workshop.' && !notePanel.html && (notePanel.mine ? notePanel.label === 'Your note' : /^\S+’s note$/.test(notePanel.label || ''))),
       `${name}: a request's note shows in the person panel, as plain text`, JSON.stringify(notePanel));
-    if (name === 'desktop') check(ex.cols >= 2, `${name}: people fill the width as cards`, String(ex.cols));
+    if (name === 'desktop') check(ex.cols === 1, `${name}: people use a single readable list`, String(ex.cols));
     bad = await legacy('#main-content, #network-reflection');
     check(!bad.length, `${name}: Explore has no legacy palette`, JSON.stringify(bad));
     check((await overflow()) <= 0, `${name}: Explore has no sideways overflow`);
@@ -679,16 +683,15 @@ try {
       if (tab !== 'themes') {
         const cards = await callInPage(function (t) {
           const rows = [...document.querySelectorAll('#udc-resource-list .udc-resource-item[data-id]')];
-          const peopleFree = new Set(window.EditorialPhotos.PHOTOS.filter(p => p.people === false).map(p => p.id));
-          return { kind: document.getElementById('udc-resource-list').dataset.xpKind, rows: rows.length, art: rows.filter(r => /^Illustrative photo, not of this (project|organization|opportunity) · /.test(r.querySelector(':scope > .xp-art figcaption')?.textContent || '') && r.querySelector(':scope > .xp-art img')?.getAttribute('alt') === '' && peopleFree.has(r.querySelector(':scope > .xp-art')?.dataset.xpPhoto)).length };
+          return { kind: document.getElementById('udc-resource-list').dataset.xpKind, rows: rows.length, art: rows.filter(r => r.querySelector(':scope > .xp-art')).length };
         }, tab);
-        check(cards.kind === tab && cards.rows > 0 && cards.art === cards.rows, `${name}: Explore ${tab} are image cards with people-free photos labelled "not of this …"`, JSON.stringify(cards));
+        check(cards.kind === tab && cards.rows > 0 && cards.art === 0, `${name}: Explore ${tab} are compact rows without unrelated stock photos`, JSON.stringify(cards));
         if (tab === 'projects') {
           const axeProjects = await axe('#main-content');
           check(!axeProjects.filter(v => !axeOff.projects.includes(v)).length, `${name}: axe finds nothing new on Explore projects`, JSON.stringify({ on: axeProjects, off: axeOff.projects }));
           // (Rows animate their border; read it once the transition is over.)
-          const sel = await callInPage(async function () { const r = document.querySelector('#udc-resource-list .udc-resource-item[data-id]'); r.classList.add('is-selected'); await new Promise(res => setTimeout(res, 600)); const c = getComputedStyle(r).borderTopColor; r.classList.remove('is-selected'); return c; });
-          check(sel === 'rgb(128, 214, 163)', `${name}: a selected project card keeps its accent border`, sel);
+          const sel = await callInPage(async function () { const r = document.querySelector('#udc-resource-list .udc-resource-item[data-id]'); r.classList.add('is-selected'); await new Promise(res => setTimeout(res, 600)); const c = getComputedStyle(r).boxShadow; r.classList.remove('is-selected'); return c; });
+          check(/rgb\(128, 214, 163\).*inset/.test(sel) || /inset.*rgb\(128, 214, 163\)/.test(sel), `${name}: a selected project row retains an accent indicator`, sel);
         }
         await snap(name, 'after', `explore-${tab}`);
       } else {
@@ -779,11 +782,11 @@ try {
       const kids = [...top.children];
       const at = sel => kids.findIndex(k => k.matches(sel));
       const edit = document.getElementById('btn-open-profile-editor');
-      return { header: at('.ch-profile-header'), now: at('.ch-right-now-card'), cards: at('.ch-profile-cards'), network: at('.ch-your-network'), account: at('.xp-account-label'), apps: at('.ch-network-experiences-card'), actions: at('.ch-profile-actions'), editBg: getComputedStyle(edit).backgroundColor };
+      return { header: at('.ch-profile-header'), now: at('.ch-right-now-card'), details: at('.ch-profile-details'), network: at('.ch-your-network'), account: at('.xp-account-label'), apps: at('.ch-network-experiences-card'), actions: at('.ch-profile-actions'), editBg: getComputedStyle(edit).backgroundColor };
     });
-    const order = ['header', 'now', 'cards', 'network', 'account', 'apps', 'actions'].map(k => you[k]).filter(i => i >= 0);
+    const order = ['header', 'network', 'now', 'details', 'account', 'apps', 'actions'].map(k => you[k]).filter(i => i >= 0);
     check(order.length >= 6 && order.every((v, i) => i === 0 || v > order[i - 1]) && you.editBg !== 'rgb(128, 214, 163)',
-      `${name}: You leads with the person (what they look for, bring and like), then their network, then the account; editing is secondary`, JSON.stringify(you));
+      `${name}: You leads with the person and network; profile details are secondary to the account`, JSON.stringify(you));
     bad = await legacy('#profile-modal');
     check(!bad.length && (await overflow()) <= 0, `${name}: You has no legacy palette and no overflow`, JSON.stringify(bad));
     const axeYou = await axe('#profile-modal');
@@ -849,7 +852,7 @@ try {
     await sleep(500);
     const prOff = await evaluate(`JSON.stringify([...document.querySelectorAll('#udc-resource-list .udc-resource-item')].map(r => r.outerHTML))`);
     await setFlag(true);
-    await waitFor(`document.querySelector('#udc-resource-list .xp-art')`, 'project photos', 4000).catch(() => {});
+    await waitFor(`document.getElementById('udc-resource-list').dataset.xpKind === 'projects'`, 'project rows', 4000);
     await setFlag(false);
     const prBack = await evaluate(`JSON.stringify([...document.querySelectorAll('#udc-resource-list .udc-resource-item')].map(r => r.outerHTML))`);
     check(prBack === prOff && prOff === projectsOff, `${name}: rollback in place: project cards go back exactly`);

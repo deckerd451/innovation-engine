@@ -180,6 +180,10 @@ async function usable(selector) {
   return !info.missing && info.onScreen && info.clear && info.owns;
 }
 async function press(selector, label = selector) {
+  // Specialist categories are accessible through the More disclosure.
+  if (selector.includes('data-resource=') && await callInPage(sel => document.querySelector(sel)?.matches('[data-secondary-category][hidden]') || false, selector)) {
+    await press('#ie-more-categories', 'More categories');
+  }
   const info = await locate(selector);
   if (info.missing) throw new Error(`Missing: ${label}`);
   if (!info.onScreen || !info.clear || !info.owns) throw new Error(`${label} is not usable (on screen: ${info.onScreen}, clear of tab bar: ${info.clear}, hit: ${info.hit})`);
@@ -495,7 +499,7 @@ async function expectPage(P, page, label = `${P}: ${page} shows only its own con
     }
   } else if (page === 'explore') {
     want(c.search && c.explore, 'search and Explore list');
-    want(c.tabs.join() === 'people,projects,themes,organizations,opportunities', `all five categories (${c.tabs})`);
+    want(c.tabs.slice(0, 3).join() === 'people,projects,opportunities' && c.tabs.includes(c.activeTab) && c.tabs.every(t => ['people','projects','opportunities','themes','organizations'].includes(t)), `primary categories and reachable selection (${c.tabs})`);
     want(c.heading === 'Explore', `headed Explore (${c.heading})`);
     want(!c.focus && !c.homeScreen, 'no Home content');
     want(!c.map, 'no map');
@@ -638,7 +642,7 @@ async function networkSearchChecks(P) {
       await waitForPage('explore');
       await waitFor(`${isOpen.panel} && ${panelText}.test(document.getElementById('node-side-panel').innerText)`, `${kind} panel`, 6000);
       const c = await contentState();
-      check((await current_()) === 'explore' && c.activeTab === tab && c.tabs.length === 5 && !c.history && c.explore,
+      check((await current_()) === 'explore' && c.activeTab === tab && c.tabs.includes(tab) && c.tabs.slice(0, 3).join() === 'people,projects,opportunities' && !c.history && c.explore,
         `${P}: Network search → ${kind} opens in Explore`, JSON.stringify({ tab: c.activeTab, tabs: c.tabs, histories: c.histories }));
       await shot(`${P}-network-search-${tab}`);
       await closePanel();
