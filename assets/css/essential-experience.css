@@ -140,7 +140,7 @@ html.xp-v033 body[data-destination="explore"] #udc-resource-list .udc-resource-i
   margin-top: 0 !important;
   margin-bottom: 0 !important;
 }
-html.xp-v033 body[data-destination="explore"] #udc-resource-list .udc-resource-item:is(.is-selected, [aria-selected="true"]) {
+html.xp-v033 body[data-destination="explore"] #udc-resource-list .udc-resource-item.udc-resource-item.udc-resource-item:is(.is-selected, [aria-selected="true"]) {
   box-shadow: inset 3px 0 0 var(--xp-accent) !important;
 }
 html.xp-v033 #cd-explore #udc-resource-list .xp-avatar { width: 44px; height: 44px; font-size: 16px; flex: none; }
@@ -162,6 +162,15 @@ html.xp-v033 #profile-modal .ch-your-work:has(> .home-work:empty):not(:has(> :no
 html.xp-v033 #profile-modal .ch-profile-top > .home-entry-settings:not(:has(> details:not([hidden]))) { display: none !important; }
 .home-activity-disclosure[hidden], [data-home-active-collaboration][hidden] { display: none !important; }
 @media (min-width: 1024px) {
+  /* Inline request confirmation must get its own whole row, not be squeezed
+     next to a person's name in the desktop directory. */
+  html.xp-v033 body[data-destination="explore"] #udc-resource-list .udc-resource-item:has(> .udc-person-note) {
+    flex-wrap: wrap !important;
+  }
+  html.xp-v033 body[data-destination="explore"] #udc-resource-list .udc-resource-item > .udc-person-note {
+    flex: 0 0 100%;
+    min-width: 0;
+  }
   html.xp-v033 body[data-destination="explore"] #udc-resource-list .udc-resource-item > .udc-person-actions {
     flex: 0 1 auto;
     align-items: center;
