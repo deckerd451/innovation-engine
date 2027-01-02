@@ -380,12 +380,8 @@
       // Safari doesn't focus a tapped button, so the button is passed along.
       if (!page.open) opener = from || document.activeElement;
       showPage();
-      renderPage(String(id), { focus: ['propose', 'confirm', 'reuse'].includes(focus) ? focus : null })
-        .catch(() => pageFailed());
+      renderPage(String(id), { focus: ['propose', 'confirm', 'reuse'].includes(focus) ? focus : null });
       return true;
-    }
-    function pageFailed() {
-      if (current() && page.open) pageStatus.textContent = 'This collaboration is unavailable. Close and reopen to retry.';
     }
     const onOpenRequest = event => {
       if (!current()) {
@@ -514,9 +510,18 @@
       } catch { return new Map(); }
     }
 
-    async function renderPage(id, { focus = null, done = '' } = {}) {
+    // Draws the page, or says why not. Whatever a page left behind is still
+    // waiting for, its answer or its failure, never reaches the next page.
+    async function renderPage(id, options = {}) {
       const token = ++pageRequest;
       const stale = () => token !== pageRequest || !current();
+      try {
+        await drawPage(id, options, stale);
+      } catch {
+        if (!stale()) pageStatus.textContent = [options.done, 'This collaboration is unavailable. Close and reopen to retry.'].filter(Boolean).join(' ');
+      }
+    }
+    async function drawPage(id, { focus = null, done = '' }, stale) {
       if (openId !== id) {
         pageTitle.textContent = 'Collaboration';
         pagePeer.textContent = '';

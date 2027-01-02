@@ -204,6 +204,30 @@ const shows = id => page()?.open === true && title().dataset.hpoeCollaboration =
   client.auth.getUser = getUser;
   delete global.openMessageForUser;
 
+  // A slow read that fails after another collaboration was opened says nothing
+  // there; a read that fails for the open one does.
+  const rpc = client.rpc;
+  let failRead;
+  client.rpc = (name, args) => (name === 'hpoe_my_collaborations' && !failRead
+    ? new Promise(resolve => { failRead = () => resolve({ data: null, error: { message: 'down' } }); }) : rpc(name, args));
+  engine.openCollaboration('acc');
+  await settle();
+  page().all().find(el => el.className === 'collab-close').click();
+  engine.openCollaboration('started');
+  await settle();
+  failRead();
+  await settle();
+  assert.ok(shows('started'));
+  assert.equal(pageStatus().textContent, '', 'an abandoned read’s failure is not shown on another collaboration');
+  client.rpc = (name, args) => (name === 'hpoe_my_collaborations' ? Promise.resolve({ data: null, error: { message: 'down' } }) : rpc(name, args));
+  engine.openCollaboration('acc');
+  await settle();
+  assert.match(pageStatus().textContent, /unavailable/);
+  client.rpc = rpc;
+  engine.openCollaboration('acc');
+  await settle();
+  assert.ok(shows('acc'));
+
   // Removing for both members: asked again, cancelled, then confirmed.
   const removals = () => client.calls.filter(([name, args]) => name === 'hpoe_advance' && args.p_action === 'remove');
   const removeFor = () => buttons('Remove for both members')[0];
