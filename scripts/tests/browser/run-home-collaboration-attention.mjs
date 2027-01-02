@@ -70,7 +70,7 @@ const visit = `(async () => {
 const rowButton = `document.querySelector('[data-home=attention] [data-attention-collaboration]')`;
 const rowText = `(${rowButton}?.closest('.home-row')?.innerText || '')`;
 // Your activity is on Home; read whether or not Home is on screen.
-const signalsText = `(document.querySelector('.home-signals')?.hidden ? '' : (document.querySelector('.home-signals')?.textContent || ''))`;
+const signalsText = `(document.querySelector('[data-home=next]')?.textContent || '')`;
 const scrollTop = `document.querySelector('#messages-modal .modal-content')?.scrollTo(0,0); document.querySelector('#messages-modal .home-waiting')?.scrollIntoView({block:'start'}); true`;
 const onFirstScreen = `(() => { const r = ${rowButton}?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight; })()`;
 // Harness-only notices from the fake client (as run-home-purpose-flow.mjs).
@@ -110,7 +110,7 @@ try {
     const call = await app.evaluate(`JSON.stringify(window.__collab.calls.at(-1))`);
     if (call !== JSON.stringify({ p_collaboration: 'col-1', p_action: 'confirm', p_proposal: 'p1' })) fail(`${layout}: confirm call ${call}`);
     await app.evaluate(visit);
-    await app.wait(`(${signalsText}).includes('Report that you reused it')`, `${layout}: after confirming, the member's own step`);
+    await app.wait(`(${signalsText}).includes('Report reuse')`, `${layout}: after confirming, the member's own step`);
     if (await app.evaluate(`Boolean(${rowButton})`)) fail(`${layout}: attention row remains after confirming`);
     results.push(`${layout}: proposal is the first row on the first screen; opens with Confirm focused; confirm sent; then gone from attention, reuse step in Your activity`);
 

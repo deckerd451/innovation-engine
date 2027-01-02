@@ -495,7 +495,7 @@ async function expectPage(P, page, label = `${P}: ${page} shows only its own con
     if (desktop) {
       // Home is headed by a welcome, never "You" (the profile destination).
       const heading = await evaluate(`(() => { const h = document.getElementById('cd-user-name'); return h && h.getClientRects().length ? h.tagName + ':' + h.textContent.trim() : ''; })()`);
-      want(heading === `H1:Welcome, ${await evaluate(`window.__fixtureProfile.name`)}`, `a welcome heading (${heading})`);
+      want(!heading, 'no redundant welcome heading');
     }
   } else if (page === 'explore') {
     want(c.search && c.explore, 'search and Explore list');
@@ -2282,6 +2282,7 @@ async function homeChecks(P) {
     await go('home');
     await waitFor(`document.querySelector('${root} [data-home="mine"] .home-mine-row')?.getClientRects().length`, 'Your projects', 10000);
     const title = await evaluate(`document.querySelector('${root} [data-home="mine"] .home-mine-row strong')?.textContent.trim() || ''`);
+    await evaluate(`document.querySelector(".home-project-list").open=true; true`);
     await callInPage(function (sel) { document.querySelector(sel).scrollIntoView({ block: 'center' }); return true; }, `${root} [data-home="mine"] .home-mine-row`);
     await sleep(150);
     await press(`${root} [data-home="mine"] .home-mine-row`, 'a project on Home');
@@ -2385,6 +2386,7 @@ async function assistanceChecks(P) {
     // Home lists the member's projects; a task opens assistance from its
     // project's Work.
     await waitFor(`document.querySelector('#mobile-you-content [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]')?.getClientRects().length`, 'Your projects', 8000);
+    await evaluate(`document.querySelector(".home-project-list").open=true; true`);
     await callInPage(function (sel) { document.querySelector(sel).scrollIntoView({ block: 'center' }); return true; }, '#mobile-you-content [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]');
     await sleep(150);
     await press('#mobile-you-content [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]', 'Harborhack');

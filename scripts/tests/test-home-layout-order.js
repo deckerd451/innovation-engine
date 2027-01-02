@@ -25,7 +25,7 @@ const xp = fs.readFileSync(path.join(root, 'assets/js/experience-v033.js'), 'utf
 const build = js.slice(js.indexOf('function build('), js.indexOf('function attachWaiting('));
 const home = build.slice(build.indexOf('target.innerHTML'), build.indexOf('const offstage'));
 // 1
-assert.deepEqual([...home.matchAll(/data-home="([a-z]+)"/g)].map(m => m[1]), ['goal', 'waitline', 'steps', 'mine', 'signals'], 'Home: the question, what is waiting, your steps, projects, activity');
+assert.deepEqual([...home.matchAll(/data-home="([a-z]+)"/g)].map(m => m[1]), ['goal', 'next', 'waitline', 'mine', 'steps'], 'Home: the question, what is waiting, your steps, projects, activity');
 assert.match(home, /data-home="waitline"[^>]*hidden/, 'each part after the question starts hidden (shown only with something in it)');
 assert.doesNotMatch(js, /data-idea-example|data-idea-search/, 'no example or search links under the box');
 assert.doesNotMatch(xp, /const WAYS|EditorialPhotos\.pick\('home'/, 'no photograph or ways in on Home');

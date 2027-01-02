@@ -1,5 +1,5 @@
 // Home is about you: the question (what would you like to make possible?),
-// then one line on what’s waiting, Your steps, Your projects and Your activity. Each shows only when it has something, so a
+// then one next action, what is waiting in Inbox, and compact access to saved work. Each shows only when it has something, so a
 // new member sees the question alone.
 //
 // Two parts live elsewhere, still painted from here (same data, same
@@ -27,14 +27,6 @@
   // it while open, so it is found through this reference, not its place.
   let pilotEl = null;
   const settingsEl = () => entrySettings || workEl?.querySelector('.home-entry-settings') || null;
-  // A project's avatar letter: the first word that names something, so a
-  // title typed as a sentence ("I want to design…") doesn't show "I".
-  const FILLER = new Set(['i', 'im', "i'm", 'i’m', 'we', 'were', "we're", 'we’re', 'my', 'our', 'a', 'an', 'the', 'to', 'want', 'wants', 'would', 'like', 'need', 'needs', 'lets', "let's", 'let’s', 'please', 'help', 'me', 'us', 'trying', 'try', 'going', 'gonna', 'hope', 'hoping', 'plan', 'planning']);
-  function projectInitial(title) {
-    const words = String(title || '').trim().split(/\s+/).map(w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}’']+$/gu, '')).filter(Boolean);
-    const word = words.find(w => !FILLER.has(w.toLowerCase())) || words[0] || '?';
-    return (word.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
-  }
   let waitingEl = null;
   let request = 0;
   // unread: the live count (as the Inbox badge shows it); the report's own
@@ -231,8 +223,6 @@
       const row = collaboration.find(item => item.key === event.currentTarget.dataset.attentionCollaboration);
       if (row) window.HPOECollaboration?.openCollaboration?.(row.collaboration.collaborationId, { focus: row.collaboration.focus });
     }));
-    paintPicked();
-    paintHappening();
     paintSignals();
     arrangeHome();
   }
@@ -338,8 +328,7 @@
     if (suggestions.status === 'loading') {
       state.personId = null;
       setSection('meet', '<p class="home-muted" role="status">Looking for people who share your interests…</p>');
-      paintPicked();
-      return;
+        return;
     }
     const person = suggestions.person;
     if (!person) { state.personId = null; setSection('meet', ''); paintPicked(); return; }
@@ -351,10 +340,7 @@
     digest().renderIntroduction?.(el.querySelector('.home-meet-card'), person, () => {
       state.personId = null;
       setSection('meet', '');
-      paintPicked();
-      paintHappening();
-    });
-    paintPicked();
+        });
   }
 
   // Invitations only: never a project the member already created or joined.
@@ -438,10 +424,8 @@
       part('join')?.querySelector('[data-external-skip]')?.addEventListener('click', () => {
         externalDismissed.add(external.dismissalKey || external.url);
         paintJoin();
-        paintHappening();
-      });
-      paintPicked();
-      return;
+          });
+        return;
     }
     const kind = (type) => ({ project: 'Project you could join', opportunity: 'Opportunity' }[type] || '');
     setSection('join', items.length ? `<ul class="home-picks">${items.map((item, index) => {
@@ -456,9 +440,7 @@
     el?.querySelectorAll('[data-skip]').forEach(button => button.addEventListener('click', () => {
       digest().setAsideSuggestion?.(items[Number(button.dataset.skip)]?.id);
       paintJoin();
-      paintHappening();
-    }));
-    paintPicked();
+      }));
   }
 
   // The line under a card that says why it fits: the needs the member lists
@@ -590,15 +572,12 @@
     if (!mine) { setSection('mine', ''); return; }
     const chevron = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
     const row = (attrs, lead, title, meta) => `<li><button type="button" class="home-mine-row" ${attrs}>${lead}<span class="home-mine-text"><strong>${esc(title)}</strong>${meta ? `<span>${esc(meta)}</span>` : ''}</span>${chevron}</button></li>`;
-    const shown = mine.projects.slice(0, 2);
-    const more = mine.projects.slice(2);
-    const projectRow = project => row(`data-project-id="${esc(project.id)}"`, `<span class="home-mine-icon" aria-hidden="true">${esc(projectInitial(project.title))}</span>`,
-      project.title || 'Untitled project', '');
+    const projectRow = project => row(`data-project-id="${esc(project.id)}"`, '', project.title || 'Untitled project', '');
     if (!mine.projects.length) { setSection('mine', ''); return; }
-    const projects = shown.map(projectRow).join('');
-    setSection('mine', `<h2 class="home-heading" id="home-mine-title">Your projects (${mine.projects.length})</h2>
-      <ul class="home-mine-list">${projects}</ul>
-      ${more.length ? `<details class="home-more-list"><summary><span>View all ${mine.projects.length} projects</span><span class="home-more-cta" aria-hidden="true">${chevron}</span></summary><ul class="home-mine-list">${more.map(projectRow).join('')}</ul></details>` : ''}`);
+    const wasOpen = part('mine')?.querySelector('details')?.open;
+    setSection('mine', `<details class="home-more-list home-project-list" ${wasOpen ? 'open' : ''}>
+      <summary id="home-mine-title"><span>Your projects</span><span class="home-quiet-count">${mine.projects.length}</span></summary>
+      <ul class="home-mine-list">${mine.projects.map(projectRow).join('')}</ul></details>`);
     const el = part('mine');
     el?.querySelector('[data-mine="people"]')?.addEventListener('click', () => window.AppNav?.openNetwork?.());
     el?.querySelector('[data-mine="find-people"]')?.addEventListener('click', () => exploreTab('people'));
@@ -969,7 +948,6 @@
     if (!el || el.dataset.mounted === 'true') return;
     el.dataset.mounted = 'true';
     el.innerHTML = `<h2 class="home-heading" id="home-idea-title">What would you like to make possible?</h2>
-      <p class="home-entry-description">Find people and a practical way to get started.</p>
       <form class="home-idea-form" aria-labelledby="home-idea-title">
         <label class="home-sr" for="home-idea-input">What would you like to make possible?</label>
         <input id="home-idea-input" name="idea" maxlength="280" autocomplete="off" enterkeyhint="go" placeholder="Describe your idea…">
@@ -1128,10 +1106,10 @@
             : '<button type="button" class="home-dismiss" data-step-status="done">It happened</button><button type="button" class="home-dismiss" data-step-status="not_yet">Not yet</button><button type="button" class="home-dismiss" data-step-status="didnt">Didn’t work out</button>'}
           <button type="button" class="home-dismiss" data-step-remove aria-label="Remove ${esc(step.title)} from your steps">Remove</button></div>
       </li>`;
-    setSection('steps', `<h2 class="home-heading" id="home-steps-title">Your steps</h2>
+    setSection('steps', `<details class="home-more-list home-step-history" ${previousOpen ? 'open' : ''}>
+      <summary id="home-steps-title"><span>Saved steps</span><span class="home-quiet-count">${steps.length}</span></summary>
       <p class="home-signals-note">Saved on this device, seen only by you. Outcomes are self-reported.</p>
-      ${current ? `<ul class="home-steps-list">${stepHTML(current)}</ul>` : ''}
-      ${remaining.length ? `<details class="home-more-list home-step-history" ${previousOpen ? 'open' : ''}><summary>${current ? 'Other saved steps' : 'Saved steps'} (${remaining.length})</summary><ul class="home-steps-list">${remaining.map(stepHTML).join('')}</ul></details>` : ''}`);
+      <ul class="home-steps-list">${[...(current ? [current] : []), ...remaining].map(stepHTML).join('')}</ul></details>`);
     el.querySelectorAll('[data-step]').forEach(row => {
       if (expandedPlans.has(row.dataset.step)) {
         const plan = row.querySelector('.home-step-plan');
@@ -1155,54 +1133,32 @@
   function paintSuggestions() {
     if (!host) return;
     paintSteps();
-    paintHappening();
     paintSignals();
   }
 
-  // Your evolving picture: the member's own evidence sections (collaborations,
-  // Capability Memory, requests and offers, finished work), rendered by the
-  // same code as the Next steps panel from the same brief. Home reads nothing
-  // new; provenance stays attached to each item and empty sections stay hidden.
-  // It follows Your steps so a member can see both what they're doing and what
-  // their own records currently show.
+  // One actionable collaboration, not a second activity dashboard. Its
+  // canonical detail in You still owns all status, explanation and consent.
   function paintSignals() {
-    const el = part('signals');
-    const slot = el?.querySelector('[data-home-signals]');
-    if (!el || !slot) return;
-    const active = el.querySelector('[data-home-active-collaboration]');
-    const disclosure = el.querySelector('.home-activity-disclosure');
-    if (active) active.textContent = '';
-    const count = digest().renderHomeSignals?.(slot, { skipIds: state.attentionItemIds }) || 0;
-    // Keep real next actions in plain sight; only the record of activity is
-    // collapsed. Move the rendered section, preserving its existing handlers.
-    const collaboration = slot.querySelector('[data-brief-section="collaboration"]');
-    if (active && collaboration?.querySelector('.ie-brief-action')) active.append(collaboration);
-    if (active) active.hidden = !active.childElementCount;
-    if (disclosure) disclosure.hidden = !slot.childElementCount;
-    el.hidden = count === 0;
-    syncMore();
+    const next = digest().homeNextCollaboration?.();
+    setSection('next', next ? `<h2 class="home-heading" id="home-next-title">Next step</h2>
+      <div class="home-next-row"><div><strong>${esc(next.title)}</strong>${next.peer ? `<span>With ${esc(next.peer)}</span>` : ''}</div>
+      <button type="button" class="home-next-action">${esc(next.label)}</button></div>` : '');
+    part('next')?.querySelector('.home-next-action')?.addEventListener('click', () => {
+      if (state.memberId !== profile()?.id || state.accountId !== profile()?.user_id) return;
+      window.HPOECollaboration?.openCollaboration?.(next.id, { focus: next.focus });
+    });
   }
 
   // ---------------------------------------------------------------- frame
 
   function build(target, desktop) {
-    const name = displayName(profile());
-    const avatar = window.profilePhotoUrl?.(profile());
     target.innerHTML = `<div class="home-view" data-layout="${desktop ? 'desktop' : 'phone'}">
-      ${desktop ? '' : `<header class="home-header"><div class="home-avatar" aria-hidden="true">${avatar ? `<img src="${esc(avatar)}" alt="">` : esc((name || 'M').slice(0, 1).toUpperCase())}</div><h1 id="mobile-you-title"><span class="home-hello">Welcome,</span><span class="home-name">${esc(name || 'community member')}</span></h1></header>`}
       <div class="home-grid">
         <section class="home-section home-idea" data-home="goal" aria-labelledby="home-idea-title"></section>
+        <section class="home-section home-next" data-home="next" aria-labelledby="home-next-title" hidden></section>
         <section class="home-section home-waitline" data-home="waitline" aria-label="Waiting on you" hidden></section>
-        <section class="home-section home-steps" data-home="steps" aria-labelledby="home-steps-title" hidden></section>
         <section class="home-section home-mine" data-home="mine" aria-labelledby="home-mine-title" hidden></section>
-        <section class="home-section home-signals" data-home="signals" aria-label="Your activity" hidden>
-          <div data-home-active-collaboration hidden></div>
-          <details class="home-activity-disclosure">
-            <summary class="home-heading" id="home-signals-title">Your activity</summary>
-            <p class="home-signals-note">Your private record of collaborations, contributions and outcomes.</p>
-            <div data-home-signals></div>
-          </details>
-        </section>
+        <section class="home-section home-steps" data-home="steps" aria-labelledby="home-steps-title" hidden></section>
       </div>
       <div class="home-offstage" hidden></div>
     </div>`;
@@ -1255,8 +1211,6 @@
       state.mine = 'error';
     }
     calmly(paintMine);
-    calmly(paintJoin);
-    calmly(paintHappening);
   }
 
   // force: re-read after a change (an answered request), not the cached data.
@@ -1337,14 +1291,8 @@
     }
     state.memberId = p.id;
     state.accountId = p.user_id;
-    const avatarNode = target.querySelector('.home-avatar');
-    if (avatarNode) {
-      const photo = window.profilePhotoUrl?.(p);
-      avatarNode.innerHTML = photo ? `<img src="${esc(photo)}" alt="">` : esc((displayName(p) || 'M').slice(0, 1).toUpperCase());
-    }
     paintPilotControl();
     if (!pilotStorageLoaded && !pilotStorageError) pilotStorage('load');
-    paintProfilePrompt();
     paintAttention();
     paintMine();
     paintSuggestions();

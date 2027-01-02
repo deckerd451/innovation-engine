@@ -235,8 +235,8 @@ function renderHome(brief, profile) {
     assert.match(digest, new RegExp(`var SECTIONS = \\[[\\s\\S]*key: '${key}'`), `Explore/Network panel keeps ${key}`);
   }
   const homeView = fs.readFileSync(path.join(root, 'assets/js/home-view.js'), 'utf8');
-  assert.match(homeView, /data-home="signals"[^>]*hidden/, 'the Home section starts hidden');
-  assert.match(homeView, /el\.hidden = count === 0/, 'and stays hidden when empty');
+  assert.match(homeView, /data-home="next"[^>]*hidden/, 'the Home section starts hidden');
+  assert.doesNotMatch(homeView, /home-activity-disclosure/);
   assert.doesNotMatch(homeView.slice(homeView.indexOf('function paintSignals'), homeView.indexOf('function paintSignals') + 900), /supabase|\.rpc\(|\.from\(/, 'Home reads nothing new');
 
   console.log('home signals: ok');

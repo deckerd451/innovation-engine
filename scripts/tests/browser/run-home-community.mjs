@@ -405,9 +405,10 @@ try {
     await loadHome('established', VIEWPORTS[name]);
     await openHomeProjects();
     const homeText = await evaluate(`document.querySelector('${root} .home-view')?.innerText || ''`);
+    await evaluate(`document.querySelector(".home-project-list").open=true; true`);
     let mine = await mineText();
     let rows = await mineRows();
-    check(/Your projects \(2\)/.test(mine) && rows.includes('H Harborhack 2026 prep') && rows.includes('S Startup lab'),
+    check(/Your projects\s+2/.test(mine) && rows.includes('Harborhack 2026 prep') && rows.includes('Startup lab'),
       `${name}: Your projects on Home lists the projects the member is on`, JSON.stringify(rows));
     // Home suggests no people (Explore is the way to people), and a member
     // hidden from discovery appears nowhere on it.

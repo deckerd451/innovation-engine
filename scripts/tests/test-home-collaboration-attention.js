@@ -157,6 +157,16 @@ const plain = value => JSON.parse(JSON.stringify(value)); // across vm realms
   const ownTop = brief.sections.collaboration.filter(item => !rows.some(row => row.itemId === item.id)).slice(0, 3);
   for (const item of ownTop) assert.ok(after.includes(item.headline), `kept: ${item.stage}`);
 
+  // The compact home projection takes only the first eligible own action.
+  const expected = brief.sections.collaboration.find(item => item.action && !['invitation', 'outcome_confirm'].includes(item.stage));
+  const next = plain(page.StartDailyDigest.homeNextCollaboration());
+  assert.equal(next.id, expected.action.collaborationId);
+  assert.equal(next.title, expected.collaboration_title);
+  assert.ok(['Mark started', 'Confirm first action', 'Record outcome', 'Report reuse'].includes(next.label));
+  assert.doesNotMatch(JSON.stringify(next), /PAIR-PRIVATE|invitation|outcome_confirm/);
+  assert.equal(loadDigest({ id: 'someone-else', user_id: 'auth-other' }, brief).StartDailyDigest.homeNextCollaboration(), null);
+  assert.equal(loadDigest(null, brief).StartDailyDigest.homeNextCollaboration(), null);
+
   // --- 4. Who gets nothing --------------------------------------------------
   page = loadDigest({ id: 'someone-else', user_id: 'auth-other' }, brief);
   assert.deepEqual(plain(page.StartDailyDigest.collaborationAttention()), [], 'a brief for another account gives nothing');
@@ -179,7 +189,7 @@ const plain = value => JSON.parse(JSON.stringify(value)); // across vm realms
   const home = fs.readFileSync(path.join(root, 'assets/js/home-view.js'), 'utf8');
   assert.match(home, /HPOECollaboration\?\.openCollaboration\?\.\(row\.collaboration\.collaborationId, \{ focus: row\.collaboration\.focus \}\)/);
   assert.match(home, /'daily-brief-updated', \(\) => \{ if \(host\) \{ calmly\(paintSuggestions\); calmly\(paintAttention\); \} \}/);
-  assert.match(home, /renderHomeSignals\?\.\(slot, \{ skipIds: state\.attentionItemIds \}\)/);
+  assert.match(home, /homeNextCollaboration\?\.\(\)/); assert.doesNotMatch(home, /data-home-signals/);
   assert.match(home, /picked\.hidden = \(part\('attention'\)\?\.hidden === false && state\.inboundAttention > 0\) \|\| !selected/);
 
   console.debug = originalDebug;

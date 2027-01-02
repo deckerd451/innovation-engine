@@ -71,15 +71,6 @@ document.getElementById('btn-themes')?.addEventListener('click', () => {
   }
 });
 
-// Wire up Endorsements button
-document.getElementById('btn-endorsements')?.addEventListener('click', () => {
-  if (typeof openEndorsementsModal === 'function') {
-    openEndorsementsModal();
-  } else {
-    console.warn('Endorsements modal not available');
-  }
-});
-
 // Wire up BBS button
 document.getElementById('btn-bbs')?.addEventListener('click', () => {
   if (typeof initBBS === 'function') {
@@ -425,12 +416,6 @@ function toggleViewControls() {
           border: 1px solid rgba(0,224,255,0.3); border-radius: 8px; color: #00e0ff;
           cursor: pointer; font-weight: 600; text-align: left;">
           <i class="fas fa-comments"></i> Community Chat (BBS)
-        </button>
-        <button onclick="if(typeof openEndorsementsModal === 'function') openEndorsementsModal(); document.getElementById('view-controls-panel').remove();"
-          style="width: 100%; padding: 0.75rem; background: rgba(0,224,255,0.1);
-          border: 1px solid rgba(0,224,255,0.3); border-radius: 8px; color: #00e0ff;
-          cursor: pointer; font-weight: 600; text-align: left;">
-          <i class="fas fa-star"></i> Endorsements
         </button>
       </div>
     </div>
