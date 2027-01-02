@@ -440,9 +440,12 @@ try {
     // ---------------------------------------------- no connections; a newcomer
     await loadHome('established&noconn=1', VIEWPORTS[name]);
     await openHomeProjects();
+    // Closed, the disclosure still says how many there are; opened, they are all there.
+    const closed = await evaluate(`(() => { const d = ${MINE}?.querySelector('.home-project-list'); return d ? [d.open, d.querySelector('summary').innerText.replace(/\\s+/g, ' ').trim()] : null; })()`);
+    await evaluate(`${MINE}.querySelector('.home-project-list > summary').click(); true`);
     rows = await mineRows();
-    check(JSON.stringify(rows) === JSON.stringify(['H Harborhack 2026 prep', 'S Startup lab']),
-      `${name}: without connections, the projects stay and nothing is invented`, JSON.stringify(rows));
+    check(JSON.stringify(closed) === JSON.stringify([false, 'Your projects 2']) && JSON.stringify(rows) === JSON.stringify(['Harborhack 2026 prep', 'Startup lab']),
+      `${name}: without connections, the projects stay and nothing is invented`, JSON.stringify([closed, rows]));
     await loadHome('newcomer', VIEWPORTS[name]);
     await openHomeProjects();
     const newcomerHome = await evaluate(`[...document.querySelectorAll('${root} .home-grid > [data-home]')].filter(el => !el.hidden).map(el => el.dataset.home).join()`);

@@ -221,7 +221,7 @@ html.xp-v033 #profile-modal .ch-profile-top > .home-entry-settings:not(:has(> de
 .home-quiet-count { margin-left: auto; color: #b2b9c1; font-weight: 500; }
 html.xp-v033 .home-view .home-grid { gap: 12px; }
 html.xp-v033 .home-view .xp-hero #home-idea-title {
-  font-size: clamp(30px, 4vw, 44px) !important; margin: 5px 0 14px !important;
+  font-size: clamp(32px, 4vw, 44px) !important; margin: 5px 0 14px !important;
 }
 html.xp-v033 .home-view .xp-hero .xp-eyebrow { margin-bottom: .55rem !important; }
 html.xp-v033 .home-view .home-section.home-next {

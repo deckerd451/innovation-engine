@@ -10,7 +10,7 @@
 //      that collaboration (its heading focused), where the existing Accept
 //      and Decline controls are.
 //   3. The member's own next step (record an outcome) is not an attention
-//      item; it stays in Your activity.
+//      item; it is Home's one next step.
 //   4. A collaboration row does not hide the next step; an inbound request
 //      still does (unchanged).
 //   5. A step withdrawn before the click: the existing "no longer available"
@@ -134,11 +134,11 @@ try {
     if (await app.evaluate(`window.__collab.calls.length`)) fail(`${layout}: something was sent for a withdrawn step`);
     results.push(`${layout}: a step withdrawn before the click shows "no longer available"; nothing sent`);
 
-    // 3. The member's own step stays in Your activity.
+    // 3. The member's own step is Home's next step.
     await app.evaluate(visit);
-    await app.wait(`(${signalsText}).includes('Record what came out of it')`, `${layout}: own step in Your activity`);
+    await app.wait(`(${signalsText}).includes('Record outcome')`, `${layout}: own step is Home's next step`);
     if (await app.evaluate(`Boolean(${rowButton})`)) fail(`${layout}: the member's own step is an attention item`);
-    results.push(`${layout}: "Record what came out of it" stays in Your activity, not attention`);
+    results.push(`${layout}: "Record outcome" is Home's one next step, not attention`);
 
     // 2. An invitation received.
     await app.evaluate(`window.__collab.state = 'invited'; true`);

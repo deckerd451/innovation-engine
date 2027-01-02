@@ -947,7 +947,7 @@
     const el = part('goal');
     if (!el || el.dataset.mounted === 'true') return;
     el.dataset.mounted = 'true';
-    el.innerHTML = `<h2 class="home-heading" id="home-idea-title">What would you like to make possible?</h2>
+    el.innerHTML = `<h1 class="home-heading" id="home-idea-title">What would you like to make possible?</h1>
       <form class="home-idea-form" aria-labelledby="home-idea-title">
         <label class="home-sr" for="home-idea-input">What would you like to make possible?</label>
         <input id="home-idea-input" name="idea" maxlength="280" autocomplete="off" enterkeyhint="go" placeholder="Describe your idea…">

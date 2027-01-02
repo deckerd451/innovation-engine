@@ -1,19 +1,20 @@
-// "Your activity" (on Home) in the real app (headless Chrome, fake backend).
+// Home's one next step, and the member's own record behind it, in the real
+// app (headless Chrome, fake backend).
 //
 //   node scripts/tests/browser/run-home-signals.mjs [outDir]
 //
 // Serves this repository locally with the test-only fake client (no
 // production service is contacted) and checks, at desktop and phone widths:
-//   - a member with records sees "Your activity" on Home, after the question,
-//     with collaborations, Capability Memory, requests and offers and finished
-//     work, each item labelled by where it comes from; You doesn't repeat it
-//   - the Next steps panel is not on screen on Home or You, so nothing is
-//     shown twice
-//   - desktop Network still shows the same sections in the Next steps panel,
-//     and Home's section is not on screen there
+//   - a member with an actionable collaboration sees one next step on Home,
+//     and it opens that collaboration in You
+//   - the activity dashboard, report, endorsements and network statistics are
+//     gone, not hidden
+//   - the evidence behind them still has every section, each item labelled by
+//     where it comes from; desktop Network shows it in the Next steps panel,
+//     and Home, Explore and You don't repeat it
 //   - another member's private playbook, attempt and finished task, and a
 //     hidden profile, never appear; an administrator sees the same as a member
-//   - with no records the section stays hidden; signed out there is no Home
+//   - with no actionable collaboration there is no section; signed out, no Home
 // Screenshots are written to outDir. Requires Google Chrome.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,6 +40,8 @@ const seed = (withRecords, role) => `(async () => {
     const task = db.project_tasks.find(t => t.id === 'dddddddd-dddd-4ddd-8ddd-dddddddddddd');
     Object.assign(task, { owner_id: me, status: 'done', completed_at: ago(2) });
   }
+  // Enrolled members have an opt-in on record; the collaboration panel in You reads it.
+  db.hpoe_opt_in = ${withRecords} ? [{ user_id: window.currentUserProfile.user_id }] : [];
   const rpc = window.supabase.rpc.bind(window.supabase);
   window.supabase.rpc = async (name, args) => {
     const answers = {
@@ -58,6 +61,7 @@ const seed = (withRecords, role) => `(async () => {
 })()`;
 
 const fail = msg => { throw new Error(msg); };
+const panelShown = `!!document.getElementById('network-reflection')?.getClientRects().length`;
 
 // The retired activity dashboard must be absent from the DOM. The existing
 // permission-filtered brief and collaboration detail remain authoritative.
@@ -84,12 +88,29 @@ try {
     }
     for (const secret of ['SECRET keynote plan', 'SECRET investor call', 'Quinn']) if (text.includes(secret)) fail(layout + ': private record leaked');
     if (!await app.evaluate(`document.querySelectorAll('[data-home=next] button').length === 1 && document.querySelector('[data-home=next]').textContent.includes('Explore a small community garden') && document.querySelector('.home-next-action').textContent === 'Record outcome'`)) fail(layout + ': not a single actionable collaboration');
+    if (await app.evaluate(panelShown)) fail(layout + ': the Next steps panel is on screen on Home (duplicate)');
     const shot = await app.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(out, 'home-next-' + layout + '.png'), Buffer.from(shot.data, 'base64'));
     await app.evaluate(`document.querySelector('.home-next-action').click(); true`);
     await app.wait(`document.body.dataset.destination === 'you' && document.querySelector('#profile-modal .home-collaboration details[open]')`, 'canonical collaboration in You');
+    if (await app.evaluate(panelShown)) fail(layout + ': the Next steps panel is on screen in You (duplicate)');
     await app.evaluate(`window.AppNav.go('home'); try { sessionStorage.removeItem('app-destination'); } catch (_) {} true`);
     results.push(layout + ': one next action opens existing collaboration; no activity dashboard, report, endorsement or network-statistics feature');
+
+    // Retiring Home's dashboard removes a copy, not the record: desktop
+    // Network still shows every section, and only Network does.
+    if (layout === 'desktop') {
+      await app.evaluate(`window.AppNav.go('explore'); true`);
+      await app.sleep(800);
+      if (await app.evaluate(panelShown)) fail('desktop Explore: duplicate Next steps panel shown');
+      await app.evaluate(`window.AppNav.openNetwork(); true`);
+      await app.sleep(800);
+      if (!await app.evaluate(panelShown)) fail('desktop Network: Next steps panel not shown');
+      const panel = await app.evaluate(`document.getElementById('network-reflection-brief')?.innerText || ''`);
+      for (const label of ['Capability Memory', 'Your requests and offers', 'Work you finished', 'Your collaborations']) if (!panel.toLowerCase().includes(label.toLowerCase())) fail('desktop Network panel: missing ' + label);
+      await app.evaluate(`window.AppNav.go('home'); try { sessionStorage.removeItem('app-destination'); } catch (_) {} true`);
+      results.push('desktop Network: the Next steps panel keeps every section of the record');
+    }
 
     // Administrator sees exactly the same permission-filtered evidence.
     await app.load(width, height);
