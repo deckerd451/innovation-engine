@@ -326,7 +326,7 @@ try {
       const r = b.getBoundingClientRect();
       return { text: b.innerText.replace(/\s+/g, ' ').trim(), map: m?.innerText.trim(), top: Math.round(r.top), height: Math.round(r.height), vh: innerHeight, edit: !!document.getElementById('btn-open-profile-editor'), settings: !!document.getElementById('btn-profile-settings'), logout: !!document.getElementById('btn-profile-logout'), intents: !!document.getElementById('community-intent-card') };
     });
-    check(/^Your network Your connections, requests you sent, and the map$/.test(entry.text) && entry.map === undefined && entry.top + entry.height <= entry.vh - 90 && entry.height >= 44,
+    check(/^Your network Connections, sent requests, and the map$/.test(entry.text) && entry.map === undefined && entry.top + entry.height <= entry.vh - 90 && entry.height >= 44,
       `${name}: You shows one “Your network” entry in the first screenful, above the navigation`, JSON.stringify(entry));
     check(entry.edit && entry.settings && entry.logout && entry.intents, `${name}: You keeps Edit Profile, Settings, Log out and Right now`, JSON.stringify(entry));
     await snap(`nav-${name}-you`);
