@@ -131,7 +131,7 @@ try {
 
     // 2. The idea before sign-in.
     await run(`(() => { sessionStorage.removeItem('ie-front-door-idea'); document.getElementById('ie-door-idea').requestSubmit(); return true; })()`);
-    check(await run(`/Type what/.test(document.getElementById('ie-door-idea-note').textContent) && document.activeElement.id === 'ie-door-idea-input' && !sessionStorage.getItem('ie-front-door-idea')`),
+    check(await run(`document.getElementById('ie-door-idea-note').textContent === 'Describe what you’d like to make possible.' && document.activeElement.id === 'ie-door-idea-input' && !sessionStorage.getItem('ie-front-door-idea')`),
       `${layout}: an empty idea asks for words and keeps focus`);
     // A Nearify idea continues into Discover, with an actionable next step.
     const idea = 'I want to plant shade trees along Rivers Avenue. I need a designer to help.';

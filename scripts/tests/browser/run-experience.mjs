@@ -664,8 +664,11 @@ try {
       check(focusClear.before > focusClear.limit && focusClear.after <= focusClear.limit, `${name}: a focused control under the bottom bar is brought clear`, JSON.stringify(focusClear));
     }
 
-    // Your steps (on Home): the action row wraps as whole buttons
-    // and never pushes a card past its section (it did at 390–699px).
+    // Your steps (on Home): one current step by default. The history opens
+    // and closes without losing saved steps; expanded action rows wrap as
+    // whole buttons and never push a card past its section.
+    await callInPage(function () { window.AppNav.go('home'); return true; });
+    await waitFor("document.body.dataset.destination === 'home'", 'Home');
     const steps = await callInPage(async function () {
       const id = String(window.__fixtureProfile.id);
       const now = new Date().toISOString();
@@ -680,14 +683,30 @@ try {
       await new Promise(r => setTimeout(r, 600));
       const sec = [...document.querySelectorAll('[data-home="steps"]')].find(el => el.getClientRects().length);
       if (!sec) return { missing: true };
+      const history = sec.querySelector('.home-step-history');
+      // Native closed <details> can retain descendant layout rectangles in
+      // Chrome even though its content-visibility hides them. Measure actual
+      // rendering, and separately assert the native disclosure state.
+      const visibleCount = () => [...sec.querySelectorAll('.home-step')].filter(li => li.checkVisibility()).length;
+      const initiallyClosed = Boolean(history && !history.open);
+      const defaultCount = visibleCount();
+      if (history && !history.open) history.querySelector('summary').click();
+      const expanded = Boolean(history?.open);
+      const expandedCount = visibleCount();
       const inner = sec.getBoundingClientRect().right - parseFloat(getComputedStyle(sec).paddingRight) - parseFloat(getComputedStyle(sec).borderRightWidth);
       const cards = [...sec.querySelectorAll('.home-step')];
-      const out = { cards: cards.length, over: cards.map(li => Math.round(li.getBoundingClientRect().right - inner)), spill: cards.filter(li => li.scrollWidth > li.clientWidth + 1).length, split: [...sec.querySelectorAll('.home-step button')].filter(b => b.getClientRects().length > 1 || b.getBoundingClientRect().height > 52).map(b => b.textContent.trim()) };
+      const out = { initiallyClosed, defaultCount, expanded, expandedCount, cards: cards.length, over: cards.map(li => Math.round(li.getBoundingClientRect().right - inner)), spill: cards.filter(li => li.scrollWidth > li.clientWidth + 1).length, split: [...sec.querySelectorAll('.home-step button')].filter(b => b.getClientRects().length > 1 || b.getBoundingClientRect().height > 52).map(b => b.textContent.trim()) };
+      if (history?.open) history.querySelector('summary').click();
+      out.reclosed = Boolean(history && !history.open);
+      out.reclosedCount = visibleCount();
       localStorage.removeItem('discover-steps:v1:' + id);
       window.dispatchEvent(new CustomEvent('discover-steps-changed'));
       return out;
     });
-    check(steps.cards === 5 && steps.over.every(x => x <= 0) && !steps.spill && !steps.split.length, `${name}: Your steps stay inside their section, each action on one line`, JSON.stringify(steps));
+    check(steps.initiallyClosed && steps.defaultCount === 1 && steps.expanded && steps.expandedCount === 5 && steps.reclosed && steps.reclosedCount === 1 && steps.cards === 5,
+      `${name}: one current step; saved history opens and closes with every step retained`, JSON.stringify(steps));
+    check(steps.cards === 5 && steps.over.every(x => x <= 0) && !steps.spill && !steps.split.length,
+      `${name}: expanded steps stay inside their section, each action on one line`, JSON.stringify(steps));
 
     // Explore keeps working, restyled.
     await callInPage(function () { document.querySelector('#app-nav .app-nav-btn[data-destination="explore"]').click(); return true; });

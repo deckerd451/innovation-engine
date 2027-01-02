@@ -445,7 +445,7 @@
   function renderProfileView(profile, user) {
     const name = profile?.name || user?.email || "Your Profile";
     const bio = profile?.bio || "";
-    const skills = profile?.skills || "";
+    const skills = Array.isArray(profile?.skills) ? profile.skills.filter(Boolean).join(", ") : (profile?.skills || "");
     const interestsArr = Array.isArray(profile?.interests) ? profile.interests : [];
     const interests = interestsArr.length ? interestsArr.join(", ") : "";
     const availability = profile?.availability || "";
@@ -482,24 +482,21 @@
               <i class="fas fa-users ch-your-network-icon" aria-hidden="true"></i>
               <span class="ch-your-network-text">
                 <strong id="ch-your-network-title">Your network</strong>
-                <span>Your connections, requests you sent, and the map</span>
+                <span>Connections, sent requests, and the map</span>
               </span>
               <i class="fas fa-chevron-right" aria-hidden="true"></i>
             </button>
           </div>
 
-          ${bio ? `<div class="ch-profile-bio">${escapeHtml(bio)}</div>` : ""}
+          ${bio || skills || interests ? `<details class="ch-profile-details">
+            <summary>Profile details</summary>
+            ${bio ? `<div class="ch-profile-bio">${escapeHtml(bio)}</div>` : ""}
+            <div class="ch-profile-cards">
+              ${skills ? `<div class="ch-profile-card"><div class="ch-profile-card-label">Skills</div><div class="ch-profile-card-value">${escapeHtml(skills)}</div></div>` : ""}
+              ${interests ? `<div class="ch-profile-card"><div class="ch-profile-card-label">Interests</div><div class="ch-profile-card-value">${escapeHtml(interests)}</div></div>` : ""}
+            </div>
+          </details>` : ""}
 
-          <div class="ch-profile-cards">
-            <div class="ch-profile-card">
-              <div class="ch-profile-card-label">Skills</div>
-              <div class="ch-profile-card-value">${escapeHtml(skills || "—")}</div>
-            </div>
-            <div class="ch-profile-card">
-              <div class="ch-profile-card-label">Interests</div>
-              <div class="ch-profile-card-value">${escapeHtml(interests || "—")}</div>
-            </div>
-          </div>
 
           <div class="ch-network-experiences-card" id="network-experiences-card" hidden>
             <div class="ch-network-experiences-label">Connected apps</div>
@@ -509,7 +506,7 @@
           </div>
           <div class="ch-right-now-card" id="community-intent-card" aria-labelledby="community-intent-heading">
             <div class="ch-right-now-heading" id="community-intent-heading">Right now</div>
-            <div class="ch-right-now-copy">Tell your community what you’re looking for or how you can help. You decide where it is shared.</div>
+            <div class="ch-right-now-copy">Share what you need or can offer. You control its visibility.</div>
             <div id="community-intent-current" aria-live="polite">Loading your current statements…</div>
             <div id="community-intent-start-actions"></div>
             <div id="community-intent-form-host"></div>

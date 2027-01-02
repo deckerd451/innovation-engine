@@ -549,10 +549,10 @@
     session.view = 'listen';
     session.back = null;
     // The person's own words come first; no topic is needed to begin.
-    const panel = frame(0, 'What would you like to change, create, or make possible?', `
+    const panel = frame(0, 'What would you like to make possible?', `
       <p class="dsc-lead">Big or small, clear or still taking shape, in one area or several. Say it however it comes to you.</p>
       <form class="dsc-listen">
-        <label class="dsc-sr" for="dsc-text">What would you like to change, create, or make possible?</label>
+        <label class="dsc-sr" for="dsc-text">What would you like to make possible?</label>
         <textarea id="dsc-text" rows="3" maxlength="400" placeholder="For example: I want to start a repair café where neighbors fix things together">${esc(session.text || '')}</textarea>
         <button type="submit" class="dsc-primary">Continue</button>
       </form>

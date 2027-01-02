@@ -74,7 +74,7 @@ try {
         order: [at(q('.xp-account-label')), at(settings), at(q('.ch-network-experiences-card')), at(q('.ch-profile-actions'))],
         participation: settings ? [...settings.querySelectorAll(':scope > details:not([hidden]) > summary')].map(s => s.textContent.trim()) : [] },
       steps: [...document.querySelectorAll('#mobile-you-content .home-step')].map(step => ({
-        text: step.innerText,
+        text: step.textContent,
         buttons: [...step.querySelectorAll('.home-dismiss:not([data-step-remove])')].map(b => getComputedStyle(b).borderTopWidth),
         inside: [...step.querySelectorAll('button')].every(b => { const x = b.getBoundingClientRect(), c = step.getBoundingClientRect(); return x.left >= c.left - 1 && x.right <= c.right + 1; }),
       })),
