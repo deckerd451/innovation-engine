@@ -240,7 +240,6 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
     // Bottom bar buttons - modals
     on($("btn-messages"), "click", () => window.openMessagesModal());
     on($("btn-projects-modal"), "click", () => window.openProjectsModal());
-    on($("btn-endorsements"), "click", () => window.openEndorsementsModal());
     on($("btn-profile"), "click", () => window.openProfileModal());
 
     // Bottom bar buttons - filter toggles
@@ -406,12 +405,6 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
       hideCreateProjectForm();
     };
 
-    window.openEndorsementsModal = async () => {
-      openModal("endorsements-modal");
-      await showEndorsementsTab("received");
-    };
-    window.closeEndorsementsModal = () => closeModal("endorsements-modal");
-
     // IMPORTANT: openQuickConnectModal is overridden later by Illuminated Pathways
     window.openQuickConnectModal = async () => {
       openModal("quick-connect-modal");
@@ -425,16 +418,6 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
       await loadNotifications("all");
     };
     window.closeNotificationCenter = () => closeModal("notification-center-modal");
-
-    // Network Stats Modal
-    window.openNetworkStatsModal = async () => {
-      openModal("network-stats-modal");
-      await loadNetworkStats();
-    };
-    window.closeNetworkStatsModal = () => closeModal("network-stats-modal");
-
-    // Endorsements tabs
-    window.showEndorsementsTab = showEndorsementsTab;
 
     // Notification center tabs
     window.showNotificationsTab = showNotificationsTab;
@@ -3334,172 +3317,6 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
   }
 
   // -----------------------------
-  // Endorsements
-  // -----------------------------
-  async function showEndorsementsTab(tab) {
-    const btnR = $("endorsements-tab-received");
-    const btnG = $("endorsements-tab-given");
-    const boxR = $("endorsements-received");
-    const boxG = $("endorsements-given");
-
-    if (!btnR || !btnG || !boxR || !boxG) return;
-
-    const isReceived = tab === "received";
-    btnR.style.background = isReceived ? "linear-gradient(135deg,#00e0ff,#0080ff)" : "rgba(255,255,255,0.1)";
-    btnG.style.background = !isReceived ? "linear-gradient(135deg,#00e0ff,#0080ff)" : "rgba(255,255,255,0.1)";
-
-    boxR.style.display = isReceived ? "block" : "none";
-    boxG.style.display = !isReceived ? "block" : "none";
-
-    await loadEndorsements(tab);
-  }
-
-  async function loadEndorsements(type) {
-    const container = type === "received" ? $("endorsements-received") : $("endorsements-given");
-    if (!container) return;
-
-    container.innerHTML = `<div style="text-align:center; color:#aaa; padding:2rem;">
-      <i class="fas fa-spinner fa-spin" style="font-size:2rem;"></i>
-      <p style="margin-top:1rem;">Loading endorsements…</p>
-    </div>`;
-
-    if (!state.communityProfile?.id) {
-      container.innerHTML = `<div style="text-align:center; color:#aaa; padding:2rem;">No profile loaded.</div>`;
-      return;
-    }
-
-    try {
-      let data, error;
-      
-      if (type === "received") {
-        // Get endorsements received
-        const result = await state.supabase
-          .from("endorsements")
-          .select("*")
-          .eq("endorsed_community_id", state.communityProfile.id)
-          .order("created_at", { ascending: false });
-        
-        data = result.data;
-        error = result.error;
-        
-        // Fetch endorser profiles
-        if (data && data.length > 0) {
-          const endorserIds = [...new Set(data.map(e => e.endorser_community_id))];
-          const { data: profiles } = await state.supabase
-            .from("community")
-            .select("id, name, image_url, bio, user_id, photo_visible, photo_consent_at")
-            .in("id", endorserIds);
-          
-          // Map profiles to endorsements
-          const profileMap = {};
-          (profiles || []).forEach(p => profileMap[p.id] = p);
-          data = data.map(e => ({ ...e, endorser: profileMap[e.endorser_community_id] }));
-        }
-      } else {
-        // Get endorsements given
-        const result = await state.supabase
-          .from("endorsements")
-          .select("*")
-          .eq("endorser_community_id", state.communityProfile.id)
-          .order("created_at", { ascending: false });
-        
-        data = result.data;
-        error = result.error;
-        
-        // Fetch endorsed profiles
-        if (data && data.length > 0) {
-          const endorsedIds = [...new Set(data.map(e => e.endorsed_community_id))];
-          const { data: profiles } = await state.supabase
-            .from("community")
-            .select("id, name, image_url, bio, user_id, photo_visible, photo_consent_at")
-            .in("id", endorsedIds);
-          
-          // Map profiles to endorsements
-          const profileMap = {};
-          (profiles || []).forEach(p => profileMap[p.id] = p);
-          data = data.map(e => ({ ...e, endorsed: profileMap[e.endorsed_community_id] }));
-        }
-      }
-      
-      if (error) throw error;
-
-      if (!data || data.length === 0) {
-        container.innerHTML = `<div style="text-align:center; color:#aaa; padding:2rem;">
-          <i class="fas fa-star" style="font-size:3rem; opacity:0.25;"></i>
-          <p style="margin-top:1rem;">No endorsements ${type}</p>
-        </div>`;
-        return;
-      }
-
-      container.innerHTML = data
-        .map((endorsement) => {
-          const user = type === "received" ? endorsement.endorser : endorsement.endorsed;
-          const userName = user?.name || "Unknown User";
-          const userImage = window.profilePhotoUrl?.(user) || "https://via.placeholder.com/50";
-          const skill = endorsement.skill || "General";
-          const note = endorsement.note || endorsement.comment || "";
-          const createdDate = endorsement.created_at ? new Date(endorsement.created_at).toLocaleDateString() : "";
-
-          return `
-            <div style="background:rgba(0,224,255,0.05); border:1px solid rgba(0,224,255,0.2); border-radius:12px;
-              padding:1.25rem; margin-bottom:1rem; display:flex; gap:1rem; align-items:start;">
-
-              <img loading="lazy" src="${escapeHtml(userImage)}"
-                style="width:50px; height:50px; border-radius:50%; object-fit:cover; flex-shrink:0;
-                  border:2px solid rgba(0,224,255,0.3);"
-                onerror="this.src='https://via.placeholder.com/50'"
-                alt="${escapeHtml(userName)}">
-
-              <div style="flex:1; min-width:0;">
-                <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.5rem; flex-wrap:wrap;">
-                  <div style="color:#00e0ff; font-weight:800; font-size:1rem;">
-                    ${escapeHtml(userName)}
-                  </div>
-                  <div style="color:#888; font-size:0.85rem;">
-                    ${type === "received" ? "endorsed you for" : "was endorsed for"}
-                  </div>
-                  <span style="background:rgba(255,215,0,0.2); color:#ffd700; padding:0.25rem 0.75rem;
-                    border-radius:12px; font-size:0.85rem; display:inline-flex; align-items:center; gap:0.25rem;">
-                    <i class="fas fa-star"></i>
-                    ${escapeHtml(skill)}
-                  </span>
-                </div>
-
-                ${
-                  note
-                    ? `
-                  <div style="color:#ddd; font-size:0.95rem; line-height:1.5; margin-top:0.5rem;
-                    padding-left:0.5rem; border-left:2px solid rgba(0,224,255,0.3);">
-                    "${escapeHtml(note)}"
-                  </div>
-                `
-                    : ""
-                }
-
-                ${
-                  createdDate
-                    ? `
-                  <div style="color:#666; font-size:0.8rem; margin-top:0.5rem;">
-                    <i class="far fa-clock"></i> ${escapeHtml(createdDate)}
-                  </div>
-                `
-                    : ""
-                }
-              </div>
-            </div>
-          `;
-        })
-        .join("");
-    } catch (e) {
-      console.error("loadEndorsements failed:", e);
-      container.innerHTML = `<div style="text-align:center; color:#f66; padding:2rem;">
-        <i class="fas fa-exclamation-triangle" style="font-size:2rem;"></i>
-        <p style="margin-top:1rem;">Endorsements unavailable</p>
-      </div>`;
-    }
-  }
-
-  // -----------------------------
   // Notification Center
   // -----------------------------
   function notificationsClearedAtKey(userId) {
@@ -3732,68 +3549,6 @@ import { supabase as importedSupabase } from "./supabaseClient.js";
       }
     } catch (e) {
       console.error("clearAllNotifications failed:", e);
-    }
-  }
-
-  // -----------------------------
-  // Network stats
-  // -----------------------------
-  async function loadNetworkStats() {
-    const container = $("network-stats-content");
-    if (!container) return;
-
-    container.innerHTML = `<div style="text-align:center; color:#aaa; padding:2rem; grid-column: 1 / -1;">
-      <i class="fas fa-spinner fa-spin" style="font-size:2rem;"></i>
-      <p style="margin-top:1rem;">Loading network stats…</p>
-    </div>`;
-
-    try {
-      const me = state.communityProfile;
-      if (!me?.id) throw new Error("Profile not loaded");
-
-      const { data: connections, error: connError } = await state.supabase
-        .from("connections")
-        .select("*")
-        .or(`from_user_id.eq.${me.id},to_user_id.eq.${me.id}`);
-
-      if (connError) throw connError;
-
-      const accepted = connections?.filter((c) => c.status === "accepted") || [];
-      const pending = connections?.filter((c) => c.status === "pending") || [];
-      const sentPending = pending.filter((c) => c.from_user_id === me.id);
-      const receivedPending = pending.filter((c) => c.to_user_id === me.id);
-
-      const { data: allMembers } = await state.supabase.from("community").select("id");
-      const totalCommunity = allMembers?.length || 0;
-      const networkCoverage = totalCommunity > 0 ? Math.round((accepted.length / totalCommunity) * 100) : 0;
-
-      container.innerHTML = `
-        <div style="background: rgba(0,224,255,0.1); border: 2px solid rgba(0,224,255,0.3); border-radius: 12px; padding: 1.5rem; text-align: center;">
-          <div style="font-size: 2.5rem; font-weight: bold; color: #00e0ff; margin-bottom: 0.5rem;">${accepted.length}</div>
-          <div style="color: #aaa; font-size: 0.9rem; text-transform: uppercase;">Total Connections</div>
-        </div>
-
-        <div style="background: rgba(255,170,0,0.1); border: 2px solid rgba(255,170,0,0.3); border-radius: 12px; padding: 1.5rem; text-align: center;">
-          <div style="font-size: 2.5rem; font-weight: bold; color: #ffaa00; margin-bottom: 0.5rem;">${receivedPending.length}</div>
-          <div style="color: #aaa; font-size: 0.9rem; text-transform: uppercase;">Pending Requests</div>
-        </div>
-
-        <div style="background: rgba(0,255,136,0.1); border: 2px solid rgba(0,255,136,0.3); border-radius: 12px; padding: 1.5rem; text-align: center;">
-          <div style="font-size: 2.5rem; font-weight: bold; color: #00ff88; margin-bottom: 0.5rem;">${sentPending.length}</div>
-          <div style="color: #aaa; font-size: 0.9rem; text-transform: uppercase;">Sent Requests</div>
-        </div>
-
-        <div style="background: rgba(138,43,226,0.1); border: 2px solid rgba(138,43,226,0.3); border-radius: 12px; padding: 1.5rem; text-align: center;">
-          <div style="font-size: 2.5rem; font-weight: bold; color: #8a2be2; margin-bottom: 0.5rem;">${networkCoverage}%</div>
-          <div style="color: #aaa; font-size: 0.9rem; text-transform: uppercase;">Network Coverage</div>
-        </div>
-      `;
-    } catch (e) {
-      console.error("Network stats failed:", e);
-      container.innerHTML = `<div style="text-align:center; color:#f66; padding:2rem; grid-column: 1 / -1;">
-        <i class="fas fa-exclamation-triangle" style="font-size:2rem;"></i>
-        <p style="margin-top:1rem;">Failed to load network stats</p>
-      </div>`;
     }
   }
 

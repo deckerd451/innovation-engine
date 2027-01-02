@@ -155,7 +155,7 @@ function _getConciergeCandidate(brief, profile) {
  */
 async function _loadBriefEngine() {
   if (!_briefEnginePromise) {
-    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=met-follow-up-20261210';
+    const url = _SCRIPT_BASE + 'intelligence/daily-brief-engine.js?v=met-follow-up-20261210-functional-reduction';
     _briefEnginePromise = import(url).catch(err => {
       _briefEnginePromise = null;   // allow retry
       throw err;
@@ -1679,18 +1679,6 @@ function selectReflectionEntity(type, id, label) {
 window.StartDailyDigest = window.StartDailyDigest || {};
 window.StartDailyDigest.selectReflectionEntity = selectReflectionEntity;
 
-async function downloadReflectionNetworkReport() {
-  const reportUi = window.EnhancedStartUI;
-  if (!reportUi?.downloadReport || typeof window.getStartSequenceData !== 'function') return false;
-  if (!reportUi.currentData) {
-    reportUi.currentData = await window.getStartSequenceData(false);
-  }
-  await reportUi.downloadReport();
-  return true;
-}
-
-window.StartDailyDigest.downloadNetworkReport = downloadReflectionNetworkReport;
-
 // Once per page load, when the canonical Reflection has actually rendered.
 // (The visit watermark that used to be written here needed columns that were
 // never added to production; every page load made a failed request. Removed
@@ -1934,15 +1922,6 @@ window.StartDailyDigest.renderNetworkReflection = function (profile) {
   const briefPromise = root
     ? window.StartDailyDigest._generateAndRenderBrief(root)
     : Promise.resolve();
-  const downloadButton = document.getElementById('network-reflection-download');
-  if (downloadButton && !downloadButton.dataset.bound) {
-    downloadButton.dataset.bound = 'true';
-    downloadButton.addEventListener('click', () => {
-      window.StartDailyDigest.downloadNetworkReport().catch(error => {
-        console.error('[NetworkReflection] Report download failed:', error);
-      });
-    });
-  }
   return briefPromise.then(() => _renderReflectionSupportContent(renderId)).then(result => {
     if (renderId !== _reflectionRenderId) return result;
     _recordReflectionViewed(memberProfile);
@@ -2120,6 +2099,26 @@ window.StartDailyDigest.renderHomeSignals = function (root, options) {
     }
   });
   return rendered;
+};
+// Home shows only one of the member's own actionable collaborations. The
+// complete collaboration list and controls live in You, including waiting
+// and confirmed records. Inbound invitations and confirmation requests stay
+// in Inbox; never duplicate them here.
+window.StartDailyDigest.homeNextCollaboration = function () {
+  const brief = _lastDailyBrief;
+  if (!_briefIsCurrent(brief)) return null;
+  const items = brief.sections?.collaboration || [];
+  const item = items.find(value => value?.action?.type === 'hpoe_open' &&
+    value.action.collaborationId && !_ATTENTION_COLLABORATION_STAGES.has(value.stage));
+  if (!item) return null;
+  return {
+    title: String(item.collaboration_title || 'Collaboration'),
+    peer: String(item.collaboration_peer || ''),
+    stage: item.stage,
+    id: String(item.action.collaborationId),
+    focus: item.action.focus || null,
+    label: ({ start: 'Mark started', confirm: 'Confirm first action', outcome: 'Record outcome', reuse: 'Report reuse' })[item.stage] || item.action.label,
+  };
 };
 // Needs your attention: the two collaboration steps another member is
 // waiting on, from the brief's collaboration section (pair-private, built by

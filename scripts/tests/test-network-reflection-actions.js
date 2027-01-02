@@ -18,7 +18,7 @@ const engine = fs.readFileSync(path.join(root, 'assets/js/intelligence/daily-bri
 const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 
 assert.match(digest, /_isGenericReflectionNavigation/);
-assert.match(digest, /downloadReflectionNetworkReport/);
+assert.doesNotMatch(digest, /downloadReflectionNetworkReport|downloadNetworkReport/);
 assert.match(digest, /_renderReflectionAttention/);
 // The unapplied visit watermark is gone: no request for columns production
 // doesn't have, and the reflection_viewed event is still logged once.
@@ -60,12 +60,9 @@ if (typeof window !== 'undefined') {
     if (text.includes('explore network') || text.includes('browse themes')) {
       throw new Error('Generic Explorer navigation remains in Reflection');
     }
-    if (!document.getElementById('network-reflection-download')) {
-      throw new Error('Reflection report download control is missing');
+    if (document.getElementById('network-reflection-download') || typeof api?.downloadNetworkReport === 'function') {
+      throw new Error('Retired report export is still available');
     }
-    if (typeof api?.downloadNetworkReport !== 'function') {
-      throw new Error('Reflection report export helper is missing');
-    }
-    return { genericNavigationRemoved: true, reportExportAvailable: true };
+    return { genericNavigationRemoved: true, reportExportRetired: true };
   };
 }

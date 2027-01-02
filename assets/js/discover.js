@@ -13,7 +13,7 @@
 //            connected), and a first move from the assistance playbooks.
 //   Act      the card's real action: ask to join, I'm interested, the
 //            provider's sign-up page, view a profile, start the first move.
-//   Evolve   each step is kept on this device under "Your steps" on Home,
+//   Evolve   each step is kept on this device under "Saved steps" on Home,
 //            where the member says whether it happened and builds on it.
 //
 // Deterministic. No member text leaves the browser except as the database
@@ -1368,12 +1368,12 @@
     return title.length <= 60 ? title : `${title.slice(0, 60).replace(/\s+\S*$/, '')}…`;
   }
 
-  // Where Your steps are shown (Home, in every layout).
+  // Where Saved steps are shown (Home, in every layout).
   function stepsPlace() {
     return 'on Home';
   }
 
-  // "Started a project" goes into Your steps only once the project exists:
+  // "Started a project" goes into Saved steps only once the project exists:
   // the form announces project-created (its id and name) after the insert
   // succeeds, and project-form-closed when it closes, created or not.
   let pendingProject = null;
@@ -1553,7 +1553,7 @@
         return;
       }
       recordStep({ ...base, id: item.id, action: 'Opened their sign-up page' }, memberId);
-      renderAct(item, 'You opened their sign-up page in a new tab. Finish signing up there; they’ll confirm a shift or next step with you.', `Saved to Your steps ${stepsPlace()}, so you can say how it went.`);
+      renderAct(item, 'You opened their sign-up page in a new tab. Finish signing up there; they’ll confirm a shift or next step with you.', `Saved to Saved steps ${stepsPlace()}, so you can say how it went.`);
       return;
     }
     if (item.kind === 'person') {
@@ -1574,10 +1574,10 @@
     try {
       if (item.kind === 'project') {
         await askToJoin(item.entityId, memberId);
-        done = { action: 'Asked to join', what: 'Your request to join was sent. The project lead will see it and can accept you.', next: `It’s in Your steps ${stepsPlace()}. Once you’re accepted, the project appears under your projects.` };
+        done = { action: 'Asked to join', what: 'Your request to join was sent. The project lead will see it and can accept you.', next: `It’s in Saved steps ${stepsPlace()}. Once you’re accepted, the project appears under your projects.` };
       } else if (item.kind === 'opportunity') {
         await expressInterest(item.entityId, memberId);
-        done = { action: 'Shared interest', what: 'Your interest was shared privately with whoever posted it. They can reach out to you.', next: `It’s in Your steps ${stepsPlace()}, so you can follow up.` };
+        done = { action: 'Shared interest', what: 'Your interest was shared privately with whoever posted it. They can reach out to you.', next: `It’s in Saved steps ${stepsPlace()}, so you can follow up.` };
       }
     } catch (error) {
       console.warn('[Discover] action failed:', error?.message || error);
@@ -1596,7 +1596,7 @@
   }
 
   // A first move: what done looks like, a few steps naming the real people
-  // found, and the open question. Saved to Your steps only when the member
+  // found, and the open question. Saved to Saved steps only when the member
   // chooses to; nothing is sent to anyone.
   function renderFirstMove(item, origin, memberId) {
     const objective = String(item.objective || origin.text || '').trim();
@@ -1616,17 +1616,17 @@
       <p class="dsc-note">${esc(plan.success)}</p>
       <h2 class="dsc-h2">Still to find out</h2>
       <p class="dsc-note">${esc(plan.question)}</p>
-      <button type="button" class="dsc-primary" data-dsc-save-move>Save it to Your steps</button>
+      <button type="button" class="dsc-primary" data-dsc-save-move>Save it to Saved steps</button>
       <p class="dsc-fine">Nothing is sent to anyone. You can say how it went later.</p>
       <div class="dsc-row"><button type="button" class="dsc-link" data-dsc-more>Look at another way in</button></div>`, { back: true });
     panel.querySelector('[data-dsc-more]').addEventListener('click', renderReframe);
     panel.querySelector('[data-dsc-save-move]').addEventListener('click', () => {
       // The plan itself is kept with the step (on this device, like every
-      // step), so Your steps can show it again; Gemini's stays labelled.
+      // step), so Saved steps can show it again; Gemini's stays labelled.
       const kept = { steps: plan.steps.map(step => String(step).slice(0, 200)).slice(0, 6), success: String(plan.success || '').slice(0, 240), question: String(plan.question || '').slice(0, 240), gemini: fromGemini };
       recordStep({ aspiration: origin.text, kind: 'start', id: `start:${Date.now()}`, title: objective, entityId: null, org: null, url: null, action: 'Planned a first move', plan: kept }, memberId);
       if (session !== origin) return;
-      renderAct({ kind: 'start', title: objective }, 'Your first move is saved.', `It’s in Your steps ${stepsPlace()}, so you can say how it went.`);
+      renderAct({ kind: 'start', title: objective }, 'Your first move is saved.', `It’s in Saved steps ${stepsPlace()}, so you can say how it went.`);
     });
   }
 

@@ -71,6 +71,22 @@ try {
       if (home.alone) check(Math.abs(home.top - home.bottom) <= 48, `${layout}: the card, alone, sits in the middle of the free space (above ${home.top}px, below ${home.bottom}px)`);
       else check(home.top <= 96, `${layout}: with the member's own things under it, the card leads from the top (${home.top}px below the header)`);
     }
+    // Home has one level-one heading, the question, and no greeting; on
+    // desktop the administrator's button is still there for an administrator.
+    const head = await run(`(() => {
+      const shown = el => !!el && el.getClientRects().length > 0;
+      const admin = document.getElementById('cd-admin-btn'), before = admin.style.display;
+      const strip = document.getElementById('cd-identity').getBoundingClientRect().height;
+      admin.style.display = '';
+      const r = admin.getBoundingClientRect();
+      const reachable = shown(admin) && admin.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      admin.style.display = before;
+      const label = document.getElementById('mobile-you-screen').getAttribute('aria-labelledby').split(' ').filter(id => document.getElementById(id));
+      return { h1: [...document.querySelectorAll('h1')].filter(shown).map(h => h.textContent.trim()), strip, reachable, label: label.length };
+    })()`);
+    check(head.h1.length === 1 && head.h1[0] === 'What would you like to make possible?', `${layout}: the question is Home's one main heading`, JSON.stringify(head.h1));
+    if (layout === 'desktop') check(head.strip === 0 && head.reachable, `${layout}: no greeting strip; the administrator's button keeps its place`, JSON.stringify(head));
+    else check(head.label > 0, `${layout}: the Home landmark has a name`);
     await shot(`${layout}-home`);
 
     // 1. The sign-in screen.

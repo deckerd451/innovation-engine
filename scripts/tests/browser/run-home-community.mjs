@@ -405,9 +405,10 @@ try {
     await loadHome('established', VIEWPORTS[name]);
     await openHomeProjects();
     const homeText = await evaluate(`document.querySelector('${root} .home-view')?.innerText || ''`);
+    await evaluate(`document.querySelector(".home-project-list").open=true; true`);
     let mine = await mineText();
     let rows = await mineRows();
-    check(/Your projects \(2\)/.test(mine) && rows.includes('H Harborhack 2026 prep') && rows.includes('S Startup lab'),
+    check(/Your projects\s+2/.test(mine) && rows.includes('Harborhack 2026 prep') && rows.includes('Startup lab'),
       `${name}: Your projects on Home lists the projects the member is on`, JSON.stringify(rows));
     // Home suggests no people (Explore is the way to people), and a member
     // hidden from discovery appears nowhere on it.
@@ -439,9 +440,12 @@ try {
     // ---------------------------------------------- no connections; a newcomer
     await loadHome('established&noconn=1', VIEWPORTS[name]);
     await openHomeProjects();
+    // Closed, the disclosure still says how many there are; opened, they are all there.
+    const closed = await evaluate(`(() => { const d = ${MINE}?.querySelector('.home-project-list'); return d ? [d.open, d.querySelector('summary').innerText.replace(/\\s+/g, ' ').trim()] : null; })()`);
+    await evaluate(`${MINE}.querySelector('.home-project-list > summary').click(); true`);
     rows = await mineRows();
-    check(JSON.stringify(rows) === JSON.stringify(['H Harborhack 2026 prep', 'S Startup lab']),
-      `${name}: without connections, the projects stay and nothing is invented`, JSON.stringify(rows));
+    check(JSON.stringify(closed) === JSON.stringify([false, 'Your projects 2']) && JSON.stringify(rows) === JSON.stringify(['Harborhack 2026 prep', 'Startup lab']),
+      `${name}: without connections, the projects stay and nothing is invented`, JSON.stringify([closed, rows]));
     await loadHome('newcomer', VIEWPORTS[name]);
     await openHomeProjects();
     const newcomerHome = await evaluate(`[...document.querySelectorAll('${root} .home-grid > [data-home]')].filter(el => !el.hidden).map(el => el.dataset.home).join()`);

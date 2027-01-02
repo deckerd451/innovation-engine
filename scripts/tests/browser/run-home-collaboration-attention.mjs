@@ -10,7 +10,7 @@
 //      that collaboration (its heading focused), where the existing Accept
 //      and Decline controls are.
 //   3. The member's own next step (record an outcome) is not an attention
-//      item; it stays in Your activity.
+//      item; it is Home's one next step.
 //   4. A collaboration row does not hide the next step; an inbound request
 //      still does (unchanged).
 //   5. A step withdrawn before the click: the existing "no longer available"
@@ -70,7 +70,7 @@ const visit = `(async () => {
 const rowButton = `document.querySelector('[data-home=attention] [data-attention-collaboration]')`;
 const rowText = `(${rowButton}?.closest('.home-row')?.innerText || '')`;
 // Your activity is on Home; read whether or not Home is on screen.
-const signalsText = `(document.querySelector('.home-signals')?.hidden ? '' : (document.querySelector('.home-signals')?.textContent || ''))`;
+const signalsText = `(document.querySelector('[data-home=next]')?.textContent || '')`;
 const scrollTop = `document.querySelector('#messages-modal .modal-content')?.scrollTo(0,0); document.querySelector('#messages-modal .home-waiting')?.scrollIntoView({block:'start'}); true`;
 const onFirstScreen = `(() => { const r = ${rowButton}?.getBoundingClientRect(); return !!r && r.top >= 0 && r.bottom <= innerHeight; })()`;
 // Harness-only notices from the fake client (as run-home-purpose-flow.mjs).
@@ -110,7 +110,7 @@ try {
     const call = await app.evaluate(`JSON.stringify(window.__collab.calls.at(-1))`);
     if (call !== JSON.stringify({ p_collaboration: 'col-1', p_action: 'confirm', p_proposal: 'p1' })) fail(`${layout}: confirm call ${call}`);
     await app.evaluate(visit);
-    await app.wait(`(${signalsText}).includes('Report that you reused it')`, `${layout}: after confirming, the member's own step`);
+    await app.wait(`(${signalsText}).includes('Report reuse')`, `${layout}: after confirming, the member's own step`);
     if (await app.evaluate(`Boolean(${rowButton})`)) fail(`${layout}: attention row remains after confirming`);
     results.push(`${layout}: proposal is the first row on the first screen; opens with Confirm focused; confirm sent; then gone from attention, reuse step in Your activity`);
 
@@ -134,11 +134,11 @@ try {
     if (await app.evaluate(`window.__collab.calls.length`)) fail(`${layout}: something was sent for a withdrawn step`);
     results.push(`${layout}: a step withdrawn before the click shows "no longer available"; nothing sent`);
 
-    // 3. The member's own step stays in Your activity.
+    // 3. The member's own step is Home's next step.
     await app.evaluate(visit);
-    await app.wait(`(${signalsText}).includes('Record what came out of it')`, `${layout}: own step in Your activity`);
+    await app.wait(`(${signalsText}).includes('Record outcome')`, `${layout}: own step is Home's next step`);
     if (await app.evaluate(`Boolean(${rowButton})`)) fail(`${layout}: the member's own step is an attention item`);
-    results.push(`${layout}: "Record what came out of it" stays in Your activity, not attention`);
+    results.push(`${layout}: "Record outcome" is Home's one next step, not attention`);
 
     // 2. An invitation received.
     await app.evaluate(`window.__collab.state = 'invited'; true`);

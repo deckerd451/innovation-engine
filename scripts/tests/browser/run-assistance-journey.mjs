@@ -110,6 +110,8 @@ async function openSpeakerTask() {
   // just being replaced does nothing, as for a person, who taps again.
   // The row must be on top before it is tapped: right after Home opens, the
   // page under it (the network map) can still be what a tap would hit.
+  await waitFor(`document.querySelector('#mobile-you-content .home-project-list')`, 'project disclosure');
+  await evaluate(`document.querySelector('#mobile-you-content .home-project-list').open=true; true`);
   const row = '#mobile-you-content [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]';
   const onTop = `(() => { const el = document.querySelector('#mobile-you-content [data-home="mine"] [data-project-id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]'); if (!el) return false; el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === el || el.contains(hit)); })()`;
   for (let attempt = 1; ; attempt++) {

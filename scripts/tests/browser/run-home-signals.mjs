@@ -1,19 +1,20 @@
-// "Your activity" (on Home) in the real app (headless Chrome, fake backend).
+// Home's one next step, and the member's own record behind it, in the real
+// app (headless Chrome, fake backend).
 //
 //   node scripts/tests/browser/run-home-signals.mjs [outDir]
 //
 // Serves this repository locally with the test-only fake client (no
 // production service is contacted) and checks, at desktop and phone widths:
-//   - a member with records sees "Your activity" on Home, after the question,
-//     with collaborations, Capability Memory, requests and offers and finished
-//     work, each item labelled by where it comes from; You doesn't repeat it
-//   - the Next steps panel is not on screen on Home or You, so nothing is
-//     shown twice
-//   - desktop Network still shows the same sections in the Next steps panel,
-//     and Home's section is not on screen there
+//   - a member with an actionable collaboration sees one next step on Home,
+//     and it opens that collaboration in You
+//   - the activity dashboard, report, endorsements and network statistics are
+//     gone, not hidden
+//   - the evidence behind them still has every section, each item labelled by
+//     where it comes from; desktop Network shows it in the Next steps panel,
+//     and Home, Explore and You don't repeat it
 //   - another member's private playbook, attempt and finished task, and a
 //     hidden profile, never appear; an administrator sees the same as a member
-//   - with no records the section stays hidden; signed out there is no Home
+//   - with no actionable collaboration there is no section; signed out, no Home
 // Screenshots are written to outDir. Requires Google Chrome.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,6 +40,8 @@ const seed = (withRecords, role) => `(async () => {
     const task = db.project_tasks.find(t => t.id === 'dddddddd-dddd-4ddd-8ddd-dddddddddddd');
     Object.assign(task, { owner_id: me, status: 'done', completed_at: ago(2) });
   }
+  // Enrolled members have an opt-in on record; the collaboration panel in You reads it.
+  db.hpoe_opt_in = ${withRecords} ? [{ user_id: window.currentUserProfile.user_id }] : [];
   const rpc = window.supabase.rpc.bind(window.supabase);
   window.supabase.rpc = async (name, args) => {
     const answers = {
@@ -52,92 +55,76 @@ const seed = (withRecords, role) => `(async () => {
   };
   window.HPOECollaborationPilot = true;
   window.HPOEReusableOutcomes = true;
+  window.HomeView.clear(); window.HomeView.show();
   await window.StartDailyDigest.renderNetworkReflection(window.currentUserProfile);
   return true;
 })()`;
 
 const fail = msg => { throw new Error(msg); };
+const panelShown = `!!document.getElementById('network-reflection')?.getClientRects().length`;
 
-// Whether an element is really on screen. Fixed expressions only: no page code
-// is built from variable strings.
-const visibleCheck = `window.__ieOnScreen = el => { if (!el) return false; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return !el.closest('[hidden]') && cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0; }; true`;
-const ON_SCREEN = {
-  '.home-signals': `window.__ieOnScreen(document.querySelector('.home-signals'))`,
-  '#network-reflection': `window.__ieOnScreen(document.getElementById('network-reflection'))`,
-};
-const onScreen = sel => ON_SCREEN[sel] || fail(`unknown selector ${sel}`);
-// Your activity is open on Home, its own section after Your steps.
-const signalsText = `document.querySelector('.home-signals')?.innerText || ''`;
+// The retired activity dashboard must be absent from the DOM. The existing
+// permission-filtered brief and collaboration detail remain authoritative.
+const evidence = `(() => {
+  const slot = document.createElement('div');
+  window.StartDailyDigest.renderHomeSignals(slot);
+  return slot.textContent;
+})()`;
+const next = `document.querySelector('[data-home=next] .home-next-action')`;
+const retired = `!document.querySelector('.home-signals,.home-activity-disclosure,#network-reflection-download,#endorsements-modal,#network-stats-modal') && !window.StartDailyDigest.downloadNetworkReport && !window.EnhancedStartUI.downloadReport && !window.openEndorsementsModal && !window.openNetworkStatsModal`;
 
 const app = await appHarness();
 const results = [];
 try {
   for (const [width, height, layout] of [[1280, 900, 'desktop'], [390, 844, 'phone']]) {
-    // Member with records.
     await app.load(width, height);
     await app.evaluate(seed(true, null));
-    await app.evaluate(visibleCheck);
-    await app.wait(`document.querySelector('.home-signals') && !document.querySelector('.home-signals').hidden`, `${layout}: Your activity built`);
-    await app.evaluate(`document.querySelector('.home-signals').scrollIntoView({block:'start'}); true`);
-    await app.sleep(300);
-    if (!await app.evaluate(onScreen('.home-signals'))) fail(`${layout}: Your activity is not on screen`);
-    if (await app.evaluate(`document.querySelector('.home-activity-disclosure').open`)) fail(`${layout}: activity history is expanded by default`);
-    if (!await app.evaluate(`window.__ieOnScreen(document.querySelector('[data-home-active-collaboration] .ie-brief-action'))`)) fail(`${layout}: actionable collaboration is not directly reachable`);
-    await app.evaluate(`document.querySelector('.home-activity-disclosure > summary').click(); true`);
-    const text = await app.evaluate(signalsText);
-    for (const expected of ['Your collaborations', 'Capability Memory', 'Your requests and offers', 'Work you finished',
+    await app.wait(next, 'one next action');
+    if (!await app.evaluate(retired)) fail('retired features are still reachable: ' + layout);
+    const text = await app.evaluate(evidence);
+    for (const label of ['Your collaborations', 'Capability Memory', 'Your requests and offers', 'Work you finished',
       'First action confirmed by both · no outcome yet', 'Self-reported · in progress', 'Your request · matches are listed skills, not verified', 'Marked done by your project team · not verified']) {
-      if (!text.toLowerCase().includes(expected.toLowerCase())) fail(`${layout}: missing "${expected}"`);
+      if (!text.toLowerCase().includes(label.toLowerCase())) fail(layout + ': missing evidence ' + label);
     }
-    for (const secret of ['SECRET keynote plan', 'SECRET investor call', 'Quinn']) if (text.includes(secret)) fail(`${layout}: ${secret} leaked into Your activity`);
-    if (await app.evaluate(onScreen('#network-reflection'))) fail(`${layout}: the Next steps panel is on screen on Home (duplicate)`);
+    for (const secret of ['SECRET keynote plan', 'SECRET investor call', 'Quinn']) if (text.includes(secret)) fail(layout + ': private record leaked');
+    if (!await app.evaluate(`document.querySelectorAll('[data-home=next] button').length === 1 && document.querySelector('[data-home=next]').textContent.includes('Explore a small community garden') && document.querySelector('.home-next-action').textContent === 'Record outcome'`)) fail(layout + ': not a single actionable collaboration');
+    if (await app.evaluate(panelShown)) fail(layout + ': the Next steps panel is on screen on Home (duplicate)');
     const shot = await app.send('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(out, `home-signals-${layout}.png`), Buffer.from(shot.data, 'base64'));
-    await app.evaluate(`window.AppNav.go('you'); true`);
-    await app.sleep(600);
-    if (await app.evaluate(`!!document.querySelector('#profile-modal .home-signals')`)) fail(`${layout}: You repeats Your activity`);
-    if (await app.evaluate(onScreen('#network-reflection'))) fail(`${layout}: the Next steps panel is on screen in You (duplicate)`);
-    await app.evaluate(`window.AppNav.go('home'); true`);
-    results.push(`${layout}: Home shows Your activity (4 sections, labelled); not repeated in You; Next steps panel not on screen`);
+    fs.writeFileSync(path.join(out, 'home-next-' + layout + '.png'), Buffer.from(shot.data, 'base64'));
+    await app.evaluate(`document.querySelector('.home-next-action').click(); true`);
+    await app.wait(`document.body.dataset.destination === 'you' && document.querySelector('#profile-modal .home-collaboration details[open]')`, 'canonical collaboration in You');
+    if (await app.evaluate(panelShown)) fail(layout + ': the Next steps panel is on screen in You (duplicate)');
+    await app.evaluate(`window.AppNav.go('home'); try { sessionStorage.removeItem('app-destination'); } catch (_) {} true`);
+    results.push(layout + ': one next action opens existing collaboration; no activity dashboard, report, endorsement or network-statistics feature');
 
+    // Retiring Home's dashboard removes a copy, not the record: desktop
+    // Network still shows every section, and only Network does.
     if (layout === 'desktop') {
       await app.evaluate(`window.AppNav.go('explore'); true`);
       await app.sleep(800);
-      if (await app.evaluate(onScreen('.home-signals'))) fail('desktop Explore: Home section still on screen');
-      if (await app.evaluate(onScreen('#network-reflection'))) fail('desktop Explore: duplicate Next steps panel shown');
+      if (await app.evaluate(panelShown)) fail('desktop Explore: duplicate Next steps panel shown');
       await app.evaluate(`window.AppNav.openNetwork(); true`);
       await app.sleep(800);
-      if (!await app.evaluate(onScreen('#network-reflection'))) fail('desktop Network: Next steps panel not shown');
+      if (!await app.evaluate(panelShown)) fail('desktop Network: Next steps panel not shown');
       const panel = await app.evaluate(`document.getElementById('network-reflection-brief')?.innerText || ''`);
-      for (const expected of ['Capability Memory', 'Your requests and offers', 'Work you finished', 'Your collaborations']) if (!panel.toLowerCase().includes(expected.toLowerCase())) fail(`desktop Network panel: missing ${expected}`);
-      const exploreShot = await app.send('Page.captureScreenshot', { format: 'png' });
-      fs.writeFileSync(path.join(out, 'explore-panel-desktop.png'), Buffer.from(exploreShot.data, 'base64'));
-      results.push('desktop Network: Next steps panel keeps the sections; Explore and Home do not duplicate the panel');
+      for (const label of ['Capability Memory', 'Your requests and offers', 'Work you finished', 'Your collaborations']) if (!panel.toLowerCase().includes(label.toLowerCase())) fail('desktop Network panel: missing ' + label);
       await app.evaluate(`window.AppNav.go('home'); try { sessionStorage.removeItem('app-destination'); } catch (_) {} true`);
+      results.push('desktop Network: the Next steps panel keeps every section of the record');
     }
 
-    // Administrator with the same records: identical content.
+    // Administrator sees exactly the same permission-filtered evidence.
     await app.load(width, height);
     await app.evaluate(seed(true, 'admin'));
-    await app.wait(`document.querySelector('.home-signals') && !document.querySelector('.home-signals').hidden`, `${layout}: admin Your activity`);
-    await app.sleep(300);
-    await app.evaluate(`document.querySelector('.home-activity-disclosure > summary').click(); true`);
-    const adminText = await app.evaluate(signalsText);
-    if (adminText !== text) fail(`${layout}: administrator sees different content than a member`);
-    results.push(`${layout}: administrator sees the same content as a member; no other member's private records`);
-
-    // No records: hidden.
+    await app.wait(next, 'admin next action');
+    if (await app.evaluate(evidence) !== text) fail(layout + ': administrator sees different evidence');
     await app.load(width, height);
     await app.evaluate(seed(false, null));
-    await app.sleep(1500);
-    if (!await app.evaluate(`document.querySelector('.home-signals')?.hidden === true`)) fail(`${layout}: empty Your activity is not hidden`);
-    results.push(`${layout}: no records → section hidden`);
-
-    // Signed out: no Home.
+    await app.sleep(1000);
+    if (!await app.evaluate(`document.querySelector('[data-home=next]')?.hidden === true && !document.querySelector('.home-signals')`)) fail(layout + ': no actionable collaboration should mean no section');
     await app.evaluate(`window.dispatchEvent(new CustomEvent('user-logged-out')); true`);
-    await app.sleep(300);
-    if (await app.evaluate(`Boolean(document.querySelector('.home-signals'))`)) fail(`${layout}: Home remains after signing out`);
-    results.push(`${layout}: signed out → no Home section`);
+    await app.sleep(200);
+    if (await app.evaluate(`Boolean(document.querySelector('[data-home=next]'))`)) fail(layout + ': Home survives sign-out');
+    results.push(layout + ': evidence stays permission-filtered; no empty or signed-out next action');
   }
   // Only errors from the files this change touches fail the run; the
   // harness's fake client trips unrelated realtime checks elsewhere.

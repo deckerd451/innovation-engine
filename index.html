@@ -93,7 +93,7 @@
 <link rel="stylesheet" href="dashboard.css?v=shared-nav-20261016" />
 <link rel="stylesheet" href="assets/css/quiet-mode.css" />
 <link rel="stylesheet" href="assets/css/mobile-safe-area.css?v=email-lock-20261029" />
-  <link rel="stylesheet" href="assets/css/command-dashboard.css?v=a11y-20261112-one-question-20261208-suggested-compact" />
+  <link rel="stylesheet" href="assets/css/command-dashboard.css?v=a11y-20261112-one-question-20261208-suggested-compact-functional-reduction" />
 <link rel="stylesheet" href="assets/css/ui-enhancements.css" />
 <link rel="stylesheet" href="assets/css/synapse-filter.css" />
 <link rel="stylesheet" href="assets/css/admin-panel.css?v=guided-campaigns-20261121-hackathon" />
@@ -415,9 +415,6 @@
             <i class="fas fa-chevron-right" aria-hidden="true"></i>
           </button>
         </div>
-        <div class="network-reflection-export">
-          <button id="network-reflection-download" type="button">Download Network Report</button>
-        </div>
       </div>
     </aside>
   </div>
@@ -593,48 +590,6 @@
       </div>
 
       <div id="projects-list"></div>
-    </div>
-  </div>
-
-  <div class="modal" id="endorsements-modal">
-    <div class="modal-content" style="max-width:700px;">
-      <button class="modal-close" onclick="closeEndorsementsModal()"><i class="fas fa-times"></i></button>
-      <h2 style="color:#00e0ff; margin-bottom:1.5rem;"><i class="fas fa-star"></i> Endorsements</h2>
-
-      <div style="margin-bottom:2rem;">
-        <div style="display:flex; gap:0.5rem; margin-bottom:1rem;">
-          <button
-            onclick="showEndorsementsTab('received')"
-            id="endorsements-tab-received"
-            style="flex:1; padding:0.75rem; background:linear-gradient(135deg,#00e0ff,#0080ff); border:none; border-radius:8px; color:white; cursor:pointer; font-weight:bold;"
-          >Received</button>
-          <button
-            onclick="showEndorsementsTab('given')"
-            id="endorsements-tab-given"
-            style="flex:1; padding:0.75rem; background:rgba(255,255,255,0.1); border:1px solid rgba(0,224,255,0.2); border-radius:8px; color:white; cursor:pointer;"
-          >Given</button>
-        </div>
-
-        <div id="endorsements-received" style="max-height:400px; overflow-y:auto;"></div>
-        <div id="endorsements-given" style="display:none; max-height:400px; overflow-y:auto;"></div>
-      </div>
-    </div>
-  </div>
-
-  <div class="modal" id="network-stats-modal">
-    <div class="modal-content" style="max-width:800px;">
-      <button class="modal-close" onclick="closeNetworkStatsModal()"><i class="fas fa-times"></i></button>
-      <h2 style="color:#00e0ff; margin-bottom:1.5rem;"><i class="fas fa-users"></i> Your Network Stats</h2>
-
-      <div
-        id="network-stats-content"
-        style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:1rem; margin-bottom:2rem;"
-      >
-        <div style="text-align:center; color:#aaa; padding:3rem;">
-          <i class="fas fa-spinner fa-spin" style="font-size:3rem; color:#00e0ff;"></i>
-          <p style="margin-top:1rem;">Loading network stats...</p>
-        </div>
-      </div>
     </div>
   </div>
 
@@ -858,7 +813,7 @@
   <script src="assets/js/capability-memory.js?v=project-resource-discovery-20261030" defer></script>
   <script src="assets/js/assistance-interventions.js?v=project-resource-discovery-20261030-innovation-engine-plan-20261201" defer></script>
   <script src="assets/js/mobile-goal-discovery.js?v=project-resource-discovery-20261030" defer></script>
-  <link rel="stylesheet" href="assets/css/home-view.css?v=intent-first-20261121-one-question-20261209-you-plan-20261210-home-inbox-7-you-your-evolving-picture-20261231">
+  <link rel="stylesheet" href="assets/css/home-view.css?v=intent-first-20261121-one-question-20261209-you-plan-20261210-home-inbox-7-you-your-evolving-picture-20261231-functional-reduction">
   <link rel="stylesheet" href="assets/css/screen-system.css?v=20261203-notes" />
   <script>
     window.HPEPersistentConsent = true;
@@ -880,8 +835,8 @@
   <link rel="stylesheet" href="assets/css/discover.css?v=20261201-external-pilot">
   <script src="assets/js/community-intelligence.js?v=20261210-reachable-nearify-explain-team-coverage-contextual-roles" defer></script>
   <script src="assets/js/external-knowledge.js?v=20261203-harbor" defer></script>
-  <script src="assets/js/discover.js?v=20261210-reachable-simpler-plan-home-inbox-top-2-pilot-example-3-nearify-context-20261213-nearify-explain-reconnect-opportunity-reconnect-reconnect-draft-connect-retry-essential-20270101" defer></script>
-  <script src="assets/js/home-view.js?v=intent-first-20261121-one-question-20261209-you-met-follow-up-20261210-plan-home-inbox-top-2-pilot-example-3-essential-20270101" defer></script>
+  <script src="assets/js/discover.js?v=20261210-reachable-simpler-plan-home-inbox-top-2-pilot-example-3-nearify-context-20261213-nearify-explain-reconnect-opportunity-reconnect-reconnect-draft-connect-retry-essential-20270101-functional-reduction" defer></script>
+  <script src="assets/js/home-view.js?v=intent-first-20261121-one-question-20261209-you-met-follow-up-20261210-plan-home-inbox-top-2-pilot-example-3-essential-20270101-functional-reduction-2" defer></script>
   <link rel="stylesheet" href="assets/css/mobile-you.css?v=project-resource-discovery-20261030">
   <link rel="stylesheet" href="assets/css/mobile-task-assistance.css?v=project-resource-discovery-20261030-one-question">
   <link rel="stylesheet" href="assets/css/assistance-interventions.css?v=project-resource-discovery-20261030">
@@ -892,7 +847,7 @@
   <link rel="stylesheet" href="assets/css/hackathon-claim.css?v=20261208">
   <script src="assets/js/hackathon-claim.js?v=20261208c" defer></script>
   <script src="assets/js/node-panel-fixes.js?v=email-lock-20261029" defer></script>
-  <script src="assets/js/dashboard-actions.js?v=screen-system-20261121-hackathon" defer></script>
+  <script src="assets/js/dashboard-actions.js?v=screen-system-20261121-hackathon-functional-reduction" defer></script>
 
   <!-- Admin People (DEFERRED UNTIL AUTH) -->
 
@@ -1031,7 +986,7 @@
   </script>
 
   <!-- Dashboard controller -->
-  <script type="module" src="assets/js/dashboardPane.js?v=a11y-20261112-search-20261203-start-project-2"></script>
+  <script type="module" src="assets/js/dashboardPane.js?v=a11y-20261112-search-20261203-start-project-2-functional-reduction"></script>
 
   <!-- Enhanced project creation modal (DEFERRED UNTIL AUTH) -->
 
@@ -1046,8 +1001,8 @@
   <script src="assets/js/start-sequence-report.js?v=email-lock-20261029" defer></script>
   <script src="assets/js/start-onboarding.js?v=3" defer></script>
   <script src="assets/js/project-semantics.js?v=active-project-count-20260821a" defer></script>
-  <script src="assets/js/start-daily-digest.js?v=met-follow-up-20261210" defer></script>
-  <script src="assets/js/start-ui-enhanced.js?v=email-lock-20261029-inbox" defer></script>
+  <script src="assets/js/start-daily-digest.js?v=met-follow-up-20261210-functional-reduction" defer></script>
+  <script src="assets/js/start-ui-enhanced.js?v=email-lock-20261029-inbox-functional-reduction" defer></script>
   <!-- Inbox: connection requests answered in place, and People you met at events. -->
   <script src="assets/js/inbox-replies.js?v=20261211-top-2-recovery-20270101" defer></script>
 
@@ -1057,7 +1012,7 @@
   <!-- Daily Suggestions Engine (DEFERRED UNTIL AUTH) -->
 
   <script src="assets/js/graph-controller.js" defer></script>
-  <script src="assets/js/command-dashboard.js?v=a11y-20261112-met-follow-up-20261210-reachable-search-essential-20270101" defer></script>
+  <script src="assets/js/command-dashboard.js?v=a11y-20261112-met-follow-up-20261210-reachable-search-essential-20270101-functional-reduction" defer></script>
   <!-- Explore on phones: suggested for you and new in the community (the desktop rail's community part). -->
   <script src="assets/js/explore-suggested.js?v=20261210-heading" defer></script>
 
@@ -1323,7 +1278,7 @@
     }
   </script>
 
-  <main id="mobile-you-screen" class="mobile-you-screen" hidden aria-labelledby="mobile-you-title">
+  <main id="mobile-you-screen" class="mobile-you-screen" hidden aria-labelledby="mobile-you-title home-idea-title">
     <div class="mobile-you-scroll">
       <div id="mobile-you-content" class="mobile-you-content"></div>
     </div>
@@ -1354,11 +1309,11 @@
        Roll back: set members to [] (or delete this line). -->
   <script>window.ExperiencePresentationV033 = { allMembers: true, members: ["11484362-de0b-4774-8482-0f8d9581c8fc"] };</script>
   <link rel="stylesheet" href="assets/css/experience-v033.css?v=20261210-simpler-settings">
-  <link rel="stylesheet" href="assets/css/experience-v033-app.css?v=20261209-you-settings">
+  <link rel="stylesheet" href="assets/css/experience-v033-app.css?v=20261209-you-settings-functional-reduction">
   <link rel="stylesheet" href="assets/css/experience-v034-editorial.css?v=20261208-front-door">
-  <link rel="stylesheet" href="assets/css/essential-experience.css?v=20270101-2">
+  <link rel="stylesheet" href="assets/css/essential-experience.css?v=20270101-2-functional-reduction-2">
   <script>window.NearifyBranding = { members: ["11484362-de0b-4774-8482-0f8d9581c8fc"] };</script>
-  <script src="assets/js/experience-v033.js?v=20261210-start-phone-essential-20270101" defer></script>
+  <script src="assets/js/experience-v033.js?v=20261210-start-phone-essential-20270101-functional-reduction" defer></script>
   <style>
     /* Nearify mark from CharlestonHacks' footer. Embedded to avoid an asset request. */
     html.xp-v033 .xp-eyebrow.xp-nearify {

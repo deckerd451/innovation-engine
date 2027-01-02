@@ -10,7 +10,7 @@
 //     community".
 //   - The lightning-bolt actions buttons are hidden: Inbox's "Waiting on you"
 //     answers the same requests.
-//   - Discover says Your steps are on Home, where they are.
+//   - Discover says Saved steps are on Home, where they are.
 //   - A conversation with no messages yet is never listed in the other
 //     person's Inbox; the member who opened it still sees it.
 //   - Explore → People lists members who have signed in (and so can answer)
@@ -281,7 +281,7 @@ try {
     check(!(await requests()).shown, `${layout}: with nothing waiting, the section is hidden`);
     await h.evaluate(`window.__reads.row.status = 'accepted'; window.__reads.restore(); true`);
 
-    // Discover: where Your steps are.
+    // Discover: where Saved steps are.
     await h.evaluate(`window.AppNav.go('home'); true`);
     await h.sleep(600);
     await h.evaluate(`(() => { const i = [...document.querySelectorAll('#home-idea-input')].find(e => e.getBoundingClientRect().width > 0); i.value = 'I want to redesign the library card'; i.form.requestSubmit(); return true; })()`);
@@ -295,7 +295,7 @@ try {
       await new Promise(r => setTimeout(r, 1200));
       return document.querySelector('.dsc-panel').innerText;
     })()`);
-    check(/Your steps on Home/.test(joined) && !/Your steps under You/.test(joined),
+    check(/Saved steps on Home/.test(joined) && !/Saved steps under You/.test(joined),
       `${layout}: after Ask to join, Discover says the step is on Home`, joined.slice(0, 300));
     await h.evaluate(`window.Discover.close(); true`);
     await h.sleep(400);
@@ -333,17 +333,19 @@ try {
       const b = document.querySelector('[data-dsc-save-move]'); if (!b) return 'no save';
       b.click(); await new Promise(r => setTimeout(r, 500));
       const step = window.Discover.readSteps().find(s => s.action === 'Planned a first move' && /tool library/.test(s.title));
-      return JSON.stringify({ title: document.getElementById('dsc-title')?.textContent, step: !!step, under: /Your steps on Home/.test(document.querySelector('.dsc-panel').innerText) });
+      return JSON.stringify({ title: document.getElementById('dsc-title')?.textContent, step: !!step, under: /Saved steps on Home/.test(document.querySelector('.dsc-panel').innerText) });
     })()`);
     check(/"title":"Done: you took a real step","step":true,"under":true/.test(saved),
-      `${layout}: saving the first move puts it in Your steps (on Home)`, saved);
-    // The plan itself is kept, and opens again from Your steps on Home.
+      `${layout}: saving the first move puts it in Saved steps (on Home)`, saved);
+    // The plan itself is kept, and opens again from Saved steps on Home.
     await h.evaluate(`window.Discover.close(); window.AppNav.go('home'); true`);
-    await h.wait(`[...document.querySelectorAll('.home-step-plan')].some(d => d.getClientRects().length)`, 'saved plan in Your steps');
+    await h.wait(`document.querySelector('.home-step-history')`, 'saved steps disclosure');
+    await h.evaluate(`document.querySelector('.home-step-history').open=true; true`);
+    await h.wait(`[...document.querySelectorAll('.home-step-plan')].some(d => d.getClientRects().length)`, 'saved plan in Saved steps');
     const reopened = await h.evaluate(`(() => { const d = [...document.querySelectorAll('.home-step-plan')].find(d => d.getClientRects().length); d.querySelector('summary').click();
       return JSON.stringify({ open: d.open, steps: [...d.querySelectorAll('li')].map(li => li.textContent), success: /You’ll know it worked when/.test(d.innerText) }); })()`);
     check(/"open":true/.test(reopened) && /Ask .+ whether they’d help/.test(reopened) && /"success":true/.test(reopened),
-      `${layout}: the saved first move opens again from Your steps, with its steps`, reopened);
+      `${layout}: the saved first move opens again from Saved steps, with its steps`, reopened);
     await h.evaluate(`window.AppNav.go('home'); true`);
     await h.sleep(300);
     await h.evaluate(`window.Discover.close(); true`);

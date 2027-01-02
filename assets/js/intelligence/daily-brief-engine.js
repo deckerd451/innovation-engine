@@ -77,7 +77,7 @@ import {
   completedTaskEvidence,
   hpoeCollaborationEvidence,
   hpoeOutcomeEvidence,
-} from './evidence-adapter.js?v=met-follow-up-20261210';
+} from './evidence-adapter.js?v=met-follow-up-20261210-functional-reduction';
 // The adapter's version must match the engine's (start-daily-digest.js and
 // command-dashboard.js load the engine with the same ?v= value), so a
 // browser never pairs a new engine with a cached older adapter.
@@ -2150,6 +2150,9 @@ function _buildCollaboration({ userProfile, hpoe, community, maxItems }) {
       category: `collaboration_${stage}`,
       stage,
       collaboration_id: String(row.id),
+      collaboration_title: title,
+      // Peer identity follows the existing invitation anonymity rule.
+      collaboration_peer: stage === 'invitation' ? null : peerName,
       confidence: 1,
       created_at: createdAt,
       ...fields,

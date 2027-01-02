@@ -78,8 +78,8 @@ try {
         buttons: [...step.querySelectorAll('.home-dismiss:not([data-step-remove])')].map(b => getComputedStyle(b).borderTopWidth),
         inside: [...step.querySelectorAll('button')].every(b => { const x = b.getBoundingClientRect(), c = step.getBoundingClientRect(); return x.left >= c.left - 1 && x.right <= c.right + 1; }),
       })),
-      more: !!document.querySelector('#mobile-you-content .home-more-list summary .home-more-cta svg'),
-      initials: Object.fromEntries([...document.querySelectorAll('#mobile-you-content .home-mine-row')].map(row => [row.querySelector('strong')?.textContent, row.querySelector('.home-mine-icon')?.textContent])),
+      more: !!document.querySelector('#mobile-you-content .home-project-list summary'),
+      projects: [...document.querySelectorAll('#mobile-you-content .home-mine-row strong')].map(row => row.textContent),
       tab: r(active),
     };
   })())`);
@@ -97,8 +97,8 @@ try {
   check(o.every(i => i >= 0) && o.every((v, i) => i === 0 || v > o[i - 1]) && p.account.participation.includes('Participation settings'), 'Account holds the settings, then Connected apps, then the buttons', JSON.stringify(p.account));
   check(p.steps.every(s => s.buttons.every(w => parseFloat(w) >= 1) && s.inside) && p.steps[0].buttons.length === 3, 'Your steps: choices are outlined buttons inside their card', JSON.stringify(p.steps.map(s => s.buttons)));
   check(/Started a project/.test(p.steps[2].text) && !/Opened the project form/.test(p.steps.map(s => s.text).join(' ')), 'an older step reads as what the member did', JSON.stringify(p.steps[2].text));
-  check(p.more, '"View all" uses the rows’ chevron');
-  check(p.initials['I want to design a robotic electrician for the home.'] === 'D' && p.initials['Show and Tell'] === 'S', 'a project typed as a sentence gets its first real word’s letter', JSON.stringify(p.initials));
+  check(p.more, 'Projects use a single disclosure');
+  check(p.projects.includes('I want to design a robotic electrician for the home.') && p.projects.includes('Show and Tell'), 'project titles remain intact without decorative initials', JSON.stringify(p.projects));
   check(p.tab.right <= p.nav.right - 4 && p.tab.top >= p.nav.top + 2, 'the current tab’s highlight sits inside the bar', JSON.stringify([p.tab, p.nav]));
 
   // Scrolled to the end: the account buttons clear the tab bar.

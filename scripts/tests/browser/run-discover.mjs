@@ -434,14 +434,15 @@ try {
 
     // Evolve: Your steps on Home; the member says whether it happened.
     await waitFor(`document.querySelector('${rootSel()} [data-home="steps"]:not([hidden]) .home-step')`, 'Your steps', 8000);
+    await evaluate(`document.querySelector(".home-step-history").open=true; true`);
     let steps = await callInPage(function (root) { return document.querySelector(root + ' [data-home="steps"]').innerText.replace(/\s+/g, ' '); }, rootSel());
-    check(/Your steps/.test(steps) && /Pantry helper/.test(steps) && /Opened their sign-up page/.test(steps) && /Waiting to hear how it went/.test(steps),
+    check(/Saved steps/.test(steps) && /Pantry helper/.test(steps) && /Opened their sign-up page/.test(steps) && /Waiting to hear how it went/.test(steps),
       `${name}: the step appears under Your steps on Home`, steps);
     check(!(await evaluate(`!!document.querySelector('${rootSel()} [data-step="pathway:pantry-helper"] [data-step-continue]')`)),
       `${name}: a Charleston pathway step has no Continue (no in-app page)`);
     await click(`${rootSel()} [data-step-status="done"]`);
     await sleep(500);
-    await click(`${rootSel()} .home-step-history > summary`);
+    await evaluate(`document.querySelector(".home-step-history").open=true; true`);
     steps = await callInPage(function (root) { return document.querySelector(root + ' [data-home="steps"]').innerText.replace(/\s+/g, ' '); }, rootSel());
     check(/You said it happened/.test(steps) && /Build on this/.test(steps) && /self-reported/.test(steps),
       `${name}: “It happened” is recorded as the member’s own report, with a way to build on it`, steps);
@@ -459,6 +460,7 @@ try {
     check(pending === 'pending', `${name}: Ask to join sends a real pending request`, pending);
     await click('[data-dsc-close]');
     await waitFor(`document.querySelector('${rootSel()} [data-step="project:p-flood"] [data-step-continue]')`, 'Continue on the join step', 8000);
+    await evaluate(`document.querySelector(".home-step-history").open=true; true`);
     const cont = await callInPage(function (root) { return document.querySelector(root + ' [data-step="project:p-flood"] [data-step-continue]').textContent.trim(); }, rootSel());
     check(cont === 'Open the project', `${name}: Your steps offers Open the project to continue`, cont);
     await click(`${rootSel()} [data-step="project:p-flood"] [data-step-continue]`);
@@ -481,6 +483,7 @@ try {
     check(interest === 1, `${name}: I’m interested records the interest`, String(interest));
     await click('[data-dsc-close]');
     await waitFor(`document.querySelector('${rootSel()} [data-step="opportunity:o-python"] [data-step-continue]')`, 'Continue on the interest step', 8000);
+    await evaluate(`document.querySelector(".home-step-history").open=true; true`);
     const oppCont = await callInPage(function (root) { return document.querySelector(root + ' [data-step="opportunity:o-python"] [data-step-continue]').textContent.trim(); }, rootSel());
     check(oppCont === 'See the opportunity', `${name}: Your steps offers See the opportunity`, oppCont);
     await click(`${rootSel()} [data-step="opportunity:o-python"] [data-step-continue]`);
@@ -572,6 +575,7 @@ try {
       await sleep(400);
       const personStep = await evaluate(`(window.Discover.readSteps().find(s => s.kind === 'person') || {}).id || ''`);
       await waitFor(`document.querySelector('${rootSel()} [data-step="${personStep}"] [data-step-continue]')`, 'Continue on the person step', 8000);
+      await evaluate(`document.querySelector(".home-step-history").open=true; true`);
       const personCont = await callInPage(function (root, id) { return document.querySelector(root + ' [data-step="' + id + '"] [data-step-continue]').textContent.trim(); }, rootSel(), personStep);
       await click(`${rootSel()} [data-step="${personStep}"] [data-step-continue]`);
       await waitFor(`(document.getElementById('node-side-panel')?.innerText || '').includes(${JSON.stringify(personTitle.split(' ')[0])})`, 'profile from Continue', 8000);

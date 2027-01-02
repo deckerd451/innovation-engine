@@ -703,8 +703,8 @@ try {
       window.dispatchEvent(new CustomEvent('discover-steps-changed'));
       return out;
     });
-    check(steps.initiallyClosed && steps.defaultCount === 1 && steps.expanded && steps.expandedCount === 5 && steps.reclosed && steps.reclosedCount === 1 && steps.cards === 5,
-      `${name}: one current step; saved history opens and closes with every step retained`, JSON.stringify(steps));
+    check(steps.initiallyClosed && steps.defaultCount === 0 && steps.expanded && steps.expandedCount === 5 && steps.reclosed && steps.reclosedCount === 0 && steps.cards === 5,
+      `${name}: compact saved steps disclosure opens and closes with every step retained`, JSON.stringify(steps));
     check(steps.cards === 5 && steps.over.every(x => x <= 0) && !steps.spill && !steps.split.length,
       `${name}: expanded steps stay inside their section, each action on one line`, JSON.stringify(steps));
 

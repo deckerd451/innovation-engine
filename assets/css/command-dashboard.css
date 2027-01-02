@@ -352,6 +352,15 @@ body.reflection-resizing #network-reflection { transition:none; }
   /* The question sits in the middle of the free space, not at the top. */
   body[data-destination="home"] #command-dashboard .cd-scroll-area { display:flex; flex-direction:column; min-height:100%; box-sizing:border-box; }
   body[data-destination="home"] #command-dashboard #cd-focus { margin-block:auto; }
+  /* With the member's own things under it, it leads from the top instead, so
+     it doesn't move as they load or as a list is opened. */
+  body[data-destination="home"] #command-dashboard #cd-focus:has(.home-grid > [data-home]:not([data-home="goal"]):not([hidden])) { margin-block:clamp(8px, 4vh, 40px) auto; }
+  /* Home has no greeting or avatar (You is the profile). The strip stays only
+     for what it still holds: the administrator's button. */
+  body[data-destination="home"] #command-dashboard #cd-identity :is(.cd-identity-avatar, .cd-identity-name) { display:none!important; }
+  body[data-destination="home"] #command-dashboard #cd-identity { padding-block:0!important; border:0!important; background:transparent!important; }
+  body[data-destination="home"] #command-dashboard #cd-identity .cd-identity-actions { margin-left:auto; }
+  body[data-destination="home"] #command-dashboard #cd-identity .cd-icon-btn { margin-block:8px; }
   body[data-destination="network"] #command-dashboard #cd-focus { display:none!important; }
   body[data-destination="network"] #command-dashboard .udc-resource-tab:not([data-resource="people"]) { display:none!important; }
   /* Home is one wide page (home-view.css lays it out); the Next steps rail

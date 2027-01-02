@@ -17,7 +17,9 @@ try {
   await check(`getComputedStyle(document.querySelector('#main-content')).backgroundColor==='rgb(11, 16, 36)'`,'Shared Home background at '+width);
   if(width<1024){
     await run(`window.currentUserProfile.image_url='data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';window.currentAuthUser={id:window.currentUserProfile.user_id};window.HomeView.show();true`);
-    await check(`document.querySelector('.home-avatar img')?.getAttribute('src')==='data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='`,'Home uses the member profile photo at '+width);
+// Home has no greeting or avatar block; the member's own photo is on their
+    // profile (checked in You below).
+    await check(`!!document.querySelector('.home-view #home-idea-title')&&!document.querySelector('.home-view img')&&!document.querySelector('.home-avatar,.home-header')`,'Home has no avatar or greeting block at '+width);
   }
   await shot('home',width);
   await run(`window.AppNav.go('explore');true`);await app.sleep(300);
@@ -40,6 +42,7 @@ try {
   }
   await shot('inbox',width);
   await run(`window.NearifyLink={getLinkedStatus:async()=>({linked:true}),getAuthorizationStatus:async()=>({status:'authorized'}),unlinkAccount:async()=>({success:true})};window.AppNav.go('you');true`);await app.wait(`document.querySelector('.ch-profile-edit-action')`,'profile');
+  if(width<1024) await check(`[...document.querySelectorAll('#profile-modal .ch-profile-header img')].some(i=>i.getClientRects().length&&i.getAttribute('src')==='data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=')`,'You shows the member profile photo at '+width);
   await check(`document.querySelector('.ch-profile-header').nextElementSibling.id==='btn-open-profile-editor'&&document.querySelector('.ch-profile-top').contains(document.querySelector('.ch-profile-actions'))`,'Edit is near identity; account controls scroll with You at '+width);
   await run(`document.querySelector('#btn-open-profile-editor').scrollIntoView({block:'center'});true`);
   await check(`document.querySelector('#btn-open-profile-editor').getBoundingClientRect().height>=44`,'Edit profile remains reachable at '+width);

@@ -68,10 +68,10 @@ const visit = `(async () => {
   await window.StartDailyDigest.renderNetworkReflection(window.currentUserProfile);
   return true;
 })()`;
-const homeAction = label => `[...document.querySelectorAll('.home-signals .ie-brief-action')].find(b => b.textContent === ${label === 'record' ? "'Record what came out of it'" : label === 'review' ? "'Review the outcome'" : "'Report that you reused it'"})`;
+const homeAction = label => `[...document.querySelectorAll('[data-home=next] .home-next-action')].find(b => b.textContent === ${label === 'record' ? "'Record outcome'" : label === 'review' ? "'Review the outcome'" : "'Report reuse'"})`;
 const attentionReview = `[...document.querySelectorAll('[data-home=attention] [data-attention-collaboration]')].find(b => b.textContent === 'Review the outcome')`;
-const sourceLabel = `[...document.querySelectorAll('.home-signals .ie-brief-source')].map(b => b.textContent).join(' | ')`;
-const homeText = `document.querySelector('.home-signals')?.innerText || ''`;
+const sourceLabel = `(() => { const slot = document.createElement('div'); window.StartDailyDigest.renderHomeSignals(slot); return [...slot.querySelectorAll('.ie-brief-source')].map(b => b.textContent).join(' | '); })()`;
+const homeText = `document.querySelector('[data-home=next]')?.innerText || ''`;
 
 const app = await appHarness();
 const results = [];
@@ -137,7 +137,7 @@ try {
     }
     await app.evaluate(visit);
     await app.wait(`(${sourceLabel}).includes('Outcome confirmed and reused by both of you')`, `${layout}: done`);
-    if (await app.evaluate(`document.querySelectorAll('.home-signals .ie-brief-action').length`)) fail(`${layout}: an action remains when done`);
+    if (await app.evaluate(`document.querySelectorAll('[data-home=next] .home-next-action').length`)) fail(`${layout}: an action remains when done`);
     shot = await app.send('Page.captureScreenshot', { format: 'png' });
     fs.writeFileSync(path.join(out, `done-${layout}.png`), Buffer.from(shot.data, 'base64'));
     results.push(`${layout}: both report reuse from Your activity; then "Outcome confirmed and reused by both of you", no action`);

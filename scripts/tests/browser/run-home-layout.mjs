@@ -104,7 +104,7 @@ try {
       await app.evaluate(seed(kind));
       await app.sleep(1200);
       // 1. Home: the question first, then only what this member has.
-      const expected = { returning: 'goal,mine,signals', 'returning-attention': 'goal,waitline,mine,signals', 'returning-empty': 'goal,mine', new: 'goal' }[kind];
+      const expected = { returning: 'goal,next,mine', 'returning-attention': 'goal,waitline,mine', 'returning-empty': 'goal,mine', new: 'goal' }[kind];
       await app.wait(`(${home}).shown.join() === ${literal(expected)}`, `${tag}: Home shows ${expected}`, 8000).catch(async () => fail(`${tag}: Home shows ${(await app.evaluate(home)).shown.join(', ')}, expected ${expected}`));
       const h = await app.evaluate(home);
       if (h.extras) fail(`${tag}: ${h.extras} extra element(s) on Home`);
