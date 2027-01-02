@@ -399,10 +399,11 @@
     };
     root.addEventListener('hpoe-open-collaboration', onOpenRequest);
     updateAvailability().then(() => {
+      if (!current()) return; // a later mount's request isn't this one's to take
       const request = root.__hpoePendingOpen;
       root.__hpoePendingOpen = null;
       // Only a press the member is still waiting on; never one from earlier.
-      if (request && current() && Date.now() - request.at < 20000) openCase(request.id, request.focus, request.opener);
+      if (request && Date.now() - request.at < 20000) openCase(request.id, request.focus, request.opener);
     }).catch(() => {});
 
     let busy = false;

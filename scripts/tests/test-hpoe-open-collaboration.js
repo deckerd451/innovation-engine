@@ -293,6 +293,28 @@ const shows = id => page()?.open === true && title().dataset.hpoeCollaboration =
   assert.equal(engine.openCollaboration(null), false);
   for (const panel of [container, failing, hidden, switched]) panel.connected = false;
 
+  // Home rebuilt while its first check is still out: the old mount's late
+  // answer doesn't take a press meant for the new one.
+  const slow = () => {
+    const slowClient = fakeClient();
+    const answer = slowClient.rpc;
+    slowClient.rpc = (name, args) => (name === 'hpoe_status' && !slowClient.release
+      ? new Promise(resolve => { slowClient.release = () => resolve(answer(name, args)); }) : answer(name, args));
+    return slowClient;
+  };
+  const oldMount = new El('div'), newMount = new El('div');
+  const oldClient = slow(), newClient = slow();
+  engine.mount(oldMount, oldClient, ACCOUNT, () => ({ user_id: ACCOUNT }));
+  oldMount.connected = false;
+  engine.mount(newMount, newClient, ACCOUNT, () => ({ user_id: ACCOUNT }));
+  engine.openCollaboration('acc');
+  oldClient.release();
+  await settle();
+  newClient.release();
+  await settle();
+  assert.ok(shows('acc'), 'the press opens once the new mount is ready');
+  newMount.connected = false;
+
   // --- 5. Outcome steps: record, review, reuse --------------------------------
   global.HPOEReusableOutcomes = true;
   let outcomes = {
