@@ -315,7 +315,14 @@
       event.preventDefault();
       hidePage();
     });
-    page.addEventListener('close', () => { openId = null; pageRequest += 1; restoreFocus(); });
+    // This event comes after the page has closed; if it was reopened meanwhile,
+    // the new page is not this event's to reset.
+    page.addEventListener('close', () => {
+      if (page.open) return;
+      openId = null;
+      pageRequest += 1;
+      restoreFocus();
+    });
     let openId = null;
     let pageRequest = 0;
     let opener = null;

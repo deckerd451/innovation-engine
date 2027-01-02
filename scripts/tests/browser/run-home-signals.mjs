@@ -103,6 +103,20 @@ try {
     for (const type of ['keyDown', 'keyUp']) await app.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await app.wait(`!document.querySelector('.collab-page[open]')`, 'Escape closes the collaboration');
 
+    // Closed and reopened at once: the late close event belongs to the old
+    // page, so the new one still loads and still follows its own changes.
+    await app.evaluate(`document.querySelector('.home-next-action').click(); true`);
+    await app.wait(`document.querySelector('.collab-page[open] details[open]')`, 'open before a quick reopen');
+    await app.evaluate(`(() => { // the server takes a moment, as a real one does
+      const rpc = window.supabase.rpc;
+      window.supabase.rpc = async (name, args) => { if (name === 'hpoe_my_collaborations') await new Promise(r => setTimeout(r, 200)); return rpc(name, args); };
+      window.__quick = () => { window.supabase.rpc = rpc; };
+      document.querySelector('.collab-page .collab-close').click(); document.querySelector('.home-next-action').click(); return true;
+    })()`);
+    await app.sleep(1000);
+    if (!await app.evaluate(`document.querySelector('.collab-page').open && document.querySelector('.collab-page h2').textContent === 'Explore a small community garden' && !document.querySelector('.collab-page').textContent.includes('Opening…')`)) fail(layout + ': a quick reopen left the page unloaded');
+    await app.evaluate(`window.__quick(); document.querySelector('.collab-page .collab-close').click(); true`);
+
     // Agreed but not started: Home's button opens only that collaboration, and
     // one press records the start.
     await app.evaluate(`(async () => {
