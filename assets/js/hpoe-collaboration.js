@@ -306,6 +306,15 @@
     closeButton.addEventListener('click', () => hidePage());
     // A tap on the backdrop closes it, as Settings does.
     page.addEventListener('click', event => { if (event.target === page) hidePage(); });
+    // The app's own shortcuts listen on the document and would take Escape (and
+    // act on the screen underneath), so keys pressed here stay here.
+    page.tabIndex = -1;
+    page.addEventListener('keydown', event => {
+      event.stopPropagation();
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      hidePage();
+    });
     page.addEventListener('close', () => { openId = null; pageRequest += 1; restoreFocus(); });
     let openId = null;
     let pageRequest = 0;
@@ -410,6 +419,7 @@
       element.textContent = title;
       element.addEventListener('click', async () => {
         if (!current() || busy) return;
+        const session = pageRequest;
         busy = true;
         element.disabled = true;
         feedback.textContent = '';
@@ -419,7 +429,8 @@
           if (auth.error || auth.data?.user?.id !== accountId) throw Error('Account changed');
           await action();
         } catch {
-          if (current()) feedback.textContent = 'Could not complete that action. Please try again.';
+          // Not on another collaboration opened meanwhile.
+          if (current() && (feedback !== pageStatus || session === pageRequest)) feedback.textContent = 'Could not complete that action. Please try again.';
         } finally {
           busy = false;
           element.disabled = false;
@@ -455,15 +466,16 @@
 
     // A change to one collaboration: its page shows where it stands now, and
     // Home's next step, Inbox and the list in You follow.
-    async function write(query, done = '') {
-      const id = openId;
+    // id: the collaboration changed, which may no longer be the one open.
+    async function write(collaborationId, query, done = '') {
+      const id = String(collaborationId);
       const result = await query;
       if (result.error) throw result.error;
       if (!current()) return;
       await updateAvailability();
       root.StartDailyDigest?.renderNetworkReflection?.(root.currentUserProfile);
       refreshList();
-      if (id && openId === id) await renderPage(id, { done });
+      if (openId === id) await renderPage(id, { done });
     }
     // Joining or leaving, from Settings.
     async function writeMembership(query) {
@@ -562,13 +574,14 @@
     }
 
     // Leave the page for another screen; if that screen can't open, come back.
-    async function leaveFor(open) {
-      const id = openId;
+    async function leaveFor(collaborationId, open) {
+      const id = String(collaborationId);
+      if (openId !== id) return; // closed, or another opened, while this waited
       hidePage({ refocus: false });
       try {
         await open();
       } catch (error) {
-        if (current()) { showPage(); openId = id; }
+        if (current() && !page.open) { showPage(); openId = id; }
         throw error;
       }
     }
@@ -583,7 +596,7 @@
       const say = (text, className) => paragraph(text, pageBody, className);
       const act = (title, action, target = pageBody) => button(title, action, target, pageStatus);
       const primary = (title, action) => { act(title, action).className = 'home-action'; };
-      const advance = (action, done) => write(client.rpc('hpoe_advance', { p_actor: accountId, p_id: row.id, p_action: action }), done);
+      const advance = (action, done) => write(row.id, client.rpc('hpoe_advance', { p_actor: accountId, p_id: row.id, p_action: action }), done);
       const active = row.phase === 'accepted' || row.phase === 'started';
       const more = document.createElement('details');
       more.className = 'collab-more';
@@ -615,7 +628,7 @@
         const followUp = outcomeFollowUp(recipe.followUp, outcome);
         const project = (title, target) => act(title, () => {
           if (typeof root.showEnhancedProjectCreation !== 'function') throw Error('Project creation unavailable');
-          return leaveFor(() => root.showEnhancedProjectCreation({
+          return leaveFor(row.id, () => root.showEnhancedProjectCreation({
             title: recipe.title,
             requiredSkills: recipe.roleLabels,
             description: settled
@@ -630,7 +643,7 @@
         }
         if (row.peer_profile_id) act('Open your conversation', () => {
           if (typeof root.openMessageForUser !== 'function') throw Error('Messaging unavailable');
-          return leaveFor(() => root.openMessageForUser(row.peer_profile_id));
+          return leaveFor(row.id, () => root.openMessageForUser(row.peer_profile_id));
         });
         // Asked once both confirmed, if they met at a Nearify event before
         // this began (the server decides). Private to this member; it only
@@ -640,7 +653,7 @@
             say(origin.own_answer ? `You said meeting at ${origin.event_name} led to this.` : `You said meeting at ${origin.event_name} didn’t lead to this.`);
           } else {
             say(`You two met at ${origin.event_name}. Did meeting there lead to this collaboration? Only you see your answer.`);
-            const answer = ledTo => write(client.rpc('hpoe_answer_meeting_origin', { p_actor: accountId, p_id: row.id, p_led_to: ledTo }));
+            const answer = ledTo => write(row.id, client.rpc('hpoe_answer_meeting_origin', { p_actor: accountId, p_id: row.id, p_led_to: ledTo }));
             act('Yes, it did', () => answer(true));
             act('No', () => answer(false));
           }
@@ -782,7 +795,7 @@
           ' Still to verify: ' + plan.missing.resources.join(', ') +
           '. The invitation shares the objective only. Reuse requires separate authorization after acceptance.';
         proposal.append(explanation);
-        button('Send this follow-on invitation', () => write(client.rpc('hpoe_invite_follow_on', {
+        button('Send this follow-on invitation', () => write(row.id, client.rpc('hpoe_invite_follow_on', {
           p_source: row.id, p_proposal: outcome.proposal_id, p_profile_id: peer.id, p_recipe: key
         })), proposal, feedback);
       }, body, feedback);
@@ -834,7 +847,7 @@
           for (const transfer of transfers.data) {
             const outgoing = transfer.direction === 'outgoing';
             const active = Date.parse(transfer.expires_at) > Date.now();
-            const change = action => write(client.rpc('hpoe_change_outcome_transfer', {
+            const change = action => write(row.id, client.rpc('hpoe_change_outcome_transfer', {
               p_transfer: transfer.transfer_id, p_action: action
             }));
             const title = outgoing ? 'Reuse in ' + scope(transfer.target_recipe, transfer.target_created_at)
@@ -876,7 +889,7 @@
                 select.focus();
                 return;
               }
-              return write(client.rpc('hpoe_propose_outcome_transfer', {
+              return write(row.id, client.rpc('hpoe_propose_outcome_transfer', {
                 p_source: row.id, p_proposal: outcome.proposal_id, p_target: select.value
               }));
             }, body, feedback);
@@ -899,7 +912,7 @@
         line.textContent = text;
         disclosure.append(line);
       };
-      const change = (action, fields = {}) => write(client.rpc('hpoe_change_reusable_outcome', {
+      const change = (action, fields = {}) => write(row.id, client.rpc('hpoe_change_reusable_outcome', {
         p_collaboration: row.id, p_action: action, ...fields
       }));
       const feedback = document.createElement('p');

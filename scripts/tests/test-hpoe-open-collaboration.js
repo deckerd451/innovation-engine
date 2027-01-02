@@ -172,6 +172,38 @@ const shows = id => page()?.open === true && title().dataset.hpoeCollaboration =
   assert.ok(shows('acc'), 'the page stays on that collaboration');
   assert.match(pageStatus().textContent, /^Started\./, 'and says it was recorded');
 
+  // A slow sign-in check: the member presses, closes, and opens another
+  // collaboration. The press still counts, for the one it was made on, and the
+  // other page says nothing about it.
+  let release;
+  const getUser = client.auth.getUser;
+  client.auth.getUser = () => new Promise(resolve => { release = () => resolve(getUser()); });
+  const writes = () => client.calls.filter(([name]) => name === 'hpoe_advance').length;
+  const before = writes();
+  buttons('We’ve started')[0].click();
+  page().all().find(el => el.className === 'collab-close').click();
+  engine.openCollaboration('started');
+  await settle();
+  release();
+  await settle();
+  assert.equal(writes(), before + 1);
+  assert.equal(client.calls.filter(([name]) => name === 'hpoe_advance').at(-1)[1].p_id, 'acc');
+  assert.ok(shows('started'));
+  assert.equal(pageStatus().textContent, '', 'the other collaboration shows no message of its own');
+  // And it doesn't take the member elsewhere from a page they left.
+  const conversations = [];
+  global.openMessageForUser = async id => conversations.push(id);
+  buttons('Open your conversation')[0].click();
+  page().all().find(el => el.className === 'collab-close').click();
+  engine.openCollaboration('acc');
+  await settle();
+  release();
+  await settle();
+  assert.deepEqual(conversations, []);
+  assert.ok(shows('acc'));
+  client.auth.getUser = getUser;
+  delete global.openMessageForUser;
+
   // Removing for both members: asked again, cancelled, then confirmed.
   const removals = () => client.calls.filter(([name, args]) => name === 'hpoe_advance' && args.p_action === 'remove');
   const removeFor = () => buttons('Remove for both members')[0];

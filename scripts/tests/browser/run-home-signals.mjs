@@ -97,6 +97,12 @@ try {
     await app.evaluate(`document.querySelector('.collab-page .collab-close').click(); true`);
     await app.wait(`!document.querySelector('.collab-page[open]') && document.activeElement?.classList.contains('home-next-action')`, 'closing returns to the button that opened it');
 
+    // Escape closes it too, although the app has its own Escape shortcut.
+    await app.evaluate(`document.querySelector('.home-next-action').click(); true`);
+    await app.wait(`document.querySelector('.collab-page[open] details[open]')`, 'open again');
+    for (const type of ['keyDown', 'keyUp']) await app.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await app.wait(`!document.querySelector('.collab-page[open]')`, 'Escape closes the collaboration');
+
     // Agreed but not started: Home's button opens only that collaboration, and
     // one press records the start.
     await app.evaluate(`(async () => {
